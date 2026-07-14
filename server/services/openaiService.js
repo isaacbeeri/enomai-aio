@@ -46,7 +46,7 @@ export async function runOpenAIGeoAudit(url, companyName, crawlingIssues = []) {
   const strictSchema = makeSchemaStrict(geoResponseSchema);
 
   const completion = await openai.chat.completions.create({
-    model: 'gpt-4o-mini',
+    model: 'gpt-4o',
     messages: [
       { role: 'system', content: 'You are an expert GEO auditor applying the Gemini AI-Engine Evaluation Framework. Return strict JSON. Do NOT include example URLs from the analyzed website.' },
       { role: 'user', content: prompt }
