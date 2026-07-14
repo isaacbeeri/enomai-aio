@@ -170,6 +170,20 @@ export const initDb = async () => {
     )
   `);
 
+  // 5.b Competitive Run History table
+  await dbRun(`
+    CREATE TABLE IF NOT EXISTS competitive_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER,
+      query TEXT NOT NULL,
+      website_url TEXT NOT NULL,
+      competitor_urls TEXT, -- JSON array
+      simulations TEXT, -- JSON object of simulated engine results
+      analysis_date TEXT,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+    )
+  `);
+
   // 6. Public Try Usage log
   await dbRun(`
     CREATE TABLE IF NOT EXISTS try_usage (
