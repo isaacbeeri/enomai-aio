@@ -15,6 +15,6 @@ cd $DestDir
 Write-Host "Triggering Git commit and push..." -ForegroundColor Cyan
 & "C:\Program Files\Git\cmd\git.exe" add .
 & "C:\Program Files\Git\cmd\git.exe" commit -m "update code and home layout"
-& "C:\Program Files\Git\cmd\git.exe" push origin main
+& "C:\Program Files\Git\cmd\git.exe" push origin main --force
 
 Write-Host "Sync complete! Google Cloud Build is now building the revision." -ForegroundColor Green
