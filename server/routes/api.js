@@ -508,7 +508,6 @@ router.get('/audit/history', authenticateUser, async (req, res) => {
   try {
     const journeys = await dbAll('SELECT * FROM analysis_history WHERE user_id = ?', [req.user.id]);
     const qas = await dbAll('SELECT * FROM qa_pairs WHERE user_id = ?', [req.user.id]);
-    const competitive = await dbAll('SELECT * FROM competitive_history WHERE user_id = ?', [req.user.id]);
 
     const formattedJourneys = journeys.map(j => ({
       id: `journey-${j.id}`,
@@ -537,18 +536,7 @@ router.get('/audit/history', authenticateUser, async (req, res) => {
       referral_check: JSON.parse(q.referral_check || 'null')
     }));
 
-    const formattedCompetitive = competitive.map(c => ({
-      id: `competitive-${c.id}`,
-      dbId: c.id,
-      type: 'competitive',
-      website_url: c.website_url,
-      query: c.query,
-      analysis_date: c.analysis_date,
-      competitor_urls: JSON.parse(c.competitor_urls || '[]'),
-      simulations: JSON.parse(c.simulations || '{}')
-    }));
-
-    const unifiedHistory = [...formattedJourneys, ...formattedQas, ...formattedCompetitive];
+    const unifiedHistory = [...formattedJourneys, ...formattedQas];
     res.json(unifiedHistory);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -975,7 +963,11 @@ router.post('/admin/users/delete', authenticateUser, verifyAdmin, async (req, re
 // Admin: Get Audit Logs
 router.get('/admin/logs', authenticateUser, verifyAdmin, async (req, res) => {
   try {
-    const logs = await dbAll('SELECT * FROM audit_logs ORDER BY timestamp DESC LIMIT 500');
+    const logs = await dbAll(
+      `SELECT * FROM audit_logs 
+       WHERE action NOT IN ('SEARCH_SIMULATION', 'MONITOR_RUN', 'MONITOR_CREATE', 'MONITOR_DELETE') 
+       ORDER BY timestamp DESC LIMIT 500`
+    );
     res.json(logs.map(log => ({
       ...log,
       details: JSON.parse(log.details || '{}')

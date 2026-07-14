@@ -26,16 +26,6 @@ export default function Home() {
       borderColor: 'border-blue-500/30',
       hoverGlow: 'shadow-blue-500/10',
       badge: 'Audit brand'
-    },
-    {
-      name: 'Competitive Track',
-      description: 'Simulate search engine responses across Gemini, ChatGPT, Copilot, and Grok. Track brand citation probabilities, analyze sentiments, and get specific recommendations to improve your rank.',
-      path: '/competitive',
-      icon: Layers,
-      color: 'from-emerald-500/20 to-teal-500/20',
-      borderColor: 'border-emerald-500/30',
-      hoverGlow: 'shadow-emerald-500/10',
-      badge: 'Track competitors'
     }
   ];
 
@@ -69,7 +59,7 @@ export default function Home() {
           </p>
         </div>
 
-        <div className="grid md:grid-cols-3 gap-6">
+        <div className="grid md:grid-cols-2 gap-6">
           {features.map((feat) => {
             const Icon = feat.icon;
             return (
