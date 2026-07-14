@@ -1,0 +1,240 @@
+import { GoogleGenerativeAI } from '@google/generative-ai';
+import dotenv from 'dotenv';
+dotenv.config();
+
+export const geoResponseSchema = {
+  type: "object",
+  properties: {
+    company_name: { type: "string" },
+    overall_score: { type: "number" },
+    trait_scores: {
+      type: "object",
+      properties: {
+        technical_accessibility: { type: "number" },
+        content_snippability: { type: "number" },
+        semantic_relevance: { type: "number" },
+        topical_authority: { type: "number" },
+        brand_mentions: { type: "number" }
+      },
+      required: ["technical_accessibility", "content_snippability", "semantic_relevance", "topical_authority", "brand_mentions"]
+    },
+    trait_explanations: {
+      type: "object",
+      properties: {
+        technical_accessibility: { type: "string" },
+        content_snippability: { type: "string" },
+        semantic_relevance: { type: "string" },
+        topical_authority: { type: "string" },
+        brand_mentions: { type: "string" }
+      },
+      required: ["technical_accessibility", "content_snippability", "semantic_relevance", "topical_authority", "brand_mentions"]
+    },
+    trait_recommendations: {
+      type: "object",
+      properties: {
+        technical_accessibility: { type: "string" },
+        content_snippability: { type: "string" },
+        semantic_relevance: { type: "string" },
+        topical_authority: { type: "string" },
+        brand_mentions: { type: "string" }
+      },
+      required: ["technical_accessibility", "content_snippability", "semantic_relevance", "topical_authority", "brand_mentions"]
+    },
+    summary_insight: { type: "string" },
+    overall_recommendations: { type: "string" },
+    top_action_items: {
+      type: "array",
+      items: { type: "string" }
+    },
+    competitive_insights: { type: "string" }
+  },
+  required: ["company_name", "overall_score", "trait_scores", "trait_explanations", "trait_recommendations", "summary_insight", "overall_recommendations", "top_action_items", "competitive_insights"]
+};
+
+export const googleResponseSchema = {
+  type: "object",
+  properties: {
+    overall_google_score: { type: "number" },
+    parameters: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          name: { type: "string" },
+          score: { type: "number" },
+          explanation: { type: "string" },
+          recommendation: { type: "string" }
+        },
+        required: ["name", "score", "explanation", "recommendation"]
+      }
+    },
+    summary_insight: { type: "string" }
+  },
+  required: ["overall_google_score", "parameters", "summary_insight"]
+};
+
+export const qaResponseSchema = {
+  type: "object",
+  properties: {
+    qa_pairs: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          question: { type: "string" },
+          answer: { type: "string" },
+          category: { type: "string" },
+          search_intent: { type: "string" },
+          keywords: { type: "array", items: { type: "string" } }
+        },
+        required: ["question", "answer", "category", "search_intent", "keywords"]
+      }
+    }
+  },
+  required: ["qa_pairs"]
+};
+
+const getGenAI = () => {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error('GEMINI_API_KEY environment variable is not configured');
+  }
+  return new GoogleGenerativeAI(apiKey);
+};
+
+export async function runGeminiGeoAudit(url, companyName, crawlingIssues = []) {
+  const genAI = getGenAI();
+  const model = genAI.getGenerativeModel({
+    model: 'gemini-3.5-flash',
+    generationConfig: {
+      temperature: 0.2,
+      maxOutputTokens: 8192,
+      responseMimeType: 'application/json',
+      responseSchema: geoResponseSchema
+    }
+  });
+
+  const prompt = `Perform a COMPREHENSIVE Generative Engine Optimization (GEO) analysis for ${url} (Brand Name: ${companyName}).
+  
+  Lenses to evaluate:
+  - Accessibility & WCAG (ARIA, landmarks, heading structure, contrast)
+  - Entity & Author Clarity (About, Team, named authors, Organization schemas)
+  - Proof & Citation Density (stats, Original data, research links)
+  - Content Depth & Quality (conversation query matching, actual helpful answers vs keyword repetition)
+  - Semantic HTML structure (<main>, <nav>, <article>, hierarchy)
+
+  Crawling Issues reported: ${crawlingIssues.join(', ') || 'None'}.
+  Do NOT include any example URLs from ${url} in your recommendations. ONLY list working, well-known external URLs (e.g. schema.org, google documentation) if examples are needed.
+  `;
+
+  const result = await model.generateContent(prompt);
+  return JSON.parse(result.response.text());
+}
+
+export async function runGeminiGoogleAudit(url, companyName) {
+  const genAI = getGenAI();
+  const model = genAI.getGenerativeModel({
+    model: 'gemini-3.5-flash',
+    generationConfig: {
+      temperature: 0.2,
+      responseMimeType: 'application/json',
+      responseSchema: googleResponseSchema
+    }
+  });
+
+  const prompt = `Perform a Google website strength audit for ${url} (Brand Name: ${companyName}) across these 10 parameters (each scored 0-10):
+  1. Content Quality & E-E-A-T
+  2. Backlink Authority
+  3. Search Intent Alignment
+  4. Mobile Friendliness
+  5. Core Web Vitals
+  6. Technical Crawlability
+  7. Internal Linking Structure
+  8. Keyword Optimization
+  9. User Engagement signals
+  10. Schema Markup (FAQPage, Organization, etc.)
+
+  For each parameter, provide a name, score (0-10), direct explanation of findings, and custom actionable recommendation.
+  Also provide an overall_google_score (0-100) and a brief summary_insight.
+  `;
+
+  const result = await model.generateContent(prompt);
+  return JSON.parse(result.response.text());
+}
+
+export async function generateGeminiQA(url, companyName, numQuestions, focusAreas, languages, exampleQuestions = []) {
+  const genAI = getGenAI();
+  const model = genAI.getGenerativeModel({
+    model: 'gemini-3.5-flash',
+    generationConfig: {
+      temperature: 0.7,
+      responseMimeType: 'application/json',
+      responseSchema: qaResponseSchema
+    }
+  });
+
+  const language = languages[0] || 'english';
+  const hasExample = exampleQuestions.length > 0;
+
+  const targetQuestionsBlock = hasExample ? `
+  TARGET QUESTIONS:
+  The user wants AI engines to cite their site when users ask these questions:
+  ${exampleQuestions.map((q, i) => `  ${i + 1}. "${q}"`).join('\n')}
+  
+  Every Q&A generated must be a direct semantic variant or sub-question of these target queries, and the answers must contain specific factual details from ${url} that directly satisfy the query.
+  ` : `Focus Areas: ${focusAreas.join(', ')}`;
+
+  const prompt = `Generate ${numQuestions} high-quality, GEO-optimized Q&A pairs for the company "${companyName}" at website ${url} in ${language}.
+  ${targetQuestionsBlock}
+
+  Rules:
+  - Answers must be direct, citable, and 2-3 sentences long.
+  - Return JSON matching the schema.
+  `;
+
+  const result = await model.generateContent(prompt);
+  const parsed = JSON.parse(result.response.text());
+  return parsed.qa_pairs || [];
+}
+
+export async function generateActionSolution(actionItem, url, companyName) {
+  const genAI = getGenAI();
+  const model = genAI.getGenerativeModel({
+    model: 'gemini-3.5-flash',
+    generationConfig: {
+      temperature: 0.3,
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: "object",
+        properties: {
+          title: { type: "string" },
+          description: { type: "string" },
+          solution_type: { type: "string", enum: ["code", "markdown", "steps"] },
+          code_content: { type: "string" },
+          placement_instructions: { type: "string" }
+        },
+        required: ["title", "description", "solution_type", "code_content", "placement_instructions"]
+      }
+    }
+  });
+
+  const prompt = `You are a GEO and SEO technical expert. Generate a verified, working solution for this Action Item: "${actionItem}".
+  Website: ${url}
+  Company/Brand Name: ${companyName}
+
+  Your output must be structured JSON matching the schema:
+  - title: A concise title (e.g. "Google-Compliant Organization Schema", "WCAG 2.1 Header Correction")
+  - description: Clear, factual explanation of why this fixes the issue and how it improves GEO (1-2 sentences).
+  - solution_type: "code" (if providing JSON-LD, HTML, CSS, JavaScript snippets), "markdown" (if providing articles, copy, or markdown documents), or "steps" (if providing simple instruction lists).
+  - code_content: The actual verified solution. 
+    * If solution_type is "code", provide raw code without markdown backticks (e.g., raw JSON-LD or raw HTML/CSS).
+    * If solution_type is "markdown" (e.g. a proprietary marketing trends report draft populated with realistic, data-driven research points matching ${companyName}), write a complete, rich Markdown report.
+    * If solution_type is "steps", list out clear step-by-step actions.
+  - placement_instructions: Precise, actionable guidance on where to place this file or snippet (e.g., "Insert this JSON-LD script block inside the <head> tag of your index.html file", "Publish this article on your blog at ${url}/blog/ai-marketing-trends and add it to your XML sitemap").
+  
+  Make sure all generated data is valid, highly realistic, custom-tailored to the brand, and conforms to industry best practices (e.g., Schema.org guidelines, WCAG 2.1 AA specifications).
+  `;
+
+  const result = await model.generateContent(prompt);
+  return JSON.parse(result.response.text());
+}

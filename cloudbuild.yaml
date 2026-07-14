@@ -1,0 +1,26 @@
+steps:
+  # 1. Build the Docker container
+  - name: 'gcr.io/cloud-builders/docker'
+    args: ['build', '-t', 'gcr.io/$PROJECT_ID/enomai-aio:$COMMIT_SHA', '.']
+
+  # 2. Push the image to Container Registry
+  - name: 'gcr.io/cloud-builders/docker'
+    args: ['push', 'gcr.io/$PROJECT_ID/enomai-aio:$COMMIT_SHA']
+
+  # 3. Deploy the container to Cloud Run
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    entrypoint: 'gcloud'
+    args:
+      - 'run'
+      - 'deploy'
+      - 'enomai-aio'
+      - '--image=gcr.io/$PROJECT_ID/enomai-aio:$COMMIT_SHA'
+      - '--region=us-central1'
+      - '--platform=managed'
+      - '--allow-unauthenticated'
+
+images:
+  - 'gcr.io/$PROJECT_ID/enomai-aio:$COMMIT_SHA'
+
+options:
+  logging: CLOUD_LOGGING_ONLY
