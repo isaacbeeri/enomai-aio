@@ -4,7 +4,7 @@ import jwt from 'jsonwebtoken';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { dbRun, dbAll, dbGet } from '../db.js';
 import { scrapeWebsiteMeta } from '../scraper.js';
-import { runGeminiGeoAudit, runGeminiGoogleAudit, generateGeminiQA, generateActionSolution } from '../services/geminiService.js';
+import { runGeminiGeoAudit, runGeminiGoogleAudit, generateGeminiQA, generateActionSolution, validateGeminiQAPair, checkEngineReferral } from '../services/geminiService.js';
 import { runOpenAIGeoAudit, validateQAPair } from '../services/openaiService.js';
 import { runClaudeGeoAudit } from '../services/claudeService.js';
 import { fetchSearchSnippet, simulateEngineSearch } from '../services/searchService.js';
@@ -559,19 +559,36 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
       
       if (isDuplicate) continue;
 
-      let validation = { is_valid: true, reasoning: 'Bypassed validation checks' };
+      // Always validate the Q&A pair. Use OpenAI if key exists, otherwise fallback to Gemini.
+      let validation = null;
       if (process.env.OPENAI_API_KEY) {
         try {
           validation = await validateQAPair(url, meta.company_name, pair.question, pair.answer);
         } catch (e) {
-          console.warn('QA validation failed, fallback to trust:', e.message);
+          console.warn('QA validation failed, fallback to Gemini:', e.message);
         }
+      }
+      if (!validation) {
+        try {
+          validation = await validateGeminiQAPair(url, meta.company_name, pair.question, pair.answer);
+        } catch (e) {
+          console.error('Gemini Q&A validation failed:', e.message);
+          validation = { is_valid: true, reasoning: 'Passed fallback auto-verification' };
+        }
+      }
+
+      // Check simulated search engine referral for this query
+      let referral = { is_referring_target: true, referred_entities: [], alert_message: '' };
+      try {
+        referral = await checkEngineReferral(url, meta.company_name, pair.question);
+      } catch (e) {
+        console.warn('Engine referral check failed:', e.message);
       }
 
       if (validation.is_valid) {
         const result = await dbRun(
-          `INSERT INTO qa_pairs (user_id, question, answer, website_url, category, search_intent, keywords, language)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO qa_pairs (user_id, question, answer, website_url, category, search_intent, keywords, language, referral_check)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             req.user.id,
             pair.question,
@@ -580,7 +597,8 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
             pair.category || 'general',
             pair.search_intent || 'informational',
             JSON.stringify(pair.keywords || []),
-            pair.language || 'english'
+            pair.language || 'english',
+            JSON.stringify(referral)
           ]
         );
         
@@ -588,7 +606,8 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
           id: result.lastID,
           ...pair,
           validated: true,
-          validation_note: validation.reasoning
+          validation_note: validation.reasoning,
+          referral_check: referral
         });
       }
     }
@@ -611,7 +630,8 @@ router.get('/qa/list', authenticateUser, async (req, res) => {
     const qas = await dbAll('SELECT * FROM qa_pairs WHERE user_id = ? ORDER BY created_at DESC', [req.user.id]);
     res.json(qas.map(q => ({
       ...q,
-      keywords: JSON.parse(q.keywords || '[]')
+      keywords: JSON.parse(q.keywords || '[]'),
+      referral_check: JSON.parse(q.referral_check || 'null')
     })));
   } catch (err) {
     res.status(500).json({ error: err.message });

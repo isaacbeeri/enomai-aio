@@ -238,3 +238,65 @@ export async function generateActionSolution(actionItem, url, companyName) {
   const result = await model.generateContent(prompt);
   return JSON.parse(result.response.text());
 }
+
+export async function validateGeminiQAPair(url, companyName, question, answer) {
+  const genAI = getGenAI();
+  const model = genAI.getGenerativeModel({
+    model: 'gemini-3.5-flash',
+    generationConfig: {
+      temperature: 0.1,
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: "object",
+        properties: {
+          is_valid: { type: "boolean" },
+          reasoning: { type: "string" },
+          sources_found: { type: "boolean" },
+          domain_match: { type: "boolean" },
+          company_match: { type: "boolean" }
+        },
+        required: ["is_valid", "reasoning", "sources_found", "domain_match", "company_match"]
+      }
+    }
+  });
+
+  const prompt = `Validate this Q&A about the company "${companyName}" at website ${url}.
+  Evaluate whether the question is clear and the answer is factual, specific, and verifiable under this brand name.
+  Question: ${question}
+  Answer: ${answer}
+  `;
+
+  const result = await model.generateContent(prompt);
+  return JSON.parse(result.response.text());
+}
+
+export async function checkEngineReferral(url, companyName, question) {
+  const genAI = getGenAI();
+  const model = genAI.getGenerativeModel({
+    model: 'gemini-3.5-flash',
+    generationConfig: {
+      temperature: 0.3,
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: "object",
+        properties: {
+          simulated_response: { type: "string" },
+          is_referring_target: { type: "boolean" },
+          referred_entities: { type: "array", items: { type: "string" } },
+          alert_message: { type: "string" }
+        },
+        required: ["simulated_response", "is_referring_target", "referred_entities", "alert_message"]
+      }
+    }
+  });
+
+  const host = url.replace(/^(https?:\/\/)?(www\.)?/, '').split('/')[0];
+  const prompt = `Act as a simulated generative search engine answering the query: "${question}".
+  Generate a short response to the query.
+  Analyze if your answer directly mentions or references the brand "${companyName}" or the domain "${host}".
+  If it references other companies/sites and ignores "${companyName}", set is_referring_target to false, list the referred entities, and generate an alert message explaining why the engine refers to competitors instead of "${companyName}".
+  `;
+
+  const result = await model.generateContent(prompt);
+  return JSON.parse(result.response.text());
+}
