@@ -506,8 +506,50 @@ router.post('/audit/generate-solution', authenticateUser, async (req, res) => {
 // Audit: Get History
 router.get('/audit/history', authenticateUser, async (req, res) => {
   try {
-    const list = await dbAll('SELECT * FROM analysis_history WHERE user_id = ? ORDER BY analysis_date DESC', [req.user.id]);
-    res.json(list);
+    const journeys = await dbAll('SELECT * FROM analysis_history WHERE user_id = ?', [req.user.id]);
+    const qas = await dbAll('SELECT * FROM qa_pairs WHERE user_id = ?', [req.user.id]);
+    const competitive = await dbAll('SELECT * FROM competitive_history WHERE user_id = ?', [req.user.id]);
+
+    const formattedJourneys = journeys.map(j => ({
+      id: `journey-${j.id}`,
+      dbId: j.id,
+      type: 'journey',
+      website_url: j.website_url,
+      analysis_date: j.analysis_date,
+      geo_traits: JSON.parse(j.geo_traits || '{}'),
+      geo_overall_score: j.geo_overall_score,
+      google_parameters: JSON.parse(j.google_parameters || '[]'),
+      google_overall_score: j.google_overall_score
+    }));
+
+    const formattedQas = qas.map(q => ({
+      id: `qa-${q.id}`,
+      dbId: q.id,
+      type: 'qa',
+      website_url: q.website_url,
+      analysis_date: q.created_at || new Date().toISOString(),
+      question: q.question,
+      answer: q.answer,
+      category: q.category,
+      search_intent: q.search_intent,
+      keywords: JSON.parse(q.keywords || '[]'),
+      language: q.language,
+      referral_check: JSON.parse(q.referral_check || 'null')
+    }));
+
+    const formattedCompetitive = competitive.map(c => ({
+      id: `competitive-${c.id}`,
+      dbId: c.id,
+      type: 'competitive',
+      website_url: c.website_url,
+      query: c.query,
+      analysis_date: c.analysis_date,
+      competitor_urls: JSON.parse(c.competitor_urls || '[]'),
+      simulations: JSON.parse(c.simulations || '{}')
+    }));
+
+    const unifiedHistory = [...formattedJourneys, ...formattedQas, ...formattedCompetitive];
+    res.json(unifiedHistory);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -686,6 +728,20 @@ router.post('/search/simulate', authenticateUser, async (req, res) => {
     if (!req.user.is_premium) {
       await dbRun('UPDATE users SET tokens_remaining = tokens_remaining - ? WHERE id = ?', [cost, req.user.id]);
     }
+
+    // Save to competitive run history
+    await dbRun(
+      `INSERT INTO competitive_history (user_id, query, website_url, competitor_urls, simulations, analysis_date)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [
+        req.user.id,
+        query,
+        target_url,
+        JSON.stringify(competitor_urls),
+        JSON.stringify(simulations),
+        new Date().toISOString()
+      ]
+    );
 
     await logUserAction(req.user.id, req.user.email, 'SEARCH_SIMULATION', { 
       query,
