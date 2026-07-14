@@ -1,0 +1,405 @@
+import React, { useState, useEffect, createContext, useContext, useRef } from 'react';
+import { BrowserRouter as Router, Routes, Route, Link, useNavigate, useLocation } from 'react-router-dom';
+import { 
+  Compass, 
+  BrainCircuit, 
+  Layers, 
+  History, 
+  KeyRound, 
+  LayoutDashboard, 
+  LogOut, 
+  Settings, 
+  ChevronRight,
+  User,
+  Shield,
+  Loader2,
+  Sun,
+  Moon,
+  HelpCircle,
+  Coins
+} from 'lucide-react';
+import Home from './pages/Home';
+import GenerateQA from './pages/GenerateQA';
+import GEOJourney from './pages/GEOJourney';
+import CompetitiveMonitoring from './pages/CompetitiveMonitoring';
+import HistoryPage from './pages/History';
+import APIKeysPage from './pages/API';
+import LandingPage from './pages/Landing';
+import HelpPage from './pages/Help';
+import PricingPage from './pages/Pricing';
+import AdminPage from './pages/Admin';
+
+const AuthContext = createContext(null);
+export const useAuth = () => useContext(AuthContext);
+
+const ThemeContext = createContext(null);
+export const useTheme = () => useContext(ThemeContext);
+
+const BrandThemeContext = createContext(null);
+export const useBrandTheme = () => useContext(BrandThemeContext);
+
+function hexToHsl(hex) {
+  let r = 0, g = 0, b = 0;
+  const cleanHex = String(hex || '#7c3aed').trim();
+  
+  if (cleanHex.length === 4) {
+    r = parseInt(cleanHex[1] + cleanHex[1], 16);
+    g = parseInt(cleanHex[2] + cleanHex[2], 16);
+    b = parseInt(cleanHex[3] + cleanHex[3], 16);
+  } else if (cleanHex.length === 7) {
+    r = parseInt(cleanHex.substring(1, 3), 16);
+    g = parseInt(cleanHex.substring(3, 5), 16);
+    b = parseInt(cleanHex.substring(5, 7), 16);
+  }
+  
+  r /= 255;
+  g /= 255;
+  b /= 255;
+  
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  let h = 0, s = 0, l = (max + min) / 2;
+  
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    switch (max) {
+      case r: h = (g - b) / d + (g < b ? 6 : 0); break;
+      case g: h = (b - r) / d + 2; break;
+      case b: h = (r - g) / d + 4; break;
+    }
+    h /= 6;
+  }
+  
+  return `${Math.round(h * 360)} ${Math.round(s * 100)}% ${Math.round(l * 100)}%`;
+}
+
+function AuthenticatedLayout({ children }) {
+  const { user, logout } = useAuth();
+  const { theme, setTheme } = useTheme();
+  const { activeBrand, updateBrandTheme } = useBrandTheme();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const prevPathRef = useRef(location.pathname);
+
+  useEffect(() => {
+    if (prevPathRef.current !== location.pathname) {
+      updateBrandTheme('', '', '#7c3aed');
+      prevPathRef.current = location.pathname;
+    }
+  }, [location.pathname, updateBrandTheme]);
+
+  const currentPath = location.pathname;
+
+  const menuItems = [
+    { name: 'Home', path: '/', icon: LayoutDashboard },
+    { name: 'Q&A Workspace', path: '/qa', icon: BrainCircuit },
+    { name: 'GEO Journey', path: '/journey', icon: Compass },
+    { name: 'Competitive Track', path: '/competitive', icon: Layers },
+    { name: 'Audit History', path: '/history', icon: History },
+    { name: 'Help & Docs', path: '/help', icon: HelpCircle },
+    { name: 'Pricing & Credits', path: '/pricing', icon: Coins }
+  ];
+
+  if (user?.email === 'isaac.beeri@gmail.com') {
+    menuItems.push({ name: 'Admin Portal', path: '/admin', icon: Shield });
+  }
+
+  return (
+    <div className="flex min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden font-sans transition-colors duration-300">
+      <aside className="w-64 bg-white/60 dark:bg-slate-900/60 border-r border-slate-200/80 dark:border-white/5 backdrop-blur-xl flex flex-col z-20">
+        <Link 
+          to="/" 
+          onClick={() => updateBrandTheme('', '', '#7c3aed')}
+          className="h-16 flex items-center px-6 border-b border-slate-200/80 dark:border-white/5 gap-3 hover:opacity-90 transition-opacity w-full text-left"
+        >
+          {activeBrand.logo_url ? (
+            <img 
+              src={activeBrand.logo_url} 
+              alt="Logo" 
+              className="w-8 h-8 rounded-lg object-contain animate-pulse"
+              onError={(e) => { e.target.src = '/favicon.ico'; }}
+            />
+          ) : (
+            <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center font-bold text-white shadow-lg shadow-primary/20 shrink-0">
+              E
+            </div>
+          )}
+          <div className="flex flex-col min-w-0">
+            <span className="font-bold text-sm leading-tight tracking-tight bg-gradient-to-r from-slate-900 to-slate-600 dark:from-white dark:to-slate-400 bg-clip-text text-transparent truncate block" title={activeBrand.name || 'Enomai AIO'}>
+              {activeBrand.name || 'Enomai AIO'}
+            </span>
+            {activeBrand.name && (
+              <span className="text-[10px] text-slate-500 font-semibold tracking-wider uppercase mt-0.5">
+                Active Audit
+              </span>
+            )}
+          </div>
+        </Link>
+
+        <div className="px-4 py-4 border-b border-slate-200/80 dark:border-white/5 bg-slate-100/20 dark:bg-slate-950/20">
+          <div className="glass-panel rounded-xl p-3 flex items-center gap-3">
+            <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
+              <User className="w-4 h-4 text-primary" />
+            </div>
+            <div className="flex flex-col min-w-0">
+              <span className="text-xs text-slate-600 dark:text-slate-400 truncate">{user?.email}</span>
+              <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                {user?.is_premium ? 'Premium Mode' : `${user?.tokens_remaining} tokens left`}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+          {menuItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = currentPath === item.path;
+            return (
+              <Link
+                key={item.path}
+                to={item.path}
+                onClick={() => {
+                  if (item.path === '/' || item.path === '/qa') {
+                    updateBrandTheme('', '', '#7c3aed');
+                  }
+                }}
+                className={`flex items-center px-4 py-3 rounded-xl transition-all duration-200 group ${
+                  isActive 
+                    ? 'bg-primary text-white shadow-lg shadow-primary/20' 
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5'
+                }`}
+              >
+                <Icon className={`w-5 h-5 mr-3 transition-transform duration-200 ${isActive ? '' : 'group-hover:scale-110'}`} />
+                <span className="text-sm font-medium">{item.name}</span>
+                {isActive && <ChevronRight className="w-4 h-4 ml-auto text-white" />}
+              </Link>
+            );
+          })}
+        </nav>
+
+        {/* Dynamic Theme Selector Toolbar */}
+        <div className="px-4 py-2 border-t border-slate-200/80 dark:border-white/5 flex items-center justify-between bg-slate-100/20 dark:bg-slate-950/20">
+          <span className="text-[9px] text-slate-500 font-bold uppercase tracking-wider">Theme</span>
+          <div className="flex bg-slate-100/80 dark:bg-slate-800 p-0.5 rounded-lg border border-slate-200/80 dark:border-slate-700/50">
+            <button
+              onClick={() => setTheme('light')}
+              className={`p-1 rounded-md transition-all ${theme === 'light' ? 'bg-white dark:bg-slate-700 text-amber-500 shadow-sm' : 'text-slate-400 dark:text-slate-500 hover:text-slate-900 dark:hover:text-slate-300'}`}
+              title="Light Mode"
+            >
+              <Sun className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => setTheme('dark')}
+              className={`p-1 rounded-md transition-all ${theme === 'dark' ? 'bg-white dark:bg-slate-700 text-indigo-400 shadow-sm' : 'text-slate-400 dark:text-slate-500 hover:text-slate-900 dark:hover:text-slate-300'}`}
+              title="Dark Mode"
+            >
+              <Moon className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => setTheme('system')}
+              className={`p-1 rounded-md transition-all ${theme === 'system' ? 'bg-white dark:bg-slate-700 text-primary shadow-sm' : 'text-slate-400 dark:text-slate-500 hover:text-slate-900 dark:hover:text-slate-300'}`}
+              title="System Theme"
+            >
+              <Settings className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        <div className="p-4 border-t border-slate-200/80 dark:border-white/5 bg-slate-100/10 dark:bg-slate-950/20">
+          <button
+            onClick={() => {
+              logout();
+              navigate('/');
+            }}
+            className="flex items-center w-full px-4 py-3 rounded-xl text-slate-600 dark:text-slate-400 hover:text-red-500 dark:hover:text-red-400 hover:bg-red-500/5 dark:hover:bg-red-500/10 transition-all duration-200"
+          >
+            <LogOut className="w-5 h-5 mr-3" />
+            <span className="text-sm font-medium">Sign Out</span>
+          </button>
+        </div>
+      </aside>
+
+      <main className="flex-1 flex flex-col relative overflow-y-auto">
+        <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-primary/5 rounded-full blur-[120px] pointer-events-none z-0" />
+        <div className="p-8 relative z-10 flex-1 flex flex-col">
+          {children}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function UnauthenticatedLayout({ children }) {
+  const { theme, setTheme } = useTheme();
+  return (
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors duration-300">
+      <header className="h-16 bg-white/60 dark:bg-slate-900/60 border-b border-slate-200/80 dark:border-white/5 backdrop-blur-xl flex items-center justify-between px-6 z-20 sticky top-0">
+        <Link to="/" className="flex items-center gap-3">
+          <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center font-bold text-white shadow-lg shadow-primary/20 shrink-0">
+            E
+          </div>
+          <span className="font-extrabold text-sm tracking-tight bg-gradient-to-r from-slate-900 to-slate-600 dark:from-white dark:to-slate-400 bg-clip-text text-transparent">
+            Enomai AIO Docs
+          </span>
+        </Link>
+
+        <div className="flex items-center gap-4">
+          <button
+            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            className="p-2 rounded-xl border border-slate-200 dark:border-white/10 text-slate-500 hover:text-slate-900 dark:hover:text-white transition-colors"
+            title="Toggle theme"
+          >
+            {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </button>
+          
+          <Link
+            to="/"
+            className="px-4 py-2 bg-primary hover:bg-primary/95 text-white font-bold text-xs rounded-xl transition-all shadow-md shadow-primary/10"
+          >
+            Sign In / Register
+          </Link>
+        </div>
+      </header>
+
+      <main className="flex-1 max-w-5xl w-full mx-auto py-10 px-6">
+        {children}
+      </main>
+    </div>
+  );
+}
+
+export default function App() {
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
+  
+  // Theme state defaulting to user preference or system
+  const [theme, setTheme] = useState(() => {
+    return localStorage.getItem('enomai_theme') || 'system';
+  });
+
+  const [activeBrand, setActiveBrand] = useState({
+    name: '',
+    logo_url: '',
+    primary_color: '#7c3aed'
+  });
+
+  useEffect(() => {
+    const token = localStorage.getItem('geo_token');
+    if (token) {
+      fetch('/api/auth/me', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      })
+        .then(res => {
+          if (res.ok) return res.json();
+          throw new Error('Session expired');
+        })
+        .then(data => {
+          setUser(data.user);
+        })
+        .catch(() => {
+          localStorage.removeItem('geo_token');
+        })
+        .finally(() => {
+          setLoading(false);
+        });
+    } else {
+      setLoading(false);
+    }
+  }, []);
+
+  // Theme Sync effect
+  useEffect(() => {
+    const root = window.document.documentElement;
+    const applyTheme = (t) => {
+      root.classList.remove('light', 'dark');
+      if (t === 'system') {
+        const systemTheme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        root.classList.add(systemTheme);
+      } else {
+        root.classList.add(t);
+      }
+    };
+    
+    applyTheme(theme);
+    localStorage.setItem('enomai_theme', theme);
+
+    if (theme === 'system') {
+      const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+      const handleSystemChange = (e) => {
+        root.classList.remove('light', 'dark');
+        root.classList.add(e.matches ? 'dark' : 'light');
+      };
+      mediaQuery.addEventListener('change', handleSystemChange);
+      return () => mediaQuery.removeEventListener('change', handleSystemChange);
+    }
+  }, [theme]);
+
+  // Brand mimicking HSL override
+  useEffect(() => {
+    const hslString = hexToHsl(activeBrand.primary_color);
+    document.documentElement.style.setProperty('--primary', hslString);
+    document.documentElement.style.setProperty('--ring', hslString);
+  }, [activeBrand.primary_color]);
+
+  const login = (token, userData) => {
+    localStorage.setItem('geo_token', token);
+    setUser(userData);
+  };
+
+  const logout = () => {
+    localStorage.removeItem('geo_token');
+    setUser(null);
+    setActiveBrand({
+      name: '',
+      logo_url: '',
+      primary_color: '#7c3aed'
+    });
+  };
+
+  const updateBrandTheme = (name, logoUrl, color) => {
+    setActiveBrand({
+      name: name || '',
+      logo_url: logoUrl || '',
+      primary_color: color || '#7c3aed'
+    });
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center text-slate-400 gap-4">
+        <Loader2 className="w-10 h-10 animate-spin text-primary" />
+        <span className="text-sm font-semibold tracking-wider uppercase">Loading Session...</span>
+      </div>
+    );
+  }
+
+  return (
+    <AuthContext.Provider value={{ user, login, logout, setUser }}>
+      <ThemeContext.Provider value={{ theme, setTheme }}>
+        <BrandThemeContext.Provider value={{ activeBrand, updateBrandTheme }}>
+          <Router>
+            <Routes>
+              {!user ? (
+                <>
+                  <Route path="/help" element={<UnauthenticatedLayout><HelpPage /></UnauthenticatedLayout>} />
+                  <Route path="*" element={<LandingPage />} />
+                </>
+              ) : (
+                <>
+                  <Route path="/" element={<AuthenticatedLayout><Home /></AuthenticatedLayout>} />
+                  <Route path="/journey" element={<AuthenticatedLayout><GEOJourney /></AuthenticatedLayout>} />
+                  <Route path="/qa" element={<AuthenticatedLayout><GenerateQA /></AuthenticatedLayout>} />
+                  <Route path="/competitive" element={<AuthenticatedLayout><CompetitiveMonitoring /></AuthenticatedLayout>} />
+                  <Route path="/history" element={<AuthenticatedLayout><HistoryPage /></AuthenticatedLayout>} />
+                  <Route path="/help" element={<AuthenticatedLayout><HelpPage /></AuthenticatedLayout>} />
+                  <Route path="/pricing" element={<AuthenticatedLayout><PricingPage /></AuthenticatedLayout>} />
+                  <Route path="/admin" element={user.email === 'isaac.beeri@gmail.com' ? <AuthenticatedLayout><AdminPage /></AuthenticatedLayout> : <AuthenticatedLayout><GEOJourney /></AuthenticatedLayout>} />
+                </>
+              )}
+            </Routes>
+          </Router>
+        </BrandThemeContext.Provider>
+      </ThemeContext.Provider>
+    </AuthContext.Provider>
+  );
+}

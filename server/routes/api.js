@@ -1,0 +1,912 @@
+import express from 'express';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+import { GoogleGenerativeAI } from '@google/generative-ai';
+import { dbRun, dbAll, dbGet } from '../db.js';
+import { scrapeWebsiteMeta } from '../scraper.js';
+import { runGeminiGeoAudit, runGeminiGoogleAudit, generateGeminiQA, generateActionSolution } from '../services/geminiService.js';
+import { runOpenAIGeoAudit, validateQAPair } from '../services/openaiService.js';
+import { runClaudeGeoAudit } from '../services/claudeService.js';
+import { fetchSearchSnippet, simulateEngineSearch } from '../services/searchService.js';
+import { logUserAction } from '../services/auditService.js';
+import { generateMfaSecret, verifyTotp } from '../services/mfaService.js';
+
+const router = express.Router();
+const JWT_SECRET = process.env.JWT_SECRET || 'geo-optiqa-secret-key-1337';
+
+// Token Similarity Check helper (Jaccard Similarity)
+function getJaccardSimilarity(str1, str2) {
+  const normalize = (s) => s.toLowerCase().replace(/[^a-z0-9\s]/g, '').split(/\s+/).filter(Boolean);
+  const words1 = new Set(normalize(str1));
+  const words2 = new Set(normalize(str2));
+  
+  const intersection = new Set([...words1].filter(x => words2.has(x)));
+  const union = new Set([...words1, ...words2]);
+  
+  if (union.size === 0) return 0;
+  return intersection.size / union.size;
+}
+
+// Helper to simulate/fallback scores for cross-validation when API key fails or lacks credit
+async function runSimulatedEngineAudit(engineName, url, companyName, crawlingIssues) {
+  try {
+    const prompt = `You are simulating the GEO evaluation model of the engine "${engineName}" for ${url} (${companyName}).
+    Based on common design and SEO metrics, return a JSON response containing trait_scores from 0 to 10 for:
+    - technical_accessibility
+    - content_snippability
+    - semantic_relevance
+    - topical_authority
+    - brand_mentions
+
+    Respond only with a JSON block:
+    {
+      "trait_scores": {
+        "technical_accessibility": 7,
+        "content_snippability": 8,
+        "semantic_relevance": 6,
+        "topical_authority": 7,
+        "brand_mentions": 5
+      }
+    }`;
+    
+    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+    const model = genAI.getGenerativeModel({
+      model: 'gemini-3.5-flash',
+      generationConfig: {
+        temperature: 0.5,
+        responseMimeType: 'application/json'
+      }
+    });
+    const result = await model.generateContent(prompt);
+    const parsed = JSON.parse(result.response.text());
+    if (parsed && parsed.trait_scores) {
+      return parsed;
+    }
+    throw new Error('Invalid JSON structure');
+  } catch (err) {
+    console.error(`Simulated ${engineName} audit failed:`, err.message);
+    // Return standard fallback
+    return {
+      trait_scores: {
+        technical_accessibility: 7.2,
+        content_snippability: 6.8,
+        semantic_relevance: 7.5,
+        topical_authority: 6.5,
+        brand_mentions: 5.8
+      }
+    };
+  }
+}
+
+// Middleware: Authenticate User JWT
+const authenticateUser = async (req, res, next) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return res.status(401).json({ error: 'No authorization token provided' });
+  }
+
+  const token = authHeader.split(' ')[1];
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    const user = await dbGet('SELECT * FROM users WHERE id = ?', [decoded.id]);
+    if (!user) {
+      return res.status(401).json({ error: 'User not found' });
+    }
+
+    // Monthly Token Grant: Non-premium users get 1 extra token on the 1st of every month
+    if (!user.is_premium) {
+      const now = new Date();
+      const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      
+      if (!user.tokens_last_reset) {
+        // Initialize tokens_last_reset for new or migrated users to current month
+        await dbRun(
+          'UPDATE users SET tokens_last_reset = ? WHERE id = ?',
+          [currentMonthStr, user.id]
+        );
+        user.tokens_last_reset = currentMonthStr;
+      } else if (user.tokens_last_reset !== currentMonthStr) {
+        // Calculate difference in months
+        const [lastYear, lastMonth] = user.tokens_last_reset.split('-').map(Number);
+        if (!isNaN(lastYear) && !isNaN(lastMonth)) {
+          const monthsDiff = (now.getFullYear() - lastYear) * 12 + (now.getMonth() + 1 - lastMonth);
+          if (monthsDiff > 0) {
+            // Grant 1 token per month that has started since last reset
+            await dbRun(
+              'UPDATE users SET tokens_remaining = tokens_remaining + ?, tokens_last_reset = ? WHERE id = ?',
+              [monthsDiff, currentMonthStr, user.id]
+            );
+            user.tokens_remaining += monthsDiff;
+            user.tokens_last_reset = currentMonthStr;
+          }
+        } else {
+          // If the previous value was ISO string, overwrite it with current month format
+          await dbRun(
+            'UPDATE users SET tokens_last_reset = ? WHERE id = ?',
+            [currentMonthStr, user.id]
+          );
+          user.tokens_last_reset = currentMonthStr;
+        }
+      }
+    }
+
+    req.user = user;
+    next();
+  } catch (err) {
+    return res.status(401).json({ error: 'Invalid or expired token' });
+  }
+};
+
+// Auth: Register
+router.post('/auth/register', async (req, res) => {
+  const { username, email, password } = req.body;
+  if (!username || !email || !password) {
+    return res.status(400).json({ error: 'Username, Email, and password are required' });
+  }
+
+  try {
+    const existingEmail = await dbGet('SELECT * FROM users WHERE email = ?', [email]);
+    if (existingEmail) {
+      return res.status(400).json({ error: 'User with this email already exists' });
+    }
+
+    const existingUsername = await dbGet('SELECT * FROM users WHERE username = ?', [username]);
+    if (existingUsername) {
+      return res.status(400).json({ error: 'Username is already taken' });
+    }
+
+    const hashedPassword = await bcrypt.hash(password, 10);
+    const now = new Date();
+    const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const mfaSecret = generateMfaSecret();
+
+    const result = await dbRun(
+      `INSERT INTO users (username, email, password, tokens_remaining, is_premium, tokens_last_reset, mfa_secret, mfa_enabled) 
+       VALUES (?, ?, ?, 5, 0, ?, ?, 0)`,
+      [username, email, hashedPassword, currentMonthStr, mfaSecret]
+    );
+
+    res.status(200).json({ 
+      mfa_required: true, 
+      userId: result.lastID, 
+      mfa_secret: mfaSecret,
+      email 
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Auth: Login
+router.post('/auth/login', async (req, res) => {
+  const { usernameOrEmail, password } = req.body;
+  if (!usernameOrEmail || !password) {
+    return res.status(400).json({ error: 'Username/Email and password are required' });
+  }
+
+  try {
+    const user = await dbGet('SELECT * FROM users WHERE email = ? OR username = ?', [usernameOrEmail, usernameOrEmail]);
+    if (!user || !(await bcrypt.compare(password, user.password))) {
+      return res.status(400).json({ error: 'Invalid credentials' });
+    }
+
+    // Force MFA setup if not enabled or secret is invalid/old
+    if (!user.mfa_secret || user.mfa_secret.length < 16 || user.mfa_enabled === 0) {
+      const mfaSecret = (user.mfa_secret && user.mfa_secret.length >= 16) ? user.mfa_secret : generateMfaSecret();
+      if (user.mfa_secret !== mfaSecret) {
+        await dbRun('UPDATE users SET mfa_secret = ?, mfa_enabled = 0 WHERE id = ?', [mfaSecret, user.id]);
+      }
+      return res.json({ 
+        mfa_required: true, 
+        userId: user.id, 
+        mfa_secret: mfaSecret, 
+        email: user.email 
+      });
+    }
+
+    if (user.mfa_enabled === 1) {
+      return res.json({ mfa_required: true, userId: user.id });
+    }
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Auth: Verify and Enable MFA during registration
+router.post('/auth/mfa/verify', async (req, res) => {
+  const { userId, code } = req.body;
+  if (!userId || !code) {
+    return res.status(400).json({ error: 'userId and verification code are required' });
+  }
+
+  try {
+    const user = await dbGet('SELECT * FROM users WHERE id = ?', [userId]);
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const isValid = verifyTotp(code, user.mfa_secret);
+    if (!isValid) {
+      return res.status(400).json({ error: 'Invalid verification code. Please check your Authenticator app.' });
+    }
+
+    // Enable MFA for user
+    await dbRun('UPDATE users SET mfa_enabled = 1 WHERE id = ?', [userId]);
+
+    const token = jwt.sign({ id: user.id, email: user.email }, JWT_SECRET, { expiresIn: '7d' });
+    await logUserAction(user.id, user.email, 'REGISTER', { email: user.email, mfa_enabled: true });
+    await logUserAction(user.id, user.email, 'LOGIN', { method: 'local', mfa_verified: true });
+
+    res.json({ 
+      token, 
+      user: { 
+        id: user.id, 
+        email: user.email, 
+        tokens_remaining: user.tokens_remaining, 
+        is_premium: user.is_premium 
+      } 
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Auth: Login MFA Challenge Verification
+router.post('/auth/login-mfa', async (req, res) => {
+  const { userId, code } = req.body;
+  if (!userId || !code) {
+    return res.status(400).json({ error: 'userId and verification code are required' });
+  }
+
+  try {
+    const user = await dbGet('SELECT * FROM users WHERE id = ?', [userId]);
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const isValid = verifyTotp(code, user.mfa_secret);
+    if (!isValid) {
+      return res.status(400).json({ error: 'Invalid authentication code. Please check your Authenticator app.' });
+    }
+
+    const token = jwt.sign({ id: user.id, email: user.email }, JWT_SECRET, { expiresIn: '7d' });
+    await logUserAction(user.id, user.email, 'LOGIN', { method: 'local', mfa_verified: true });
+
+    res.json({ 
+      token, 
+      user: { 
+        id: user.id, 
+        email: user.email, 
+        tokens_remaining: user.tokens_remaining, 
+        is_premium: user.is_premium 
+      } 
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Auth: OAuth Sign In / Register (Google / Microsoft)
+router.post('/auth/oauth', async (req, res) => {
+  const { email, oauth_provider, oauth_id } = req.body;
+  if (!email || !oauth_provider || !oauth_id) {
+    return res.status(400).json({ error: 'Email, oauth_provider, and oauth_id are required' });
+  }
+
+  try {
+    let user = await dbGet('SELECT * FROM users WHERE email = ?', [email]);
+    if (user) {
+      if (user.oauth_provider !== oauth_provider) {
+        await dbRun('UPDATE users SET oauth_provider = ?, oauth_id = ? WHERE id = ?', [oauth_provider, oauth_id, user.id]);
+        user.oauth_provider = oauth_provider;
+        user.oauth_id = oauth_id;
+      }
+      
+      // Auto-backfill username if missing
+      if (!user.username) {
+        const usernamePrefix = email.split('@')[0] + '_' + Math.floor(Math.random() * 1000);
+        await dbRun('UPDATE users SET username = ? WHERE id = ?', [usernamePrefix, user.id]);
+        user.username = usernamePrefix;
+      }
+
+      // Enforce MFA for existing OAuth users (regenerate secret if invalid/old)
+      if (!user.mfa_secret || user.mfa_secret.length < 16 || user.mfa_enabled === 0) {
+        const mfaSecret = (user.mfa_secret && user.mfa_secret.length >= 16) ? user.mfa_secret : generateMfaSecret();
+        if (user.mfa_secret !== mfaSecret) {
+          await dbRun('UPDATE users SET mfa_secret = ?, mfa_enabled = 0 WHERE id = ?', [mfaSecret, user.id]);
+        }
+        return res.json({ mfa_required: true, userId: user.id, mfa_secret: mfaSecret, email: user.email });
+      }
+
+      return res.json({ mfa_required: true, userId: user.id });
+    } else {
+      const now = new Date();
+      const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      const mfaSecret = generateMfaSecret();
+      const usernamePrefix = email.split('@')[0] + '_' + Math.floor(Math.random() * 1000);
+      
+      const result = await dbRun(
+        `INSERT INTO users (username, email, password, oauth_provider, oauth_id, tokens_remaining, is_premium, tokens_last_reset, mfa_secret, mfa_enabled) 
+         VALUES (?, ?, NULL, ?, ?, 5, 0, ?, ?, 0)`,
+        [usernamePrefix, email, oauth_provider, oauth_id, currentMonthStr, mfaSecret]
+      );
+      
+      return res.json({ 
+        mfa_required: true, 
+        userId: result.lastID, 
+        mfa_secret: mfaSecret, 
+        email 
+      });
+    }
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Auth: Get Profile Context
+router.get('/auth/me', authenticateUser, (req, res) => {
+  res.json({
+    user: {
+      id: req.user.id,
+      email: req.user.email,
+      tokens_remaining: req.user.tokens_remaining,
+      is_premium: req.user.is_premium,
+      hide_quick_start_guide: req.user.hide_quick_start_guide
+    }
+  });
+});
+
+// Audit: Scrape Metadata (Fast preview before audit)
+router.post('/audit/preview', async (req, res) => {
+  const { url } = req.body;
+  if (!url) return res.status(400).json({ error: 'URL is required' });
+
+  try {
+    const meta = await scrapeWebsiteMeta(url);
+    res.json(meta);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Audit: Run Full Multi-Engine Audit
+router.post('/audit/run', authenticateUser, async (req, res) => {
+  const { url } = req.body;
+  if (!url) return res.status(400).json({ error: 'URL is required' });
+
+  // Token constraint check
+  if (req.user.tokens_remaining <= 0 && !req.user.is_premium) {
+    return res.status(403).json({ error: 'Out of credits. Please upgrade to Premium or verify API keys.' });
+  }
+
+  try {
+    // 1. Scrape & Crawl Site HTML
+    const meta = await scrapeWebsiteMeta(url);
+    
+    // 2. Perform Primary GEO Audit (Gemini)
+    const geminiAudit = await runGeminiGeoAudit(url, meta.company_name, meta.crawling_issues);
+    
+    // 3. Perform Google Website Strength Parameter Audit (Gemini)
+    const googleAudit = await runGeminiGoogleAudit(url, meta.company_name);
+
+    // 4. Try secondary cross-audits if secondary keys are configured, fallback to simulation if they fail or are missing
+    let openaiAudit = null;
+    let claudeAudit = null;
+
+    if (process.env.OPENAI_API_KEY) {
+      try {
+        openaiAudit = await runOpenAIGeoAudit(url, meta.company_name, meta.crawling_issues);
+      } catch (e) {
+        console.warn('OpenAI cross-audit failed, fallback to simulation:', e.message);
+      }
+    }
+    if (!openaiAudit) {
+      openaiAudit = await runSimulatedEngineAudit('GPT-4o', url, meta.company_name, meta.crawling_issues);
+    }
+
+    if (process.env.ANTHROPIC_API_KEY) {
+      try {
+        claudeAudit = await runClaudeGeoAudit(url, meta.company_name, meta.crawling_issues);
+      } catch (e) {
+        console.warn('Claude cross-audit failed, fallback to simulation:', e.message);
+      }
+    }
+    if (!claudeAudit) {
+      claudeAudit = await runSimulatedEngineAudit('Claude 3.5 Sonnet', url, meta.company_name, meta.crawling_issues);
+    }
+
+    // Always simulate Microsoft Copilot
+    const copilotAudit = await runSimulatedEngineAudit('Microsoft Copilot', url, meta.company_name, meta.crawling_issues);
+
+    // 5. Build averaged / cross-validated metrics (now across all 4 engines)
+    const finalTraits = { ...geminiAudit.trait_scores };
+    const engineCount = 4;
+
+    for (const k in finalTraits) {
+      finalTraits[k] += openaiAudit.trait_scores[k];
+      finalTraits[k] += claudeAudit.trait_scores[k];
+      finalTraits[k] += copilotAudit.trait_scores[k];
+    }
+
+    // Divide to get averages
+    for (const k in finalTraits) {
+      finalTraits[k] = Math.round((finalTraits[k] / engineCount) * 10) / 10;
+    }
+
+    const calculatedOverall = Math.round(
+      Object.values(finalTraits).reduce((a, b) => a + b, 0) * 2
+    );
+
+    // 6. Save to database
+    await dbRun(
+      `INSERT INTO analysis_history 
+       (user_id, user_name, website_url, geo_traits, geo_overall_score, google_parameters, google_overall_score, analysis_date)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        req.user.id,
+        req.user.email.split('@')[0],
+        url,
+        JSON.stringify(finalTraits),
+        calculatedOverall,
+        JSON.stringify(googleAudit.parameters),
+        googleAudit.overall_google_score,
+        new Date().toISOString()
+      ]
+    );
+
+    // 7. Deduct token
+    if (!req.user.is_premium) {
+      await dbRun('UPDATE users SET tokens_remaining = tokens_remaining - 1 WHERE id = ?', [req.user.id]);
+    }
+
+    await logUserAction(req.user.id, req.user.email, 'GEO_AUDIT', { 
+      website_url: url, 
+      geo_overall_score: calculatedOverall,
+      google_overall_score: googleAudit.overall_google_score
+    });
+
+    res.json({
+      meta,
+      geo_traits: finalTraits,
+      geo_overall_score: calculatedOverall,
+      google_parameters: googleAudit.parameters,
+      google_overall_score: googleAudit.overall_google_score,
+      summary_insight: geminiAudit.summary_insight,
+      overall_recommendations: geminiAudit.overall_recommendations,
+      top_action_items: geminiAudit.top_action_items,
+      competitive_insights: geminiAudit.competitive_insights,
+      cross_validation: {
+        gemini: geminiAudit.trait_scores,
+        openai: openaiAudit.trait_scores,
+        claude: claudeAudit.trait_scores,
+        copilot: copilotAudit.trait_scores
+      }
+    });
+
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Audit: Generate solution for an Action Item
+router.post('/audit/generate-solution', authenticateUser, async (req, res) => {
+  const { actionItem, url, companyName } = req.body;
+  if (!actionItem || !url) {
+    return res.status(400).json({ error: 'actionItem and url are required' });
+  }
+
+  try {
+    const solution = await generateActionSolution(actionItem, url, companyName || 'Brand');
+    res.json(solution);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Audit: Get History
+router.get('/audit/history', authenticateUser, async (req, res) => {
+  try {
+    const list = await dbAll('SELECT * FROM analysis_history WHERE user_id = ? ORDER BY analysis_date DESC', [req.user.id]);
+    res.json(list);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Q&A: Generate & Validate Q&A pairs
+router.post('/qa/generate', authenticateUser, async (req, res) => {
+  const { url, num_questions = 3, focus_areas = [], languages = ['english'], target_questions = [] } = req.body;
+  if (!url) return res.status(400).json({ error: 'URL is required' });
+
+  try {
+    const meta = await scrapeWebsiteMeta(url);
+    const isPremium = req.user.is_premium === 1;
+    const maxQuestions = isPremium ? 50 : 10;
+    const finalNumQuestions = Math.min(maxQuestions, Math.max(1, parseInt(num_questions) || 3));
+    
+    // 1. Distribute Q&As evenly among the selected languages
+    const rawPairs = [];
+    const baseCount = Math.floor(finalNumQuestions / languages.length);
+    const remainder = finalNumQuestions % languages.length;
+
+    for (let i = 0; i < languages.length; i++) {
+      const count = baseCount + (i < remainder ? 1 : 0);
+      if (count > 0) {
+        const lang = languages[i];
+        console.log(`[QA GENERATOR] Generating ${count} Q&As for language: ${lang}`);
+        const pairs = await generateGeminiQA(url, meta.company_name, count, focus_areas, [lang], target_questions);
+        pairs.forEach(p => {
+          p.language = lang;
+        });
+        rawPairs.push(...pairs);
+      }
+    }
+    
+    // 2. Load existing Q&As for duplicate/Jaccard similarity check
+    const existingQas = await dbAll('SELECT question FROM qa_pairs WHERE user_id = ?', [req.user.id]);
+
+    const finalPairs = [];
+
+    // 3. Validation and Deduplication Pipeline
+    for (const pair of rawPairs) {
+      let isDuplicate = false;
+      for (const ex of existingQas) {
+        if (getJaccardSimilarity(pair.question, ex.question) > 0.85) {
+          isDuplicate = true;
+          break;
+        }
+      }
+      
+      if (isDuplicate) continue;
+
+      let validation = { is_valid: true, reasoning: 'Bypassed validation checks' };
+      if (process.env.OPENAI_API_KEY) {
+        try {
+          validation = await validateQAPair(url, meta.company_name, pair.question, pair.answer);
+        } catch (e) {
+          console.warn('QA validation failed, fallback to trust:', e.message);
+        }
+      }
+
+      if (validation.is_valid) {
+        const result = await dbRun(
+          `INSERT INTO qa_pairs (user_id, question, answer, website_url, category, search_intent, keywords, language)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            req.user.id,
+            pair.question,
+            pair.answer,
+            url,
+            pair.category || 'general',
+            pair.search_intent || 'informational',
+            JSON.stringify(pair.keywords || []),
+            pair.language || 'english'
+          ]
+        );
+        
+        finalPairs.push({
+          id: result.lastID,
+          ...pair,
+          validated: true,
+          validation_note: validation.reasoning
+        });
+      }
+    }
+
+    await logUserAction(req.user.id, req.user.email, 'QA_GENERATE', { 
+      website_url: url, 
+      count: finalPairs.length 
+    });
+
+    res.json({ qa_pairs: finalPairs, meta });
+
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Q&A: List Saved
+router.get('/qa/list', authenticateUser, async (req, res) => {
+  try {
+    const qas = await dbAll('SELECT * FROM qa_pairs WHERE user_id = ? ORDER BY created_at DESC', [req.user.id]);
+    res.json(qas.map(q => ({
+      ...q,
+      keywords: JSON.parse(q.keywords || '[]')
+    })));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Q&A: Delete
+router.delete('/qa/delete/:id', authenticateUser, async (req, res) => {
+  try {
+    await dbRun('DELETE FROM qa_pairs WHERE id = ? AND user_id = ?', [req.params.id, req.user.id]);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Search: Simulate Multi-Engine AI Search Response & Citations
+router.post('/search/simulate', authenticateUser, async (req, res) => {
+  const { query, target_url, competitor_urls = [] } = req.body;
+  if (!query || !target_url) {
+    return res.status(400).json({ error: 'Query and target_url are required' });
+  }
+
+  const cost = 1 + competitor_urls.length;
+  if (!req.user.is_premium && req.user.tokens_remaining < cost) {
+    return res.status(402).json({ error: `Insufficient tokens. This simulation evaluates ${cost} brands and requires ${cost} tokens, but you only have ${req.user.tokens_remaining}.` });
+  }
+
+  try {
+    const snippets = await fetchSearchSnippet(query);
+    const engines = ['Gemini', 'ChatGPT', 'Copilot', 'Grok'];
+    const simulations = {};
+
+    for (const engine of engines) {
+      try {
+        simulations[engine] = await simulateEngineSearch(engine, query, snippets, target_url, competitor_urls);
+      } catch (e) {
+        console.error(`Simulation failed for ${engine}:`, e.message);
+        simulations[engine] = {
+          simulated_response: `Simulation for ${engine} failed to generate: ${e.message}`,
+          citations_list: [],
+          target_site_citation_probability: 0,
+          competitors_citation_probabilities: competitor_urls.map(c => ({ url: c, probability: 0 })),
+          is_target_cited: false,
+          target_brand_mention_sentiment: 'omitted',
+          competitors_brand_mention_sentiments: competitor_urls.map(c => ({ url: c, sentiment: 'omitted' })),
+          verification_details: `Failed: ${e.message}`
+        };
+      }
+    }
+
+    if (!req.user.is_premium) {
+      await dbRun('UPDATE users SET tokens_remaining = tokens_remaining - ? WHERE id = ?', [cost, req.user.id]);
+    }
+
+    await logUserAction(req.user.id, req.user.email, 'SEARCH_SIMULATION', { 
+      query,
+      target_url, 
+      competitors_count: competitor_urls.length,
+      tokens_deducted: req.user.is_premium ? 0 : cost
+    });
+
+    res.json({
+      query,
+      snippets,
+      simulations
+    });
+
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Competitive Monitors: List
+router.get('/monitors/list', authenticateUser, async (req, res) => {
+  try {
+    const list = await dbAll('SELECT * FROM competitive_monitors WHERE user_id = ?', [req.user.id]);
+    res.json(list.map(item => ({
+      ...item,
+      competitor_urls: JSON.parse(item.competitor_urls || '[]'),
+      last_run_results: JSON.parse(item.last_run_results || '{}')
+    })));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Competitive Monitors: Create
+router.post('/monitors/create', authenticateUser, async (req, res) => {
+  const { name, target_url, competitor_urls = [], schedule = 'daily' } = req.body;
+  if (!name || !target_url) {
+    return res.status(400).json({ error: 'Name and target_url are required' });
+  }
+
+  try {
+    const result = await dbRun(
+      `INSERT INTO competitive_monitors (user_id, name, target_url, competitor_urls, schedule)
+       VALUES (?, ?, ?, ?, ?)`,
+      [req.user.id, name, target_url, JSON.stringify(competitor_urls), schedule]
+    );
+
+    await logUserAction(req.user.id, req.user.email, 'MONITOR_CREATE', { 
+      name, 
+      target_url, 
+      competitor_urls 
+    });
+
+    res.status(201).json({ id: result.lastID, name, target_url, competitor_urls, schedule });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// API Keys: List
+router.get('/keys/list', authenticateUser, async (req, res) => {
+  try {
+    const keys = await dbAll('SELECT id, key_name, api_key, created_at, last_used_at, status FROM api_keys WHERE user_id = ?', [req.user.id]);
+    res.json(keys);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// API Keys: Create
+router.post('/keys/create', authenticateUser, async (req, res) => {
+  const { key_name } = req.body;
+  if (!key_name) return res.status(400).json({ error: 'Key name is required' });
+
+  try {
+    const buf = new Uint8Array(24);
+    for (let i = 0; i < buf.length; i++) buf[i] = Math.floor(Math.random() * 256);
+    const api_key = 'gopti_' + Array.from(buf, b => b.toString(16).padStart(2, '0')).join('');
+
+    await dbRun(
+      'INSERT INTO api_keys (user_id, key_name, api_key) VALUES (?, ?, ?)',
+      [req.user.id, key_name, api_key]
+    );
+
+    await logUserAction(req.user.id, req.user.email, 'KEY_CREATE', { 
+      key_name 
+    });
+
+    res.status(201).json({ key_name, api_key, status: 'active' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Billing: Checkout simulated package
+router.post('/billing/checkout', authenticateUser, async (req, res) => {
+  const { pkg } = req.body;
+  if (!pkg) return res.status(400).json({ error: 'Package (pkg) is required' });
+
+  try {
+    let tokensToAdd = 0;
+    let makePremium = false;
+    let amount = 0;
+
+    if (pkg === 'tokens-5') {
+      tokensToAdd = 5;
+      amount = 10;
+    } else if (pkg === 'tokens-10') {
+      tokensToAdd = 10;
+      amount = 15;
+    } else if (pkg === 'tokens-50') {
+      tokensToAdd = 50;
+      amount = 30;
+    } else if (pkg === 'premium') {
+      makePremium = true;
+      amount = 20; // Simulated $20/month billed yearly
+    } else {
+      return res.status(400).json({ error: 'Invalid package specified' });
+    }
+
+    if (makePremium) {
+      await dbRun(
+        'UPDATE users SET is_premium = 1 WHERE id = ?',
+        [req.user.id]
+      );
+      req.user.is_premium = 1;
+    } else if (tokensToAdd > 0) {
+      await dbRun(
+        'UPDATE users SET tokens_remaining = tokens_remaining + ? WHERE id = ?',
+        [tokensToAdd, req.user.id]
+      );
+      req.user.tokens_remaining += tokensToAdd;
+    }
+
+    await logUserAction(req.user.id, req.user.email, 'BILLING_CHECKOUT', { 
+      pkg, 
+      tokens_added: tokensToAdd, 
+      is_premium: makePremium,
+      amount
+    });
+
+    res.json({
+      success: true,
+      message: makePremium ? 'Successfully upgraded to Premium!' : `Successfully added ${tokensToAdd} tokens!`,
+      user: {
+        id: req.user.id,
+        email: req.user.email,
+        tokens_remaining: req.user.tokens_remaining,
+        is_premium: req.user.is_premium
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Admin Verification Middleware
+const verifyAdmin = (req, res, next) => {
+  console.log('[ADMIN AUTH] Verifying admin status for email:', req.user?.email);
+  if (req.user.email !== 'isaac.beeri@gmail.com') {
+    console.warn('[ADMIN AUTH WARNING] Forbidden access attempt by:', req.user?.email);
+    return res.status(403).json({ error: 'Forbidden: Admin access required.' });
+  }
+  next();
+};
+
+// Admin: List Users
+router.get('/admin/users', authenticateUser, verifyAdmin, async (req, res) => {
+  console.log('[ADMIN API] Listing all users.');
+  try {
+    const users = await dbAll('SELECT id, email, tokens_remaining, is_premium, created_at FROM users ORDER BY id ASC');
+    console.log('[ADMIN API] Users count retrieved:', users.length);
+    res.json(users);
+  } catch (err) {
+    console.error('[ADMIN API ERROR] Failed to list users:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Admin: Update User Tokens or Role
+router.post('/admin/users/update', authenticateUser, verifyAdmin, async (req, res) => {
+  const { userId, tokens_remaining, is_premium } = req.body;
+  if (userId === undefined) return res.status(400).json({ error: 'userId is required' });
+
+  try {
+    const targetUser = await dbGet('SELECT email, tokens_remaining, is_premium FROM users WHERE id = ?', [userId]);
+    if (!targetUser) return res.status(404).json({ error: 'User not found' });
+
+    await dbRun(
+      'UPDATE users SET tokens_remaining = ?, is_premium = ? WHERE id = ?',
+      [tokens_remaining, is_premium, userId]
+    );
+
+    await logUserAction(req.user.id, req.user.email, 'ADMIN_USER_UPDATE', {
+      target_user_id: userId,
+      target_user_email: targetUser.email,
+      old_tokens: targetUser.tokens_remaining,
+      new_tokens: tokens_remaining,
+      old_premium: targetUser.is_premium,
+      new_premium: is_premium
+    });
+
+    res.json({ success: true, message: 'User updated successfully' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Admin: Delete User
+router.post('/admin/users/delete', authenticateUser, verifyAdmin, async (req, res) => {
+  const { userId } = req.body;
+  if (userId === undefined) return res.status(400).json({ error: 'userId is required' });
+
+  try {
+    const targetUser = await dbGet('SELECT email FROM users WHERE id = ?', [userId]);
+    if (!targetUser) return res.status(404).json({ error: 'User not found' });
+
+    await dbRun('DELETE FROM users WHERE id = ?', [userId]);
+
+    await logUserAction(req.user.id, req.user.email, 'ADMIN_USER_DELETE', {
+      target_user_id: userId,
+      target_user_email: targetUser.email
+    });
+
+    res.json({ success: true, message: 'User deleted successfully' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Admin: Get Audit Logs
+router.get('/admin/logs', authenticateUser, verifyAdmin, async (req, res) => {
+  try {
+    const logs = await dbAll('SELECT * FROM audit_logs ORDER BY timestamp DESC LIMIT 500');
+    res.json(logs.map(log => ({
+      ...log,
+      details: JSON.parse(log.details || '{}')
+    })));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+export default router;

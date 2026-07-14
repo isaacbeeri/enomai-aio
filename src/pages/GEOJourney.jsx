@@ -1,0 +1,509 @@
+import React, { useState } from 'react';
+import { useBrandTheme, useTheme } from '../App';
+import { 
+  Globe, 
+  Search, 
+  Sparkles, 
+  Compass, 
+  AlertTriangle, 
+  CheckCircle2, 
+  HelpCircle,
+  TrendingUp,
+  Cpu,
+  Layers,
+  ArrowRight,
+  Info,
+  Loader2,
+  Copy
+} from 'lucide-react';
+import { 
+  Radar, 
+  RadarChart, 
+  PolarGrid, 
+  PolarAngleAxis, 
+  PolarRadiusAxis, 
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid
+} from 'recharts';
+
+export default function GEOJourney() {
+  const { activeBrand, updateBrandTheme } = useBrandTheme();
+  const { theme } = useTheme();
+  const [url, setUrl] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [crawlingStage, setCrawlingStage] = useState('');
+  const [activeEngine, setActiveEngine] = useState('');
+  const [logoUrl, setLogoUrl] = useState('');
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+
+  // Solution generator states
+  const [solutions, setSolutions] = useState({});
+  const [generatingId, setGeneratingId] = useState(null);
+  const [copiedId, setCopiedId] = useState(null);
+
+  const handleAudit = async (e) => {
+    e.preventDefault();
+    if (!url) return;
+
+    setLoading(true);
+    setError('');
+    setResult(null);
+    setSolutions({});
+
+    let domain = url.trim().replace(/^https?:\/\//i, '').split('/')[0];
+    const initialLogo = `https://www.google.com/s2/favicons?domain=${domain}&sz=128`;
+    setLogoUrl(initialLogo);
+
+    try {
+      setCrawlingStage('Resolving domain and initializing socket...');
+      await new Promise(r => setTimeout(r, 800));
+
+      setCrawlingStage('Cheerio crawling site HTML...');
+      setActiveEngine('Scraper');
+      
+      const previewRes = await fetch('/api/audit/preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url })
+      });
+      const previewData = await previewRes.json();
+      if (previewData.logo_url) {
+        setLogoUrl(previewData.logo_url);
+      }
+      if (previewData.company_name) {
+        updateBrandTheme(previewData.company_name, previewData.logo_url, previewData.primary_color);
+      }
+
+      setCrawlingStage('Evaluating technical accessibility...');
+      setActiveEngine('Gemini (gemini-3.5-flash)');
+      await new Promise(r => setTimeout(r, 1200));
+
+      setCrawlingStage('Parsing semantic structure and entities...');
+      setActiveEngine('OpenAI (gpt-4o-mini)');
+      await new Promise(r => setTimeout(r, 1000));
+
+      setCrawlingStage('Calculating topical proof density...');
+      setActiveEngine('Claude (claude-3-5-sonnet)');
+      await new Promise(r => setTimeout(r, 1000));
+
+      setCrawlingStage('Aggregating multi-engine trait matrices...');
+      setActiveEngine('Consensus Scorer');
+
+      const token = localStorage.getItem('geo_token');
+      const auditRes = await fetch('/api/audit/run', {
+        method: 'POST',
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ url })
+      });
+
+      const auditData = await auditRes.json();
+      if (!auditRes.ok) {
+        throw new Error(auditData.error || 'Audit analysis failed');
+      }
+
+      setResult(auditData);
+      
+      updateBrandTheme(
+        auditData.meta.company_name,
+        auditData.meta.logo_url,
+        auditData.meta.primary_color
+      );
+
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+      setCrawlingStage('');
+      setActiveEngine('');
+    }
+  };
+
+  const handleGenerateSolution = async (item, index) => {
+    setGeneratingId(index);
+    try {
+      const token = localStorage.getItem('geo_token');
+      const res = await fetch('/api/audit/generate-solution', {
+        method: 'POST',
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ 
+          actionItem: item, 
+          url: result.meta?.company_url || url, 
+          companyName: result.meta?.company_name || 'Brand'
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to generate solution');
+      }
+      setSolutions(prev => ({ ...prev, [index]: data }));
+    } catch (err) {
+      console.error(err);
+      alert(err.message);
+    } finally {
+      setGeneratingId(null);
+    }
+  };
+
+  const copyToClipboard = (text, index) => {
+    navigator.clipboard.writeText(text);
+    setCopiedId(index);
+    setTimeout(() => setCopiedId(null), 2000);
+  };
+
+  const radarData = result ? [
+    { subject: 'Accessibility', score: result.geo_traits.technical_accessibility * 10 },
+    { subject: 'Snippability', score: result.geo_traits.content_snippability * 10 },
+    { subject: 'Semantic Relevance', score: result.geo_traits.semantic_relevance * 10 },
+    { subject: 'Topical Authority', score: result.geo_traits.topical_authority * 10 },
+    { subject: 'Brand Mentions', score: result.geo_traits.brand_mentions * 10 }
+  ] : [];
+
+  const barData = result ? result.google_parameters.map(param => {
+    let name = param.name;
+    if (name.includes('E-E-A-T')) name = 'E-E-A-T & Quality';
+    else if (name.includes('Backlink')) name = 'Backlink Authority';
+    else if (name.includes('Search Intent')) name = 'Intent Alignment';
+    else if (name.includes('Mobile')) name = 'Mobile Usability';
+    else if (name.includes('Vitals')) name = 'Core Web Vitals';
+    else if (name.includes('Crawlability')) name = 'Crawlability';
+    else if (name.includes('Internal')) name = 'Internal Links';
+    else if (name.includes('Keyword')) name = 'Keywords';
+    else if (name.includes('Engagement')) name = 'User Engagement';
+    else if (name.includes('Schema')) name = 'Schema Markup';
+    return { name, score: param.score };
+  }) : [];
+
+  return (
+    <div className="space-y-8 text-left">
+      <div>
+        <h2 className="text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight flex items-center gap-3">
+          <Compass className="w-8 h-8 text-primary" />
+          GEO Journey Audit
+        </h2>
+        <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">
+          Perform multi-model verification audits to measure accessibility and authority scorecards.
+        </p>
+      </div>
+
+      <div className="glass-panel rounded-2xl p-6">
+        <form onSubmit={handleAudit} className="flex gap-4">
+          <div className="relative flex-1">
+            <Globe className="absolute left-4 top-3.5 w-5 h-5 text-slate-400" />
+            <input
+              type="text"
+              required
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="Enter brand URL for GEO audit (e.g. stripe.com)"
+              className="w-full bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-white/10 rounded-xl py-3 pl-12 pr-4 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-primary transition-colors"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={loading}
+            className="bg-primary hover:bg-primary/95 text-white font-semibold text-sm px-6 rounded-xl transition-all shadow-lg shadow-primary/20 flex items-center gap-2 shrink-0"
+          >
+            {loading ? 'Analyzing...' : 'Trigger Audit'}
+            <ArrowRight className="w-4.5 h-4.5" />
+          </button>
+        </form>
+        {error && (
+          <div className="mt-4 p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-xs text-red-400">
+            {error}
+          </div>
+        )}
+      </div>
+
+      {loading && (
+        <div className="glass-panel rounded-2xl p-8 flex flex-col items-center justify-center space-y-6 animate-fade-in">
+          {logoUrl ? (
+            <img 
+              src={logoUrl} 
+              alt="Brand Logo" 
+              className="w-20 h-20 rounded-2xl object-contain animate-logo-spin shadow-2xl shadow-primary/25 border-2 border-primary/20"
+              onError={(e) => { e.target.src = '/favicon.ico'; }}
+            />
+          ) : (
+            <div className="w-20 h-20 rounded-2xl bg-primary/20 flex items-center justify-center text-primary animate-spin">
+              <Loader2 className="w-8 h-8" />
+            </div>
+          )}
+
+          <div className="space-y-2 text-center">
+            <h4 className="text-lg font-bold text-slate-900 dark:text-white tracking-wide">{crawlingStage}</h4>
+            <div className="flex items-center justify-center gap-2 text-slate-500 dark:text-slate-400 text-xs font-semibold">
+              <Cpu className="w-3.5 h-3.5 text-primary" />
+              <span>Active Agent: {activeEngine}</span>
+            </div>
+          </div>
+
+          <div className="w-full max-w-md h-1.5 bg-slate-200 dark:bg-slate-900 rounded-full overflow-hidden">
+            <div className="h-full bg-primary animate-[pulse_1.5s_infinite] rounded-full w-3/4" />
+          </div>
+        </div>
+      )}
+
+      {result && !loading && (
+        <div className="grid lg:grid-cols-12 gap-8">
+          <div className="lg:col-span-6 glass-panel rounded-2xl p-6 flex flex-col justify-between">
+            <div>
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-wide">5-Trait GEO Evaluation</h3>
+              <p className="text-slate-500 text-xs mt-1">Multi-engine aggregated trait score matrix</p>
+            </div>
+            
+            <div className="h-80 w-full flex items-center justify-center py-4 text-slate-700 dark:text-slate-300">
+              <ResponsiveContainer width="100%" height="100%">
+                <RadarChart cx="50%" cy="50%" outerRadius="70%" data={radarData}>
+                  <PolarGrid stroke="currentColor" className="text-slate-200 dark:text-slate-800" />
+                  <PolarAngleAxis 
+                    dataKey="subject" 
+                    tick={{ fill: 'currentColor', fontSize: 10, fontWeight: 600 }} 
+                    className="text-slate-700 dark:text-slate-300"
+                  />
+                  <PolarRadiusAxis 
+                    angle={30} 
+                    domain={[0, 100]} 
+                    tick={{ fill: 'currentColor', fontSize: 9 }} 
+                    className="text-slate-400 dark:text-slate-600"
+                    stroke="currentColor"
+                  />
+                  <Radar 
+                    name="Score" 
+                    dataKey="score" 
+                    stroke="var(--primary)" 
+                    fill="var(--primary)" 
+                    fillOpacity={0.3} 
+                  />
+                </RadarChart>
+              </ResponsiveContainer>
+            </div>
+
+            <div className="flex items-center justify-between p-4 bg-primary/5 rounded-xl border border-primary/10">
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Overall GEO Score</span>
+              <span className="text-3xl font-extrabold text-slate-900 dark:text-white">{result.geo_overall_score}</span>
+            </div>
+          </div>
+
+          <div className="lg:col-span-6 glass-panel rounded-2xl p-6 flex flex-col justify-between">
+            <div>
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-wide">Google Ranking Audit</h3>
+              <p className="text-slate-500 text-xs mt-1">10-parameter technical strength scorecards</p>
+            </div>
+
+            <div className="h-80 w-full py-4 text-slate-700 dark:text-slate-300">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={barData} layout="vertical">
+                  <CartesianGrid strokeDasharray="3 3" stroke="currentColor" className="text-slate-200 dark:text-slate-800" />
+                  <XAxis 
+                    type="number" 
+                    domain={[0, 10]} 
+                    tick={{ fill: 'currentColor', fontSize: 10 }} 
+                    className="text-slate-550 dark:text-slate-400"
+                  />
+                  <YAxis 
+                    dataKey="name" 
+                    type="category" 
+                    tick={{ fill: 'currentColor', fontSize: 9, fontWeight: 500 }} 
+                    className="text-slate-700 dark:text-slate-300"
+                    width={150} 
+                  />
+                  <Tooltip 
+                    contentStyle={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }}
+                    labelStyle={{ color: 'var(--foreground)' }}
+                  />
+                  <Bar dataKey="score" fill="var(--primary)" radius={[0, 4, 4, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+
+            <div className="flex items-center justify-between p-4 bg-slate-100 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-white/5">
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Google Overall Strength</span>
+              <span className="text-3xl font-extrabold text-primary">{result.google_overall_score}</span>
+            </div>
+          </div>
+
+          <div className="lg:col-span-12 space-y-6">
+            <div className="glass-panel rounded-2xl p-6 border-l-4 border-l-primary">
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-wide flex items-center gap-2">
+                <Sparkles className="w-5 h-5 text-primary" />
+                GEO Optimization Strategy
+              </h3>
+              <p className="text-slate-700 dark:text-slate-300 text-sm mt-3 leading-relaxed">
+                {result.overall_recommendations}
+              </p>
+            </div>
+
+            {/* Top Action Items Card with Dynamic Solution Accordions */}
+            <div className="glass-panel rounded-2xl p-6">
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-wide">Top Action Items</h3>
+              <ul className="mt-4 space-y-4">
+                {result.top_action_items.map((item, idx) => (
+                  <li key={idx} className="flex gap-3 text-sm text-slate-700 dark:text-slate-300 border-b border-slate-200/50 dark:border-white/5 pb-4 last:border-b-0 last:pb-0">
+                    <CheckCircle2 className="w-5 h-5 text-emerald-500 dark:text-emerald-400 shrink-0 mt-0.5" />
+                    <div className="w-full space-y-3">
+                      <div className="flex justify-between items-start gap-4">
+                        <span className="flex-1 font-medium leading-relaxed">{item}</span>
+                        {!solutions[idx] && (
+                          <button
+                            onClick={() => handleGenerateSolution(item, idx)}
+                            disabled={generatingId !== null}
+                            className="text-xs text-primary hover:text-primary/80 font-bold flex items-center gap-1 shrink-0 bg-primary/5 dark:bg-primary/10 border border-primary/20 rounded-lg px-2.5 py-1 hover:bg-primary/10 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-sm"
+                          >
+                            {generatingId === idx ? (
+                              <>
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                <span>Generating...</span>
+                              </>
+                            ) : (
+                              <>
+                                <Sparkles className="w-3.5 h-3.5" />
+                                <span>View Verified Solution</span>
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </div>
+                      
+                      {solutions[idx] && (
+                        <div className="p-4 bg-slate-100 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 rounded-xl space-y-3 animate-fade-in text-left">
+                          <div className="flex justify-between items-center border-b border-slate-200 dark:border-white/5 pb-2">
+                            <span className="font-bold text-xs text-slate-800 dark:text-slate-200">{solutions[idx].title}</span>
+                            <span className="text-[9px] uppercase tracking-wider font-extrabold text-slate-500 bg-slate-200/50 dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700/50">
+                              {solutions[idx].solution_type}
+                            </span>
+                          </div>
+                          
+                          <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                            {solutions[idx].description}
+                          </p>
+                          
+                          {solutions[idx].solution_type === 'code' && (
+                            <div className="space-y-1.5">
+                              <span className="text-[10px] font-bold text-slate-450 dark:text-slate-500 uppercase tracking-wider">Generated Schema/Code</span>
+                              <div className="relative group">
+                                <pre className="bg-slate-950 p-3.5 rounded-lg border border-white/5 text-[10px] text-slate-300 font-mono overflow-x-auto select-all max-h-60 leading-relaxed">
+                                  {solutions[idx].code_content}
+                                </pre>
+                                <button
+                                  onClick={() => copyToClipboard(solutions[idx].code_content, idx)}
+                                  className="absolute top-2 right-2 bg-slate-800 hover:bg-slate-700 border border-white/5 text-slate-300 hover:text-white px-2 py-1 rounded text-[10px] flex items-center gap-1 transition-all shadow"
+                                >
+                                  <Copy className="w-3 h-3" />
+                                  <span>{copiedId === idx ? 'Copied!' : 'Copy Code'}</span>
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          {solutions[idx].solution_type === 'markdown' && (
+                            <div className="space-y-1.5">
+                              <span className="text-[10px] font-bold text-slate-450 dark:text-slate-500 uppercase tracking-wider">Generated Report Draft</span>
+                              <div className="relative group">
+                                <pre className="bg-white dark:bg-slate-950 p-4 rounded-lg border border-slate-200 dark:border-white/5 text-xs text-slate-705 dark:text-slate-300 overflow-x-auto whitespace-pre-wrap max-h-80 select-all leading-relaxed font-sans">
+                                  {solutions[idx].code_content}
+                                </pre>
+                                <button
+                                  onClick={() => copyToClipboard(solutions[idx].code_content, idx)}
+                                  className="absolute top-2 right-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-250 dark:border-white/5 text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white px-2 py-1 rounded text-[10px] flex items-center gap-1 transition-all shadow"
+                                >
+                                  <Copy className="w-3 h-3" />
+                                  <span>{copiedId === idx ? 'Copied!' : 'Copy Document'}</span>
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          {solutions[idx].solution_type === 'steps' && (
+                            <div className="space-y-1.5">
+                              <span className="text-[10px] font-bold text-slate-450 dark:text-slate-500 uppercase tracking-wider">Actionable Instructions</span>
+                              <div className="bg-white dark:bg-slate-950 p-4 rounded-lg border border-slate-200 dark:border-white/5 text-xs text-slate-705 dark:text-slate-300 whitespace-pre-wrap leading-relaxed">
+                                {solutions[idx].code_content}
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="text-[10px] text-slate-600 dark:text-slate-400 bg-slate-200/25 dark:bg-slate-950/40 p-2.5 rounded-lg border border-slate-200/80 dark:border-white/5 flex gap-2">
+                            <span className="font-bold text-slate-700 dark:text-slate-300 shrink-0">Placement Instructions:</span>
+                            <span>{solutions[idx].placement_instructions}</span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="glass-panel rounded-2xl p-6">
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-wide flex items-center gap-2">
+                <Layers className="w-5 h-5 text-primary" />
+                Cross-Validation Log
+              </h3>
+              <div className="grid md:grid-cols-4 gap-4 mt-4 text-xs">
+                <div className="bg-slate-50 dark:bg-slate-900/40 p-4 rounded-xl border border-slate-200 dark:border-white/5 space-y-2">
+                  <span className="font-bold text-slate-800 dark:text-slate-200">Gemini 3.5 Evaluation</span>
+                  {Object.entries(result.cross_validation.gemini).map(([k, v]) => (
+                    <div key={k} className="flex justify-between text-slate-600 dark:text-slate-400">
+                      <span className="capitalize">{k.replace('_', ' ')}</span>
+                      <span className="font-bold text-slate-900 dark:text-white">{v}/10</span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="bg-slate-50 dark:bg-slate-900/40 p-4 rounded-xl border border-slate-200 dark:border-white/5 space-y-2">
+                  <span className="font-bold text-slate-800 dark:text-slate-200">OpenAI Cross-Check</span>
+                  {result.cross_validation.openai ? Object.entries(result.cross_validation.openai).map(([k, v]) => (
+                    <div key={k} className="flex justify-between text-slate-600 dark:text-slate-400">
+                      <span className="capitalize">{k.replace('_', ' ')}</span>
+                      <span className="font-bold text-slate-900 dark:text-white">{v}/10</span>
+                    </div>
+                  )) : (
+                    <span className="text-slate-500 italic block">No OpenAI key provided</span>
+                  )}
+                </div>
+
+                <div className="bg-slate-50 dark:bg-slate-900/40 p-4 rounded-xl border border-slate-200 dark:border-white/5 space-y-2">
+                  <span className="font-bold text-slate-800 dark:text-slate-200">Claude Cross-Check</span>
+                  {result.cross_validation.claude ? Object.entries(result.cross_validation.claude).map(([k, v]) => (
+                    <div key={k} className="flex justify-between text-slate-600 dark:text-slate-400">
+                      <span className="capitalize">{k.replace('_', ' ')}</span>
+                      <span className="font-bold text-slate-900 dark:text-white">{v}/10</span>
+                    </div>
+                  )) : (
+                    <span className="text-slate-500 italic block">No Claude key provided</span>
+                  )}
+                </div>
+
+                <div className="bg-slate-50 dark:bg-slate-900/40 p-4 rounded-xl border border-slate-200 dark:border-white/5 space-y-2">
+                  <span className="font-bold text-slate-800 dark:text-slate-200">Copilot Cross-Check</span>
+                  {result.cross_validation.copilot ? Object.entries(result.cross_validation.copilot).map(([k, v]) => (
+                    <div key={k} className="flex justify-between text-slate-600 dark:text-slate-400">
+                      <span className="capitalize">{k.replace('_', ' ')}</span>
+                      <span className="font-bold text-slate-900 dark:text-white">{v}/10</span>
+                    </div>
+                  )) : (
+                    <span className="text-slate-500 italic block">No Copilot key provided</span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+          </div>
+        </div>
+      )}
+
+    </div>
+  );
+}

@@ -1,0 +1,189 @@
+import sqlite3 from 'sqlite3';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const dbPath = process.env.DATABASE_PATH || path.resolve(__dirname, 'enomai_aio.db');
+console.log(`Initializing SQLite database at: ${dbPath}`);
+
+const db = new sqlite3.Database(dbPath, (err) => {
+  if (err) {
+    console.error('Error opening database:', err.message);
+  } else {
+    console.log('Connected to the SQLite database.');
+  }
+});
+
+// Helper to run query inside Promise
+export const dbRun = (sql, params = []) => {
+  return new Promise((resolve, reject) => {
+    db.run(sql, params, function (err) {
+      if (err) reject(err);
+      else resolve(this);
+    });
+  });
+};
+
+// Helper to query all inside Promise
+export const dbAll = (sql, params = []) => {
+  return new Promise((resolve, reject) => {
+    db.all(sql, params, (err, rows) => {
+      if (err) reject(err);
+      else resolve(rows);
+    });
+  });
+};
+
+// Helper to query single row inside Promise
+export const dbGet = (sql, params = []) => {
+  return new Promise((resolve, reject) => {
+    db.get(sql, params, (err, row) => {
+      if (err) reject(err);
+      else resolve(row);
+    });
+  });
+};
+
+// Initialize Schemas
+export const initDb = async () => {
+  // 1. Users table
+  await dbRun(`
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT UNIQUE,
+      email TEXT UNIQUE NOT NULL,
+      password TEXT, -- Nullable for OAuth
+      oauth_provider TEXT DEFAULT 'local',
+      oauth_id TEXT,
+      tokens_remaining INTEGER DEFAULT 5,
+      is_premium INTEGER DEFAULT 0,
+      tokens_last_reset TEXT,
+      hide_quick_start_guide INTEGER DEFAULT 0,
+      mfa_secret TEXT,
+      mfa_enabled INTEGER DEFAULT 0,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
+  // Schema Upgrade Checks for older instances
+  try {
+    const columns = await dbAll("PRAGMA table_info(users)");
+    const hasUsername = columns.some(c => c.name === 'username');
+    const hasMfaSecret = columns.some(c => c.name === 'mfa_secret');
+    const hasMfaEnabled = columns.some(c => c.name === 'mfa_enabled');
+    
+    if (!hasUsername) {
+      console.log('Migrating database: adding username column.');
+      await dbRun('ALTER TABLE users ADD COLUMN username TEXT');
+      // Update any existing user's username to be based on their email prefix
+      const existing = await dbAll('SELECT id, email FROM users');
+      for (const u of existing) {
+        const usernamePrefix = u.email.split('@')[0] + '_' + Math.floor(Math.random() * 1000);
+        await dbRun('UPDATE users SET username = ? WHERE id = ?', [usernamePrefix, u.id]);
+      }
+    }
+    if (!hasMfaSecret) {
+      console.log('Migrating database: adding mfa_secret column.');
+      await dbRun('ALTER TABLE users ADD COLUMN mfa_secret TEXT');
+    }
+    if (!hasMfaEnabled) {
+      console.log('Migrating database: adding mfa_enabled column.');
+      await dbRun('ALTER TABLE users ADD COLUMN mfa_enabled INTEGER DEFAULT 0');
+    }
+  } catch (err) {
+    console.error('Database migration upgrade check failed:', err.message);
+  }
+
+  // 2. Q&A Pairs table
+  await dbRun(`
+    CREATE TABLE IF NOT EXISTS qa_pairs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER,
+      question TEXT NOT NULL,
+      answer TEXT NOT NULL,
+      website_url TEXT NOT NULL,
+      category TEXT DEFAULT 'general',
+      search_intent TEXT DEFAULT 'informational',
+      keywords TEXT, -- JSON array of keywords
+      language TEXT DEFAULT 'english',
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+    )
+  `);
+
+  // 3. Analysis History table
+  await dbRun(`
+    CREATE TABLE IF NOT EXISTS analysis_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER,
+      user_name TEXT,
+      website_url TEXT NOT NULL,
+      geo_traits TEXT, -- JSON object
+      geo_overall_score REAL,
+      google_parameters TEXT, -- JSON object
+      google_overall_score REAL,
+      analysis_date TEXT,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+    )
+  `);
+
+  // 4. API Keys table
+  await dbRun(`
+    CREATE TABLE IF NOT EXISTS api_keys (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER,
+      key_name TEXT,
+      api_key TEXT UNIQUE NOT NULL,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      last_used_at TEXT,
+      status TEXT DEFAULT 'active',
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+    )
+  `);
+
+  // 5. Competitive Monitors table
+  await dbRun(`
+    CREATE TABLE IF NOT EXISTS competitive_monitors (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER,
+      name TEXT NOT NULL,
+      target_url TEXT NOT NULL,
+      competitor_urls TEXT, -- JSON array
+      schedule TEXT DEFAULT 'daily',
+      last_run_results TEXT, -- JSON object
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+    )
+  `);
+
+  // 6. Public Try Usage log
+  await dbRun(`
+    CREATE TABLE IF NOT EXISTS try_usage (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      website_url TEXT NOT NULL,
+      timestamp TEXT NOT NULL,
+      ip TEXT,
+      user_agent TEXT,
+      referrer TEXT
+    )
+  `);
+
+  // 7. Audit Logs table
+  await dbRun(`
+    CREATE TABLE IF NOT EXISTS audit_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER,
+      email TEXT,
+      action TEXT NOT NULL,
+      details TEXT,
+      timestamp TEXT DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE SET NULL
+    )
+  `);
+
+  console.log('Database tables verified/created successfully.');
+};
+
+export default db;
