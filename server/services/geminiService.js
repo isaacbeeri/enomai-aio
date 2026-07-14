@@ -105,7 +105,7 @@ const getGenAI = () => {
 export async function runGeminiGeoAudit(url, companyName, crawlingIssues = []) {
   const genAI = getGenAI();
   const model = genAI.getGenerativeModel({
-    model: 'gemini-3.5-flash',
+    model: 'gemini-1.5-flash',
     generationConfig: {
       temperature: 0.2,
       maxOutputTokens: 8192,
@@ -134,7 +134,7 @@ export async function runGeminiGeoAudit(url, companyName, crawlingIssues = []) {
 export async function runGeminiGoogleAudit(url, companyName) {
   const genAI = getGenAI();
   const model = genAI.getGenerativeModel({
-    model: 'gemini-3.5-flash',
+    model: 'gemini-1.5-flash',
     generationConfig: {
       temperature: 0.2,
       responseMimeType: 'application/json',
@@ -165,7 +165,7 @@ export async function runGeminiGoogleAudit(url, companyName) {
 export async function generateGeminiQA(url, companyName, numQuestions, focusAreas, languages, exampleQuestions = []) {
   const genAI = getGenAI();
   const model = genAI.getGenerativeModel({
-    model: 'gemini-3.5-flash',
+    model: 'gemini-1.5-flash',
     generationConfig: {
       temperature: 0.7,
       responseMimeType: 'application/json',
@@ -200,7 +200,7 @@ export async function generateGeminiQA(url, companyName, numQuestions, focusArea
 export async function generateActionSolution(actionItem, url, companyName) {
   const genAI = getGenAI();
   const model = genAI.getGenerativeModel({
-    model: 'gemini-3.5-flash',
+    model: 'gemini-1.5-flash',
     generationConfig: {
       temperature: 0.3,
       responseMimeType: 'application/json',
@@ -242,7 +242,7 @@ export async function generateActionSolution(actionItem, url, companyName) {
 export async function validateGeminiQAPair(url, companyName, question, answer) {
   const genAI = getGenAI();
   const model = genAI.getGenerativeModel({
-    model: 'gemini-3.5-flash',
+    model: 'gemini-1.5-flash',
     generationConfig: {
       temperature: 0.1,
       responseMimeType: 'application/json',
@@ -273,7 +273,7 @@ export async function validateGeminiQAPair(url, companyName, question, answer) {
 export async function checkEngineReferral(url, companyName, question) {
   const genAI = getGenAI();
   const model = genAI.getGenerativeModel({
-    model: 'gemini-3.5-flash',
+    model: 'gemini-1.5-flash',
     generationConfig: {
       temperature: 0.3,
       responseMimeType: 'application/json',
