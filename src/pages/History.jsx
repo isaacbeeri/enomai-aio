@@ -305,53 +305,6 @@ export default function HistoryPage() {
                   </div>
                 </div>
               )}
-
-              {/* RENDER VIEW: COMPETITIVE MONITOR REPORT */}
-              {selectedAudit.type === 'competitive' && (
-                <div className="space-y-5 text-xs">
-                  <div className="bg-slate-50 dark:bg-slate-900/60 p-4 rounded-xl border border-slate-200 dark:border-white/5 space-y-1">
-                    <span className="text-[9px] text-slate-500 uppercase font-bold tracking-widest block">Evaluated Query</span>
-                    <p className="text-sm font-bold text-slate-900 dark:text-white">
-                      "{selectedAudit.query}"
-                    </p>
-                  </div>
-
-                  <div className="space-y-3">
-                    <h4 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">Multi-Engine Simulation Results</h4>
-                    <div className="space-y-3">
-                      {Object.entries(selectedAudit.simulations || {}).map(([engine, data]) => {
-                        return (
-                          <div key={engine} className="p-4 bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-white/5 space-y-3">
-                            <div className="flex justify-between items-center border-b border-slate-200 dark:border-white/5 pb-2">
-                              <span className="font-bold text-xs text-primary">{engine} Engine</span>
-                              <span className="font-bold text-[10px] uppercase px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-950 text-slate-600 dark:text-slate-400">
-                                Citation probability: {data.target_site_citation_probability}%
-                              </span>
-                            </div>
-                            
-                            <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed line-clamp-3">
-                              {data.simulated_response}
-                            </p>
-
-                            <div className="flex justify-between items-center text-[10px]">
-                              <span className="text-slate-500">
-                                Target Sentiment: <strong className={`capitalize ${
-                                  data.target_brand_mention_sentiment === 'positive' ? 'text-emerald-500' :
-                                  data.target_brand_mention_sentiment === 'negative' ? 'text-rose-500' :
-                                  'text-slate-400'
-                                }`}>{data.target_brand_mention_sentiment}</strong>
-                              </span>
-                              <span className="text-slate-500 font-medium">
-                                Competitor count: {selectedAudit.competitor_urls?.length || 0}
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-              )}
             </div>
           )}
         </div>

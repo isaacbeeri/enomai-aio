@@ -607,9 +607,10 @@ export default function HelpPage() {
 
   // Filter content based on search query
   const filteredFeatures = useMemo(() => {
-    if (!searchQuery.trim()) return t.sections.features.items;
+    const baseItems = t.sections.features.items.filter(item => item.icon !== Layers && item.icon !== KeyRound);
+    if (!searchQuery.trim()) return baseItems;
     const query = searchQuery.toLowerCase();
-    return t.sections.features.items.filter(item => 
+    return baseItems.filter(item => 
       item.title.toLowerCase().includes(query) || 
       item.desc.toLowerCase().includes(query) ||
       item.example.toLowerCase().includes(query)

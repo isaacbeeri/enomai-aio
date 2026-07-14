@@ -94,7 +94,6 @@ function AuthenticatedLayout({ children }) {
     { name: 'Home', path: '/', icon: LayoutDashboard },
     { name: 'Q&A Workspace', path: '/qa', icon: BrainCircuit },
     { name: 'GEO Journey', path: '/journey', icon: Compass },
-    { name: 'Competitive Track', path: '/competitive', icon: Layers },
     { name: 'Audit History', path: '/history', icon: History },
     { name: 'Help & Docs', path: '/help', icon: HelpCircle },
     { name: 'Pricing & Credits', path: '/pricing', icon: Coins }
@@ -389,7 +388,6 @@ export default function App() {
                   <Route path="/" element={<AuthenticatedLayout><Home /></AuthenticatedLayout>} />
                   <Route path="/journey" element={<AuthenticatedLayout><GEOJourney /></AuthenticatedLayout>} />
                   <Route path="/qa" element={<AuthenticatedLayout><GenerateQA /></AuthenticatedLayout>} />
-                  <Route path="/competitive" element={<AuthenticatedLayout><CompetitiveMonitoring /></AuthenticatedLayout>} />
                   <Route path="/history" element={<AuthenticatedLayout><HistoryPage /></AuthenticatedLayout>} />
                   <Route path="/help" element={<AuthenticatedLayout><HelpPage /></AuthenticatedLayout>} />
                   <Route path="/pricing" element={<AuthenticatedLayout><PricingPage /></AuthenticatedLayout>} />

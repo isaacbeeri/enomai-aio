@@ -259,26 +259,6 @@ export default function Landing() {
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Automated generation with multi-model validation.</p>
               </div>
             </div>
-
-            <div className="flex gap-3">
-              <div className="w-10 h-10 rounded-lg bg-slate-100 dark:bg-white/5 flex items-center justify-center border border-slate-200 dark:border-white/5 shrink-0">
-                <Layers className="w-5 h-5 text-primary" />
-              </div>
-              <div>
-                <h4 className="text-sm font-semibold text-slate-900 dark:text-white">AI Search Simulation</h4>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Track citations across ChatGPT, Gemini, Copilot, Grok.</p>
-              </div>
-            </div>
-
-            <div className="flex gap-3">
-              <div className="w-10 h-10 rounded-lg bg-slate-100 dark:bg-white/5 flex items-center justify-center border border-slate-200 dark:border-white/5 shrink-0">
-                <ShieldCheck className="w-5 h-5 text-primary" />
-              </div>
-              <div>
-                <h4 className="text-sm font-semibold text-slate-900 dark:text-white">Developer REST API</h4>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Programmatic triggers for seamless workflows.</p>
-              </div>
-            </div>
           </div>
         </div>
 
