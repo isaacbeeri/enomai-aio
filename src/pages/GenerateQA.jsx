@@ -425,23 +425,47 @@ export default function GenerateQA() {
 
         <div className="lg:col-span-8 space-y-6">
           {qas.length > 0 && (
-            <div className="glass-panel rounded-2xl p-4 flex items-center justify-between">
-              <span className="text-xs text-slate-500 dark:text-slate-400 font-semibold">{qas.length} generated pairs</span>
-              <div className="flex gap-2">
-                <button
-                  onClick={handleExportSchema}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-white/5 text-xs text-slate-600 dark:text-slate-300 hover:text-primary transition-colors"
-                >
-                  <FileCode className="w-3.5 h-3.5" />
-                  <span>FAQ Schema</span>
-                </button>
-                <button
-                  onClick={handleExportText}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-white/5 text-xs text-slate-600 dark:text-slate-300 hover:text-primary transition-colors"
-                >
-                  <FileText className="w-3.5 h-3.5" />
-                  <span>TXT</span>
-                </button>
+            <div className="space-y-4">
+              <div className="glass-panel rounded-2xl p-4 flex items-center justify-between">
+                <span className="text-xs text-slate-500 dark:text-slate-400 font-semibold">{qas.length} generated pairs</span>
+                <div className="flex gap-2">
+                  <button
+                    onClick={handleExportSchema}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-white/5 text-xs text-slate-600 dark:text-slate-300 hover:text-primary transition-colors"
+                  >
+                    <FileCode className="w-3.5 h-3.5" />
+                    <span>FAQ Schema</span>
+                  </button>
+                  <button
+                    onClick={handleExportText}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-white/5 text-xs text-slate-600 dark:text-slate-300 hover:text-primary transition-colors"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>TXT</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Next Steps Placement Instructions */}
+              <div className="glass-panel rounded-2xl p-5 border border-primary/20 bg-gradient-to-r from-primary/5 to-transparent space-y-3">
+                <h4 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
+                  <FileCode className="w-4 h-4 text-primary" />
+                  <span>Next Steps: How to Implement your Q&A Schema</span>
+                </h4>
+                <div className="text-xs text-slate-600 dark:text-slate-400 space-y-2 leading-relaxed">
+                  <p>
+                    1. Click the <strong>FAQ Schema</strong> button above to download your custom structured JSON-LD markup file.
+                  </p>
+                  <p>
+                    2. Open the downloaded <code>.json</code> file and copy its contents.
+                  </p>
+                  <p>
+                    3. Paste the code block inside the <strong><code>&lt;head&gt;</code></strong> or at the bottom of the body tag of your website's main page.
+                  </p>
+                  <p>
+                    4. Verify that search engines can read it by pasting your live URL into Google's public <a href="https://search.google.com/test/rich-results" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline font-semibold">Rich Results Test Tool</a>.
+                  </p>
+                </div>
               </div>
             </div>
           )}
@@ -569,6 +593,16 @@ export default function GenerateQA() {
                       <div className="text-[10px] text-slate-500 bg-slate-50 dark:bg-slate-900/60 p-3 rounded-xl border border-slate-200 dark:border-white/5 flex gap-2">
                         <span className="font-bold text-slate-400 shrink-0">Validation Notes:</span>
                         <span>{qa.validation_note}</span>
+                      </div>
+                    )}
+
+                    {qa.referral_check && qa.referral_check.is_referring_target === false && (
+                      <div className="text-[10px] text-amber-600 dark:text-amber-400 bg-amber-500/10 p-3 rounded-xl border border-amber-500/20 flex flex-col gap-1.5 leading-relaxed">
+                        <div className="flex items-center gap-1.5 font-bold">
+                          <AlertCircle className="w-3.5 h-3.5" />
+                          <span>Competitor Citation Warning</span>
+                        </div>
+                        <span>{qa.referral_check.alert_message} (Simulated answers reference: <strong>{qa.referral_check.referred_entities?.join(', ') || 'Competitors'}</strong> instead of your site).</span>
                       </div>
                     )}
                   </div>

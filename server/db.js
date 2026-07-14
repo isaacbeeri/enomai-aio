@@ -108,10 +108,22 @@ export const initDb = async () => {
       search_intent TEXT DEFAULT 'informational',
       keywords TEXT, -- JSON array of keywords
       language TEXT DEFAULT 'english',
+      referral_check TEXT, -- JSON object of citation checks
       created_at TEXT DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
     )
   `);
+
+  try {
+    const columns = await dbAll("PRAGMA table_info(qa_pairs)");
+    const hasReferral = columns.some(c => c.name === 'referral_check');
+    if (!hasReferral) {
+      console.log('Migrating database: adding referral_check column.');
+      await dbRun('ALTER TABLE qa_pairs ADD COLUMN referral_check TEXT');
+    }
+  } catch (err) {
+    console.error('Database migration upgrade check for qa_pairs failed:', err.message);
+  }
 
   // 3. Analysis History table
   await dbRun(`
