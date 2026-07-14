@@ -105,7 +105,7 @@ const getGenAI = () => {
 export async function runGeminiGeoAudit(url, companyName, crawlingIssues = []) {
   const genAI = getGenAI();
   const model = genAI.getGenerativeModel({
-    model: 'gemini-1.5-flash',
+    model: 'gemini-1.5-pro',
     generationConfig: {
       temperature: 0.2,
       maxOutputTokens: 8192,
@@ -122,7 +122,7 @@ export async function runGeminiGeoAudit(url, companyName, crawlingIssues = []) {
   - Proof & Citation Density (stats, Original data, research links)
   - Content Depth & Quality (conversation query matching, actual helpful answers vs keyword repetition)
   - Semantic HTML structure (<main>, <nav>, <article>, hierarchy)
-
+  
   Crawling Issues reported: ${crawlingIssues.join(', ') || 'None'}.
   Do NOT include any example URLs from ${url} in your recommendations. ONLY list working, well-known external URLs (e.g. schema.org, google documentation) if examples are needed.
   `;
@@ -134,7 +134,7 @@ export async function runGeminiGeoAudit(url, companyName, crawlingIssues = []) {
 export async function runGeminiGoogleAudit(url, companyName) {
   const genAI = getGenAI();
   const model = genAI.getGenerativeModel({
-    model: 'gemini-1.5-flash',
+    model: 'gemini-1.5-pro',
     generationConfig: {
       temperature: 0.2,
       responseMimeType: 'application/json',
