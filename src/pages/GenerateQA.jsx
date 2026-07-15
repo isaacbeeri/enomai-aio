@@ -44,7 +44,8 @@ export default function GenerateQA() {
     "Simulating query visibility gaps on generative search engines...",
     "Drafting GEO-targeted questions and citable answers in Gemini...",
     "Distributing Q&A counts evenly across selected target languages...",
-    "Fact-checking answers & verifying Schema compatibility..."
+    "Fact-checking answers & verifying Schema compatibility...",
+    "Saving verified Q&A pairs to database ledger..."
   ];
 
   const [validationSubStep, setValidationSubStep] = useState(0);

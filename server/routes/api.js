@@ -619,9 +619,10 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
 
     const validationResults = await Promise.all(validationPromises);
 
-    for (const resItem of validationResults) {
-      const { pair, validation, referral } = resItem;
-      if (validation.is_valid) {
+    const insertPromises = validationResults
+      .filter(resItem => resItem.validation.is_valid)
+      .map(async (resItem) => {
+        const { pair, validation, referral } = resItem;
         const dbResult = await dbRun(
           `INSERT INTO qa_pairs (user_id, question, answer, website_url, category, search_intent, keywords, language, referral_check)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -637,16 +638,16 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
             JSON.stringify(referral)
           ]
         );
-        
-        finalPairs.push({
+        return {
           id: dbResult.lastID,
           ...pair,
           validated: true,
           validation_note: validation.reasoning,
           referral_check: referral
-        });
-      }
-    }
+        };
+      });
+
+    const finalPairs = await Promise.all(insertPromises);
 
     await logUserAction(req.user.id, req.user.email, 'QA_GENERATE', { 
       website_url: url, 
