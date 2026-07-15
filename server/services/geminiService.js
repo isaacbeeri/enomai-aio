@@ -102,6 +102,16 @@ const getGenAI = () => {
   return new GoogleGenerativeAI(apiKey);
 };
 
+function safeParseJson(rawText) {
+  try {
+    const cleanJson = rawText.replace(/^```json\s*/i, '').replace(/```$/, '').trim();
+    return JSON.parse(cleanJson);
+  } catch (err) {
+    console.error("Gemini parse failed. Raw text:", rawText);
+    throw new Error(`Gemini response was not valid JSON: ${rawText.substring(0, 200)}... (Error: ${err.message})`);
+  }
+}
+
 export async function runGeminiGeoAudit(url, companyName, crawlingIssues = []) {
   const genAI = getGenAI();
   const model = genAI.getGenerativeModel({
@@ -128,7 +138,7 @@ export async function runGeminiGeoAudit(url, companyName, crawlingIssues = []) {
   `;
 
   const result = await model.generateContent(prompt);
-  return JSON.parse(result.response.text());
+  return safeParseJson(result.response.text());
 }
 
 export async function runGeminiGoogleAudit(url, companyName) {
@@ -159,7 +169,7 @@ export async function runGeminiGoogleAudit(url, companyName) {
   `;
 
   const result = await model.generateContent(prompt);
-  return JSON.parse(result.response.text());
+  return safeParseJson(result.response.text());
 }
 
 export async function generateGeminiQA(url, companyName, numQuestions, focusAreas, languages, exampleQuestions = []) {
@@ -193,7 +203,7 @@ export async function generateGeminiQA(url, companyName, numQuestions, focusArea
   `;
 
   const result = await model.generateContent(prompt);
-  const parsed = JSON.parse(result.response.text());
+  const parsed = safeParseJson(result.response.text());
   return parsed.qa_pairs || [];
 }
 
@@ -236,7 +246,7 @@ export async function generateActionSolution(actionItem, url, companyName) {
   `;
 
   const result = await model.generateContent(prompt);
-  return JSON.parse(result.response.text());
+  return safeParseJson(result.response.text());
 }
 
 export async function validateGeminiQAPair(url, companyName, question, answer) {
@@ -267,7 +277,7 @@ export async function validateGeminiQAPair(url, companyName, question, answer) {
   `;
 
   const result = await model.generateContent(prompt);
-  return JSON.parse(result.response.text());
+  return safeParseJson(result.response.text());
 }
 
 export async function checkEngineReferral(url, companyName, question) {
@@ -298,5 +308,5 @@ export async function checkEngineReferral(url, companyName, question) {
   `;
 
   const result = await model.generateContent(prompt);
-  return JSON.parse(result.response.text());
+  return safeParseJson(result.response.text());
 }
