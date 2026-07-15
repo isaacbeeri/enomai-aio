@@ -489,20 +489,38 @@ export default function GenerateQA() {
                   <BrainCircuit className="w-16 h-16 text-primary animate-spin mb-4" style={{ animationDuration: '3s' }} />
                 )}
                 
-                {/* Progress bar and text */}
-                <div className="w-full max-w-md space-y-2.5">
+                {/* Progress bar and checklist */}
+                <div className="w-full max-w-md space-y-4">
                   <div className="w-full bg-slate-200 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
                     <div 
                       className="bg-primary h-1.5 transition-all duration-500 rounded-full" 
                       style={{ width: `${((progressStep + 1) / progressStates.length) * 100}%` }}
                     ></div>
                   </div>
-                  <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200 animate-pulse mt-2">
-                    {progressStates[progressStep]}
-                  </h4>
-                  <span className="text-[9px] text-slate-455 uppercase tracking-widest block font-semibold">
-                    Step {progressStep + 1} of {progressStates.length}
-                  </span>
+                  
+                  <div className="w-full text-left border border-slate-200 dark:border-white/5 bg-slate-50/50 dark:bg-slate-900/40 p-5 rounded-2xl shadow-sm">
+                    <h4 className="text-[10px] font-bold text-slate-4/50 dark:text-slate-500 uppercase tracking-widest mb-3">Generation Pipeline Status</h4>
+                    <div className="space-y-3">
+                      {progressStates.map((state, idx) => {
+                        const isCompleted = idx < progressStep;
+                        const isActive = idx === progressStep;
+                        return (
+                          <div key={idx} className={`flex items-start gap-2.5 text-xs transition-all duration-305 ${isCompleted ? 'text-slate-500 dark:text-slate-450' : isActive ? 'text-slate-800 dark:text-slate-100 font-bold' : 'text-slate-400 dark:text-slate-600 opacity-60'}`}>
+                            {isCompleted ? (
+                              <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                            ) : isActive ? (
+                              <Loader2 className="w-4 h-4 text-primary animate-spin shrink-0 mt-0.5" />
+                            ) : (
+                              <div className="w-4 h-4 flex items-center justify-center shrink-0 mt-0.5">
+                                <div className="w-1.5 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700"></div>
+                              </div>
+                            )}
+                            <span className="leading-relaxed">{state}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
               </div>
             )}
