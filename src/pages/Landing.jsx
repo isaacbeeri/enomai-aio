@@ -211,11 +211,14 @@ export default function Landing() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col items-center justify-center p-4 relative overflow-hidden font-sans transition-colors duration-300">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col items-center justify-between p-6 relative overflow-y-auto font-sans transition-colors duration-300">
       <div className="absolute top-1/4 left-1/4 w-[400px] h-[400px] bg-primary/10 rounded-full blur-[100px] pointer-events-none" />
       <div className="absolute bottom-1/4 right-1/4 w-[400px] h-[400px] bg-indigo-500/5 rounded-full blur-[100px] pointer-events-none" />
 
-      <main className="w-full max-w-5xl grid md:grid-cols-12 gap-8 items-center relative z-10">
+      {/* Top spacer to assist vertical centering */}
+      <div className="hidden md:block h-2" />
+
+      <main className="w-full max-w-5xl grid md:grid-cols-12 gap-8 items-center relative z-10 my-auto py-8">
         <div className="md:col-span-7 flex flex-col justify-center text-left space-y-6">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary text-xs font-semibold tracking-wide w-fit">
             <Sparkles className="w-3.5 h-3.5" />
