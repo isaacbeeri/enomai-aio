@@ -13,6 +13,15 @@ const db = new sqlite3.Database(dbPath, (err) => {
     console.error('Error opening database:', err.message);
   } else {
     console.log('Connected to the SQLite database.');
+    db.run('PRAGMA busy_timeout = 30000;', (pragmaErr) => {
+      if (pragmaErr) console.error('Error setting busy_timeout:', pragmaErr.message);
+    });
+    db.run('PRAGMA journal_mode = DELETE;', (pragmaErr) => {
+      if (pragmaErr) console.error('Error setting journal_mode:', pragmaErr.message);
+    });
+    db.run('PRAGMA locking_mode = NORMAL;', (pragmaErr) => {
+      if (pragmaErr) console.error('Error setting locking_mode:', pragmaErr.message);
+    });
   }
 });
 
