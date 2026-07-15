@@ -13,7 +13,8 @@ import {
   Globe,
   Loader2,
   X,
-  BookOpen
+  BookOpen,
+  MessageSquare
 } from 'lucide-react';
 
 const GoogleIcon = () => (
@@ -578,6 +579,27 @@ export default function Landing() {
           </div>
         </div>
       )}
+
+      {/* Footer */}
+      <footer className="w-full max-w-5xl mt-12 pt-8 pb-4 border-t border-slate-200/50 dark:border-white/5 flex flex-col sm:flex-row items-center justify-between gap-4 relative z-10">
+        <div className="flex items-center gap-2">
+          <div className="w-6 h-6 rounded bg-primary flex items-center justify-center font-black text-white text-xs shadow-md shadow-primary/25">E</div>
+          <span className="text-xs font-bold text-slate-800 dark:text-slate-200">Enomai AIO</span>
+        </div>
+        <div className="flex flex-wrap items-center justify-center gap-6 text-xs font-semibold text-slate-500 dark:text-slate-400">
+          <a href="mailto:isaacb@teddybear.today" className="hover:text-primary transition-colors flex items-center gap-1.5">
+            <Mail className="w-3.5 h-3.5" />
+            <span>isaacb@teddybear.today</span>
+          </a>
+          <a href="https://wa.me/19406042799" target="_blank" rel="noopener noreferrer" className="hover:text-primary transition-colors flex items-center gap-1.5">
+            <MessageSquare className="w-3.5 h-3.5" />
+            <span>WhatsApp Support</span>
+          </a>
+        </div>
+        <p className="text-[10px] text-slate-400 dark:text-slate-650">
+          &copy; 2026 Enomai AIO. All rights reserved.
+        </p>
+      </footer>
     </div>
   );
 }
