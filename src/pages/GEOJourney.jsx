@@ -343,10 +343,18 @@ export default function GEOJourney() {
                     width={150} 
                   />
                   <Tooltip 
-                    contentStyle={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }}
-                    labelStyle={{ color: 'var(--foreground)' }}
+                    wrapperStyle={{ zIndex: 1000 }}
+                    contentStyle={{ 
+                      backgroundColor: theme === 'dark' ? '#1e293b' : '#ffffff', 
+                      borderColor: theme === 'dark' ? '#384252' : '#e2e8f0',
+                      borderRadius: '8px',
+                      boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)',
+                      color: theme === 'dark' ? '#f8fafc' : '#0f172a'
+                    }}
+                    labelStyle={{ color: theme === 'dark' ? '#f8fafc' : '#0f172a', fontWeight: 'bold' }}
+                    itemStyle={{ color: 'var(--primary)', fontWeight: 'bold' }}
                   />
-                  <Bar dataKey="score" fill="var(--primary)" radius={[0, 4, 4, 0]} />
+                  <Bar dataKey="score" fill={activeBrand.primary_color || 'var(--primary)'} radius={[0, 4, 4, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -400,46 +408,46 @@ export default function GEOJourney() {
                       </div>
                       
                       {solutions[idx] && (
-                        <div className="p-5 bg-slate-100 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 rounded-xl space-y-4 animate-fade-in text-left">
-                          <div className="flex justify-between items-center border-b border-slate-200 dark:border-white/5 pb-2.5">
-                            <span className="font-bold text-xs text-slate-800 dark:text-slate-200">{solutions[idx].title}</span>
-                            <span className="text-[9px] uppercase tracking-wider font-extrabold text-slate-500 bg-slate-200/50 dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700/50">
+                        <div className="p-5 bg-slate-100 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 rounded-xl space-y-5 animate-fade-in text-left">
+                          <div className="flex justify-between items-center border-b border-slate-200 dark:border-white/5 pb-3">
+                            <span className="font-extrabold text-sm md:text-base text-slate-800 dark:text-slate-200">{solutions[idx].title}</span>
+                            <span className="text-[10px] uppercase tracking-wider font-extrabold text-slate-500 bg-slate-200/50 dark:bg-slate-800 px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700/50">
                               {solutions[idx].solution_type}
                             </span>
                           </div>
                           
                           {/* Richer Explanation Card */}
-                          <div className="p-3.5 bg-white dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-white/5 space-y-1.5 shadow-sm">
-                            <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                              <HelpCircle className="w-3.5 h-3.5 text-primary" />
+                          <div className="p-4 bg-white dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-white/5 space-y-2 shadow-sm">
+                            <div className="flex items-center gap-1.5 text-[10px] md:text-xs font-bold text-slate-500 uppercase tracking-wider">
+                              <HelpCircle className="w-4 h-4 text-primary" />
                               <span>Strategy Explanation</span>
                             </div>
-                            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed font-semibold">
+                            <p className="text-sm md:text-base text-slate-700 dark:text-slate-300 leading-relaxed font-medium whitespace-pre-wrap break-words">
                               {solutions[idx].description}
                             </p>
                           </div>
 
                           {solutions[idx].solution_type === 'code' && (
-                            <div className="space-y-1.5">
+                            <div className="space-y-2">
                               <div className="flex justify-between items-center px-1">
-                                <span className="text-[10px] font-bold text-slate-455 dark:text-slate-500 uppercase tracking-wider">Generated Schema/Code</span>
+                                <span className="text-[10px] md:text-xs font-bold text-slate-455 dark:text-slate-500 uppercase tracking-wider">Generated Schema/Code</span>
                                 <button
                                   onClick={() => handleDownload(solutions[idx].code_content, solutions[idx].title, 'code')}
-                                  className="text-[10px] text-primary hover:underline font-bold flex items-center gap-1"
+                                  className="text-[10px] md:text-xs text-primary hover:underline font-bold flex items-center gap-1"
                                 >
-                                  <Download className="w-3 h-3" />
+                                  <Download className="w-3.5 h-3.5" />
                                   <span>Download Code</span>
                                 </button>
                               </div>
                               <div className="relative group">
-                                <pre className="bg-slate-950 p-3.5 rounded-lg border border-white/5 text-[10px] text-slate-300 font-mono overflow-x-auto select-all max-h-60 leading-relaxed">
+                                <pre className="bg-slate-950 p-4 rounded-lg border border-white/5 text-xs md:text-sm text-slate-300 font-mono overflow-x-auto whitespace-pre-wrap break-all select-all max-h-80 leading-relaxed">
                                   {solutions[idx].code_content}
                                 </pre>
                                 <button
                                   onClick={() => copyToClipboard(solutions[idx].code_content, idx)}
-                                  className="absolute top-2 right-2 bg-slate-800 hover:bg-slate-700 border border-white/5 text-slate-300 hover:text-white px-2 py-1 rounded text-[10px] flex items-center gap-1 transition-all shadow"
+                                  className="absolute top-2 right-2 bg-slate-800 hover:bg-slate-700 border border-white/5 text-slate-300 hover:text-white px-2.5 py-1 rounded text-xs flex items-center gap-1 transition-all shadow"
                                 >
-                                  <Copy className="w-3 h-3" />
+                                  <Copy className="w-3.5 h-3.5" />
                                   <span>{copiedId === idx ? 'Copied!' : 'Copy Code'}</span>
                                 </button>
                               </div>
@@ -447,26 +455,26 @@ export default function GEOJourney() {
                           )}
 
                           {solutions[idx].solution_type === 'markdown' && (
-                            <div className="space-y-1.5">
+                            <div className="space-y-2">
                               <div className="flex justify-between items-center px-1">
-                                <span className="text-[10px] font-bold text-slate-455 dark:text-slate-500 uppercase tracking-wider">Generated Report Draft</span>
+                                <span className="text-[10px] md:text-xs font-bold text-slate-455 dark:text-slate-500 uppercase tracking-wider">Generated Report Draft</span>
                                 <button
                                   onClick={() => handleDownload(solutions[idx].code_content, solutions[idx].title, 'markdown')}
-                                  className="text-[10px] text-primary hover:underline font-bold flex items-center gap-1"
+                                  className="text-[10px] md:text-xs text-primary hover:underline font-bold flex items-center gap-1"
                                 >
-                                  <Download className="w-3 h-3" />
+                                  <Download className="w-3.5 h-3.5" />
                                   <span>Download Document</span>
                                 </button>
                               </div>
                               <div className="relative group">
-                                <pre className="bg-white dark:bg-slate-950 p-4 rounded-lg border border-slate-200 dark:border-white/5 text-xs text-slate-705 dark:text-slate-300 overflow-x-auto whitespace-pre-wrap max-h-80 select-all leading-relaxed font-sans">
+                                <pre className="bg-white dark:bg-slate-950 p-4 rounded-lg border border-slate-200 dark:border-white/5 text-sm md:text-base text-slate-700 dark:text-slate-300 overflow-x-auto whitespace-pre-wrap break-words select-all max-h-96 leading-relaxed font-sans">
                                   {solutions[idx].code_content}
                                 </pre>
                                 <button
                                   onClick={() => copyToClipboard(solutions[idx].code_content, idx)}
-                                  className="absolute top-2 right-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-250 dark:border-white/5 text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white px-2 py-1 rounded text-[10px] flex items-center gap-1 transition-all shadow"
+                                  className="absolute top-2 right-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-250 dark:border-white/5 text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white px-2.5 py-1 rounded text-xs flex items-center gap-1 transition-all shadow"
                                 >
-                                  <Copy className="w-3 h-3" />
+                                  <Copy className="w-3.5 h-3.5" />
                                   <span>{copiedId === idx ? 'Copied!' : 'Copy Document'}</span>
                                 </button>
                               </div>
@@ -474,30 +482,30 @@ export default function GEOJourney() {
                           )}
 
                           {solutions[idx].solution_type === 'steps' && (
-                            <div className="space-y-1.5">
+                            <div className="space-y-2">
                               <div className="flex justify-between items-center px-1">
-                                <span className="text-[10px] font-bold text-slate-455 dark:text-slate-500 uppercase tracking-wider">Actionable Instructions</span>
+                                <span className="text-[10px] md:text-xs font-bold text-slate-455 dark:text-slate-500 uppercase tracking-wider">Actionable Instructions</span>
                                 <button
                                   onClick={() => handleDownload(solutions[idx].code_content, solutions[idx].title, 'steps')}
-                                  className="text-[10px] text-primary hover:underline font-bold flex items-center gap-1"
+                                  className="text-[10px] md:text-xs text-primary hover:underline font-bold flex items-center gap-1"
                                 >
-                                  <Download className="w-3 h-3" />
+                                  <Download className="w-3.5 h-3.5" />
                                   <span>Download TXT</span>
                                 </button>
                               </div>
-                              <div className="bg-white dark:bg-slate-950 p-4 rounded-lg border border-slate-200 dark:border-white/5 text-xs text-slate-705 dark:text-slate-300 whitespace-pre-wrap leading-relaxed">
+                              <div className="bg-white dark:bg-slate-950 p-4 rounded-lg border border-slate-200 dark:border-white/5 text-sm md:text-base text-slate-700 dark:text-slate-300 whitespace-pre-wrap break-words leading-relaxed">
                                 {solutions[idx].code_content}
                               </div>
                             </div>
                           )}
 
                           {/* Clearer Placement Instructions Card */}
-                          <div className="p-3.5 bg-white dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-white/5 space-y-1.5 shadow-sm">
-                            <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                              <Globe className="w-3.5 h-3.5 text-primary" />
+                          <div className="p-4 bg-white dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-white/5 space-y-2 shadow-sm">
+                            <div className="flex items-center gap-1.5 text-[10px] md:text-xs font-bold text-slate-500 uppercase tracking-wider">
+                              <Globe className="w-4 h-4 text-primary" />
                               <span>Placement & Integration Instructions</span>
                             </div>
-                            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed font-semibold">
+                            <p className="text-sm md:text-base text-slate-700 dark:text-slate-350 leading-relaxed font-semibold whitespace-pre-wrap break-words">
                               {solutions[idx].placement_instructions}
                             </p>
                           </div>
