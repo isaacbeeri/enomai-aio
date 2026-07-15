@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useBrandTheme, useTheme } from '../App';
 import { 
   Globe, 
@@ -14,7 +15,8 @@ import {
   ArrowRight,
   Info,
   Loader2,
-  Copy
+  Copy,
+  Download
 } from 'lucide-react';
 import { 
   Radar, 
@@ -46,6 +48,27 @@ export default function GEOJourney() {
   const [solutions, setSolutions] = useState({});
   const [generatingId, setGeneratingId] = useState(null);
   const [copiedId, setCopiedId] = useState(null);
+
+  const handleDownload = (content, title, type) => {
+    let extension = 'txt';
+    if (type === 'code') {
+      const trimmed = content.trim();
+      extension = trimmed.startsWith('{') || trimmed.startsWith('[') || trimmed.includes('application/ld+json') ? 'json' : 'html';
+    } else if (type === 'markdown') {
+      extension = 'md';
+    }
+    const cleanTitle = title.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+    const filename = `${cleanTitle}.${extension}`;
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
 
   const handleAudit = async (e) => {
     e.preventDefault();
@@ -377,21 +400,37 @@ export default function GEOJourney() {
                       </div>
                       
                       {solutions[idx] && (
-                        <div className="p-4 bg-slate-100 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 rounded-xl space-y-3 animate-fade-in text-left">
-                          <div className="flex justify-between items-center border-b border-slate-200 dark:border-white/5 pb-2">
+                        <div className="p-5 bg-slate-100 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 rounded-xl space-y-4 animate-fade-in text-left">
+                          <div className="flex justify-between items-center border-b border-slate-200 dark:border-white/5 pb-2.5">
                             <span className="font-bold text-xs text-slate-800 dark:text-slate-200">{solutions[idx].title}</span>
                             <span className="text-[9px] uppercase tracking-wider font-extrabold text-slate-500 bg-slate-200/50 dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-300 dark:border-slate-700/50">
                               {solutions[idx].solution_type}
                             </span>
                           </div>
                           
-                          <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                            {solutions[idx].description}
-                          </p>
-                          
+                          {/* Richer Explanation Card */}
+                          <div className="p-3.5 bg-white dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-white/5 space-y-1.5 shadow-sm">
+                            <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                              <HelpCircle className="w-3.5 h-3.5 text-primary" />
+                              <span>Strategy Explanation</span>
+                            </div>
+                            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed font-semibold">
+                              {solutions[idx].description}
+                            </p>
+                          </div>
+
                           {solutions[idx].solution_type === 'code' && (
                             <div className="space-y-1.5">
-                              <span className="text-[10px] font-bold text-slate-450 dark:text-slate-500 uppercase tracking-wider">Generated Schema/Code</span>
+                              <div className="flex justify-between items-center px-1">
+                                <span className="text-[10px] font-bold text-slate-455 dark:text-slate-500 uppercase tracking-wider">Generated Schema/Code</span>
+                                <button
+                                  onClick={() => handleDownload(solutions[idx].code_content, solutions[idx].title, 'code')}
+                                  className="text-[10px] text-primary hover:underline font-bold flex items-center gap-1"
+                                >
+                                  <Download className="w-3 h-3" />
+                                  <span>Download Code</span>
+                                </button>
+                              </div>
                               <div className="relative group">
                                 <pre className="bg-slate-950 p-3.5 rounded-lg border border-white/5 text-[10px] text-slate-300 font-mono overflow-x-auto select-all max-h-60 leading-relaxed">
                                   {solutions[idx].code_content}
@@ -409,7 +448,16 @@ export default function GEOJourney() {
 
                           {solutions[idx].solution_type === 'markdown' && (
                             <div className="space-y-1.5">
-                              <span className="text-[10px] font-bold text-slate-450 dark:text-slate-500 uppercase tracking-wider">Generated Report Draft</span>
+                              <div className="flex justify-between items-center px-1">
+                                <span className="text-[10px] font-bold text-slate-455 dark:text-slate-500 uppercase tracking-wider">Generated Report Draft</span>
+                                <button
+                                  onClick={() => handleDownload(solutions[idx].code_content, solutions[idx].title, 'markdown')}
+                                  className="text-[10px] text-primary hover:underline font-bold flex items-center gap-1"
+                                >
+                                  <Download className="w-3 h-3" />
+                                  <span>Download Document</span>
+                                </button>
+                              </div>
                               <div className="relative group">
                                 <pre className="bg-white dark:bg-slate-950 p-4 rounded-lg border border-slate-200 dark:border-white/5 text-xs text-slate-705 dark:text-slate-300 overflow-x-auto whitespace-pre-wrap max-h-80 select-all leading-relaxed font-sans">
                                   {solutions[idx].code_content}
@@ -427,17 +475,48 @@ export default function GEOJourney() {
 
                           {solutions[idx].solution_type === 'steps' && (
                             <div className="space-y-1.5">
-                              <span className="text-[10px] font-bold text-slate-450 dark:text-slate-500 uppercase tracking-wider">Actionable Instructions</span>
+                              <div className="flex justify-between items-center px-1">
+                                <span className="text-[10px] font-bold text-slate-455 dark:text-slate-500 uppercase tracking-wider">Actionable Instructions</span>
+                                <button
+                                  onClick={() => handleDownload(solutions[idx].code_content, solutions[idx].title, 'steps')}
+                                  className="text-[10px] text-primary hover:underline font-bold flex items-center gap-1"
+                                >
+                                  <Download className="w-3 h-3" />
+                                  <span>Download TXT</span>
+                                </button>
+                              </div>
                               <div className="bg-white dark:bg-slate-950 p-4 rounded-lg border border-slate-200 dark:border-white/5 text-xs text-slate-705 dark:text-slate-300 whitespace-pre-wrap leading-relaxed">
                                 {solutions[idx].code_content}
                               </div>
                             </div>
                           )}
 
-                          <div className="text-[10px] text-slate-600 dark:text-slate-400 bg-slate-200/25 dark:bg-slate-950/40 p-2.5 rounded-lg border border-slate-200/80 dark:border-white/5 flex gap-2">
-                            <span className="font-bold text-slate-700 dark:text-slate-300 shrink-0">Placement Instructions:</span>
-                            <span>{solutions[idx].placement_instructions}</span>
+                          {/* Clearer Placement Instructions Card */}
+                          <div className="p-3.5 bg-white dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-white/5 space-y-1.5 shadow-sm">
+                            <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                              <Globe className="w-3.5 h-3.5 text-primary" />
+                              <span>Placement & Integration Instructions</span>
+                            </div>
+                            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed font-semibold">
+                              {solutions[idx].placement_instructions}
+                            </p>
                           </div>
+
+                          {/* Conditional cross-link notice to Q&A Generate workspace */}
+                          {(item.toLowerCase().includes('q&a') || item.toLowerCase().includes('faq') || item.toLowerCase().includes('question') || solutions[idx].title.toLowerCase().includes('faq') || solutions[idx].title.toLowerCase().includes('q&a')) && (
+                            <div className="p-4 bg-primary/5 rounded-xl border border-primary/20 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 text-xs">
+                              <span className="text-slate-600 dark:text-slate-400 font-medium">
+                                Ready to generate verified Q&A pairs for this website?
+                              </span>
+                              <Link 
+                                to="/qa" 
+                                className="text-primary hover:underline font-bold flex items-center gap-1 shrink-0 bg-primary/10 px-3 py-1.5 rounded-lg border border-primary/20"
+                              >
+                                <span>Go to Q&A Workspace</span>
+                                <ArrowRight className="w-3.5 h-3.5" />
+                              </Link>
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
