@@ -1,0 +1,11 @@
+User-agent: *
+Allow: /
+Allow: /help
+Allow: /research/state-of-geo-2024
+Disallow: /qa
+Disallow: /journey
+Disallow: /history
+Disallow: /pricing
+Disallow: /admin
+
+Sitemap: https://enomai.com/sitemap.xml
