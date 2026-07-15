@@ -4,7 +4,7 @@ import { Sparkles, ArrowLeft, BookOpen, LineChart, Shield, Info } from 'lucide-r
 
 export default function StateOfGEO2024() {
   return (
-    <div className="max-w-4xl mx-auto py-6 space-y-8 animate-fade-in text-slate-800 dark:text-slate-200">
+    <article className="max-w-4xl mx-auto py-6 space-y-8 animate-fade-in text-slate-800 dark:text-slate-200">
       
       {/* Back button */}
       <Link 
@@ -182,6 +182,6 @@ export default function StateOfGEO2024() {
         </Link>
       </div>
 
-    </div>
+    </article>
   );
 }

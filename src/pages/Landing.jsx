@@ -214,7 +214,7 @@ export default function Landing() {
       <div className="absolute top-1/4 left-1/4 w-[400px] h-[400px] bg-primary/10 rounded-full blur-[100px] pointer-events-none" />
       <div className="absolute bottom-1/4 right-1/4 w-[400px] h-[400px] bg-indigo-500/5 rounded-full blur-[100px] pointer-events-none" />
 
-      <div className="w-full max-w-5xl grid md:grid-cols-12 gap-8 items-center relative z-10">
+      <main className="w-full max-w-5xl grid md:grid-cols-12 gap-8 items-center relative z-10">
         <div className="md:col-span-7 flex flex-col justify-center text-left space-y-6">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary text-xs font-semibold tracking-wide w-fit">
             <Sparkles className="w-3.5 h-3.5" />
@@ -514,7 +514,7 @@ export default function Landing() {
             )}
           </div>
         </div>
-      </div>
+      </main>
 
       {/* Glassmorphic Authorization Popups for SSO */}
       {oauthPopup && (
