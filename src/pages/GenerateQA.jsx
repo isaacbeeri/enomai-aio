@@ -47,6 +47,8 @@ export default function GenerateQA() {
     "Fact-checking answers & verifying Schema compatibility..."
   ];
 
+  const [validationSubStep, setValidationSubStep] = useState(0);
+
   useEffect(() => {
     let interval;
     if (loading) {
@@ -59,6 +61,19 @@ export default function GenerateQA() {
     }
     return () => clearInterval(interval);
   }, [loading]);
+
+  useEffect(() => {
+    let subInterval;
+    if (loading && progressStep === 6) {
+      setValidationSubStep(1);
+      subInterval = setInterval(() => {
+        setValidationSubStep((prev) => Math.min(prev + 1, numQuestions));
+      }, 1800);
+    } else {
+      setValidationSubStep(0);
+    }
+    return () => clearInterval(subInterval);
+  }, [loading, progressStep, numQuestions]);
 
   const focusOptions = [
     { value: 'general', label: 'Overview / General' },
@@ -515,7 +530,11 @@ export default function GenerateQA() {
                                 <div className="w-1.5 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700"></div>
                               </div>
                             )}
-                            <span className="leading-relaxed">{state}</span>
+                            <span className="leading-relaxed">
+                              {isActive && idx === 6 && validationSubStep > 0
+                                ? `${state} (Verifying Q&A ${validationSubStep} of ${numQuestions})`
+                                : state}
+                            </span>
                           </div>
                         );
                       })}
