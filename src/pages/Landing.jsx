@@ -229,13 +229,20 @@ export default function Landing() {
             Enomai AIO evaluates your brand's presence across the five core GEO traits, simulates model search visibility, and generates factual, optimized Q&As that search engines love to cite.
           </p>
 
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-3">
             <Link
               to="/help"
               className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-primary hover:text-primary/95 bg-primary/5 hover:bg-primary/10 border border-primary/20 rounded-xl transition-all shadow-sm"
             >
               <BookOpen className="w-4 h-4" />
               <span>Browse Help & System Documentation</span>
+            </Link>
+            <Link
+              to="/research/state-of-geo-2024"
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-primary hover:text-primary/95 bg-primary/5 hover:bg-primary/10 border border-primary/20 rounded-xl transition-all shadow-sm"
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>State of GEO 2024 Benchmark</span>
             </Link>
           </div>
 

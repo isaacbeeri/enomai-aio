@@ -30,6 +30,7 @@ import LandingPage from './pages/Landing';
 import HelpPage from './pages/Help';
 import PricingPage from './pages/Pricing';
 import AdminPage from './pages/Admin';
+import StateOfGEO2024 from './pages/StateOfGEO2024';
 
 const AuthContext = createContext(null);
 export const useAuth = () => useContext(AuthContext);
@@ -98,6 +99,7 @@ function AuthenticatedLayout({ children }) {
     { name: 'Q&A Workspace', path: '/qa', icon: BrainCircuit },
     { name: 'GEO Journey', path: '/journey', icon: Compass },
     { name: 'Audit History', path: '/history', icon: History },
+    { name: 'Research Report', path: '/research/state-of-geo-2024', icon: Sparkles },
     { name: 'Help & Docs', path: '/help', icon: HelpCircle },
     { name: 'Pricing & Credits', path: '/pricing', icon: Coins }
   ];
@@ -441,6 +443,7 @@ export default function App() {
               {!user ? (
                 <>
                   <Route path="/help" element={<UnauthenticatedLayout><HelpPage /></UnauthenticatedLayout>} />
+                  <Route path="/research/state-of-geo-2024" element={<UnauthenticatedLayout><StateOfGEO2024 /></UnauthenticatedLayout>} />
                   <Route path="*" element={<LandingPage />} />
                 </>
               ) : (
@@ -451,6 +454,7 @@ export default function App() {
                   <Route path="/history" element={<AuthenticatedLayout><HistoryPage /></AuthenticatedLayout>} />
                   <Route path="/help" element={<AuthenticatedLayout><HelpPage /></AuthenticatedLayout>} />
                   <Route path="/pricing" element={<AuthenticatedLayout><PricingPage /></AuthenticatedLayout>} />
+                  <Route path="/research/state-of-geo-2024" element={<AuthenticatedLayout><StateOfGEO2024 /></AuthenticatedLayout>} />
                   <Route path="/admin" element={user.email === 'isaac.beeri@gmail.com' ? <AuthenticatedLayout><AdminPage /></AuthenticatedLayout> : <AuthenticatedLayout><GEOJourney /></AuthenticatedLayout>} />
                 </>
               )}
