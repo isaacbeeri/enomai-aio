@@ -577,18 +577,17 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
 
     const finalPairs = [];
 
-    // 3. Validation and Deduplication Pipeline
-    for (const pair of rawPairs) {
-      let isDuplicate = false;
+    // 3. Validation and Deduplication Pipeline in Parallel
+    const deduplicatedPairs = rawPairs.filter(pair => {
       for (const ex of existingQas) {
         if (getJaccardSimilarity(pair.question, ex.question) > 0.85) {
-          isDuplicate = true;
-          break;
+          return false;
         }
       }
-      
-      if (isDuplicate) continue;
+      return true;
+    });
 
+    const validationPromises = deduplicatedPairs.map(async (pair) => {
       // Always validate the Q&A pair. Use OpenAI if key exists, otherwise fallback to Gemini.
       let validation = null;
       if (process.env.OPENAI_API_KEY) {
@@ -615,8 +614,15 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
         console.warn('Engine referral check failed:', e.message);
       }
 
+      return { pair, validation, referral };
+    });
+
+    const validationResults = await Promise.all(validationPromises);
+
+    for (const resItem of validationResults) {
+      const { pair, validation, referral } = resItem;
       if (validation.is_valid) {
-        const result = await dbRun(
+        const dbResult = await dbRun(
           `INSERT INTO qa_pairs (user_id, question, answer, website_url, category, search_intent, keywords, language, referral_check)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
@@ -633,7 +639,7 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
         );
         
         finalPairs.push({
-          id: result.lastID,
+          id: dbResult.lastID,
           ...pair,
           validated: true,
           validation_note: validation.reasoning,
