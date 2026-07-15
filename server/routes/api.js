@@ -571,11 +571,8 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
         rawPairs.push(...pairs);
       }
     }
-    
     // 2. Load existing Q&As for duplicate/Jaccard similarity check
     const existingQas = await dbAll('SELECT question FROM qa_pairs WHERE user_id = ?', [req.user.id]);
-
-    const finalPairs = [];
 
     // 3. Validation and Deduplication Pipeline in Parallel
     const deduplicatedPairs = rawPairs.filter(pair => {
