@@ -908,7 +908,8 @@ router.post('/billing/checkout', authenticateUser, async (req, res) => {
 // Admin Verification Middleware
 const verifyAdmin = (req, res, next) => {
   console.log('[ADMIN AUTH] Verifying admin status for email:', req.user?.email);
-  if (req.user.email !== 'isaac.beeri@gmail.com') {
+  const adminEmail = process.env.ADMIN_EMAIL || 'isaac.beeri@gmail.com';
+  if (req.user.email !== adminEmail) {
     console.warn('[ADMIN AUTH WARNING] Forbidden access attempt by:', req.user?.email);
     return res.status(403).json({ error: 'Forbidden: Admin access required.' });
   }
