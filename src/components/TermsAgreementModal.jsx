@@ -46,7 +46,7 @@ export default function TermsAgreementModal({ user, onAgree, onLogout }) {
             <span>Terms and Conditions of Service</span>
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Please read and accept the terms of service below to access Enomai AIO. These terms cover the USA, UK, EU, Israel, and UAE.
+            Please read and accept the terms of service below to access Enomai AIO. These terms are governed by English law and the courts of London, UK.
           </p>
         </div>
 
@@ -69,17 +69,17 @@ export default function TermsAgreementModal({ user, onAgree, onLogout }) {
 
           <h3 className="font-extrabold text-sm text-slate-900 dark:text-white">4. Privacy and Global Data Protection Compliance</h3>
           <p>
-            We process personal data in strict compliance with the European Union GDPR, United Kingdom GDPR, the Israeli Privacy Protection Law, and the UAE Federal Decree-Law No. 45 of 2021 on Personal Data Protection (PDPL). By proceeding, you warrant you have read our Privacy Policy.
+            We process personal data in compliance with the UK GDPR (Data Protection Act 2018), European Union GDPR, the Israeli Privacy Protection Law, and the UAE Federal Decree-Law No. 45 of 2021 on Personal Data Protection (PDPL). By proceeding, you warrant you have read our Privacy Policy.
           </p>
 
-          <h3 className="font-extrabold text-sm text-slate-900 dark:text-white">5. Governing Law and Arbitration (USA)</h3>
+          <h3 className="font-extrabold text-sm text-slate-900 dark:text-white">5. Governing Law and Jurisdiction (London, UK)</h3>
           <p>
-            For US residents, this Agreement shall be governed by Delaware law. You agree that any disputes arising under these Terms shall be resolved by binding Arbitration in Delaware on an individual basis, and you waive your right to participate in any class action lawsuit.
+            These Terms and Conditions and any dispute or claim arising out of or in connection with them shall be governed by and construed in accordance with the laws of England and Wales. You and Enomai agree that the courts of London, United Kingdom (UK) shall have exclusive jurisdiction to settle any dispute or claim arising under this agreement.
           </p>
 
-          <h3 className="font-extrabold text-sm text-slate-900 dark:text-white">6. Israel and UAE Jurisdictional Rules</h3>
+          <h3 className="font-extrabold text-sm text-slate-900 dark:text-white">6. Multi-Jurisdictional Rules</h3>
           <p>
-            For Israeli residents, disputes are subject to the exclusive jurisdiction of the Tel Aviv-Jaffa courts. For UAE residents, disputes shall be referred to and resolved by the courts of the Dubai International Financial Centre (DIFC) under DIFC law.
+            For residents of the United States (USA), European Union (EU), Israel, and United Arab Emirates (UAE), disputes will be referred to the courts of London, UK under England and Wales law, subject to any mandatory local consumer protection rights in your country of residence.
           </p>
         </div>
 

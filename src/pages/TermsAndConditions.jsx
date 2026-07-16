@@ -64,7 +64,7 @@ export default function TermsAndConditions() {
               <span>Data Protection and Intellectual Property</span>
             </h2>
             <p>
-              We process personal data in strict compliance with the European Union GDPR, the United Kingdom GDPR, the Israeli Privacy Protection Act (5741-1981), and the United Arab Emirates Federal Decree-Law No. 45 of 2021 on Personal Data Protection (PDPL). 
+              We process personal data in compliance with the UK GDPR (Data Protection Act 2018), European Union GDPR, the Israeli Privacy Protection Act (5741-1981), and the United Arab Emirates Federal Decree-Law No. 45 of 2021 on Personal Data Protection (PDPL). 
             </p>
             <p>
               Enomai retains all right, title, and interest in and to the GEO Platform code, layout design, proprietary algorithms, and scoring methodologies. Users retain ownership of inputted source URLs and generated output. You grant Enomai a limited, royalty-free license to store and process your data to operate the service.
@@ -74,20 +74,23 @@ export default function TermsAndConditions() {
           <section className="space-y-3">
             <h2 className="text-lg font-bold text-white flex items-center gap-2">
               <span className="text-primary text-xs font-mono font-bold border border-primary/20 px-2 py-0.5 rounded">4</span>
-              <span>Multi-Jurisdictional Provisions</span>
+              <span>Governing Law and Jurisdiction</span>
             </h2>
             <ul className="space-y-3 list-none pl-0">
               <li className="bg-white/2 p-3 rounded-lg border border-white/5">
-                <strong>United States (USA):</strong> This Agreement shall be governed by the laws of the State of Delaware. Disputes involving US residents shall be resolved through binding, individual arbitration in Delaware under AAA rules. Both parties waive any right to participate in class actions.
+                <strong>UK & London Jurisdiction:</strong> These Terms and Conditions and any dispute or claim arising out of or in connection with them shall be governed by and construed in accordance with the laws of <strong>England and Wales</strong>. You and Enomai agree that the courts of <strong>London, United Kingdom (UK)</strong> shall have exclusive jurisdiction to settle any dispute or claim arising under this agreement.
               </li>
               <li className="bg-white/2 p-3 rounded-lg border border-white/5">
-                <strong>United Kingdom (UK) and European Union (EU):</strong> If you are a consumer residing in the UK or EU, you may bring legal proceedings in the courts of your country of residence, and mandatory local consumer protection laws remain fully applicable.
+                <strong>European Union (EU):</strong> If you are a consumer residing in the EU, you may bring legal proceedings in the courts of your country of residence, and mandatory local consumer protection laws remain fully applicable.
               </li>
               <li className="bg-white/2 p-3 rounded-lg border border-white/5">
-                <strong>Israel:</strong> The competent courts of Tel Aviv-Jaffa, Israel shall have exclusive jurisdiction over disputes involving Israeli residents. Transactions are subject to the Israeli Consumer Protection Law, 5741-1981.
+                <strong>United States (USA):</strong> For US residents, any dispute or claim shall be referred to and finally resolved by the courts of London, UK under England and Wales law. Both parties waive any right to participate in class actions in any forum.
               </li>
               <li className="bg-white/2 p-3 rounded-lg border border-white/5">
-                <strong>United Arab Emirates (UAE):</strong> Disputes involving UAE residents shall be referred to and finally resolved by the courts of the Dubai International Financial Centre (DIFC) under DIFC law.
+                <strong>Israel:</strong> Subject to mandatory consumer rights under the Israeli Consumer Protection Law, 5741-1981, disputes involving Israeli residents shall be referred to the courts of London, UK.
+              </li>
+              <li className="bg-white/2 p-3 rounded-lg border border-white/5">
+                <strong>United Arab Emirates (UAE):</strong> Disputes involving UAE residents shall be referred to and finally resolved by the courts of London, UK under England and Wales law, or subject to mutual agreement, the courts of the Dubai International Financial Centre (DIFC) under DIFC law.
               </li>
             </ul>
           </section>
