@@ -18,7 +18,8 @@ export default function StateOfGEO2024() {
           }
         });
         if (!response.ok) {
-          throw new Error('Failed to fetch research report');
+          const errData = await response.json().catch(() => ({}));
+          throw new Error(errData.error || `HTTP ${response.status}: Failed to fetch research report`);
         }
         const data = await response.json();
         setReport(data);
