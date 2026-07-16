@@ -15,7 +15,10 @@ import {
   Star,
   RefreshCw,
   FileText,
-  Check
+  Check,
+  ArrowUpDown,
+  UserPlus,
+  Mail
 } from 'lucide-react';
 
 export default function AdminPage() {
@@ -40,6 +43,54 @@ export default function AdminPage() {
   const [loading, setLoading] = useState(false);
   const [agentRunning, setAgentRunning] = useState(false);
   const [agentSuccessMsg, setAgentSuccessMsg] = useState('');
+  
+  // Sorting & Invitation States
+  const [userSortField, setUserSortField] = useState('id');
+  const [userSortOrder, setUserSortOrder] = useState('asc');
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviting, setInviting] = useState(false);
+  const [inviteMsg, setInviteMsg] = useState('');
+
+  const handleSort = (field) => {
+    if (userSortField === field) {
+      setUserSortOrder(userSortOrder === 'asc' ? 'desc' : 'asc');
+    } else {
+      setUserSortField(field);
+      setUserSortOrder('asc');
+    }
+  };
+
+  const handleInviteUser = async (e) => {
+    e.preventDefault();
+    if (!inviteEmail) return;
+    setInviting(true);
+    setInviteMsg('');
+    try {
+      const token = localStorage.getItem('geo_token');
+      const res = await fetch('/api/admin/users/invite', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ email: inviteEmail })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setInviteMsg(data.message);
+        setInviteEmail('');
+        fetchUsers();
+        fetchStats();
+        fetchLogs();
+      } else {
+        alert(data.error || 'Failed to invite user');
+      }
+    } catch (err) {
+      alert('Error sending invitation: ' + err.message);
+    } finally {
+      setInviting(false);
+    }
+  };
 
   // Pagination / Limits
   const [visibleLogsCount, setVisibleLogsCount] = useState(50);
@@ -237,10 +288,29 @@ export default function AdminPage() {
     }
   };
 
-  // Filtered lists
-  const filteredUsers = useMemo(() => {
-    return users.filter(u => u.email.toLowerCase().includes(userSearch.toLowerCase()));
-  }, [users, userSearch]);
+  // Filtered & Sorted list
+  const sortedUsers = useMemo(() => {
+    const filtered = users.filter(u => u.email.toLowerCase().includes(userSearch.toLowerCase()));
+    return filtered.sort((a, b) => {
+      let valA = a[userSortField];
+      let valB = b[userSortField];
+
+      if (userSortField === 'last_activity') {
+        valA = new Date(valA || a.created_at);
+        valB = new Date(valB || b.created_at);
+      } else if (userSortField === 'created_at') {
+        valA = new Date(valA);
+        valB = new Date(valB);
+      } else if (typeof valA === 'string') {
+        valA = valA.toLowerCase();
+        valB = valB.toLowerCase();
+      }
+
+      if (valA < valB) return userSortOrder === 'asc' ? -1 : 1;
+      if (valA > valB) return userSortOrder === 'asc' ? 1 : -1;
+      return 0;
+    });
+  }, [users, userSearch, userSortField, userSortOrder]);
 
   const filteredLogs = useMemo(() => {
     return logs.filter(log => {
@@ -354,47 +424,114 @@ export default function AdminPage() {
 
       {activeTab === 'users' ? (
         <div className="space-y-6 animate-fade-in">
-          {/* User management Controls */}
-          <div className="relative">
-            <Search className="absolute left-4 top-3.5 w-5 h-5 text-slate-400" />
-            <input
-              type="text"
-              value={userSearch}
-              onChange={(e) => setUserSearch(e.target.value)}
-              placeholder="Filter users by email address..."
-              className="w-full bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-white/10 rounded-xl py-3 pl-12 pr-4 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-primary transition-colors shadow-sm"
-            />
+          {/* User management Controls / Invite form */}
+          <div className="flex flex-col md:flex-row gap-4">
+            <div className="relative flex-1">
+              <Search className="absolute left-4 top-3 w-4 h-4 text-slate-400" />
+              <input
+                type="text"
+                value={userSearch}
+                onChange={(e) => setUserSearch(e.target.value)}
+                placeholder="Filter users by email address..."
+                className="w-full bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-white/10 rounded-xl py-2 pl-11 pr-4 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-primary transition-colors shadow-sm"
+              />
+            </div>
+
+            <form onSubmit={handleInviteUser} className="flex gap-2">
+              <input
+                type="email"
+                required
+                value={inviteEmail}
+                onChange={(e) => setInviteEmail(e.target.value)}
+                placeholder="Invite member by email..."
+                className="bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-white/10 rounded-xl py-2 px-4 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:border-primary shadow-sm w-56"
+              />
+              <button
+                type="submit"
+                disabled={inviting}
+                className="bg-primary hover:bg-primary/95 text-white font-bold text-xs px-4 rounded-xl shadow transition-all flex items-center gap-1.5 shrink-0"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>{inviting ? 'Inviting...' : 'Invite'}</span>
+              </button>
+            </form>
           </div>
+
+          {inviteMsg && (
+            <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 rounded-xl text-xs flex justify-between items-center">
+              <span>{inviteMsg}</span>
+              <button onClick={() => setInviteMsg('')} className="hover:opacity-80">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
 
           <div className="glass-panel rounded-2xl overflow-hidden border border-slate-200 dark:border-white/5 shadow-lg">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs border-collapse min-w-[700px]">
                 <thead>
-                  <tr className="bg-slate-100/50 dark:bg-slate-900/50 border-b border-slate-200 dark:border-white/5 text-slate-550 dark:text-slate-400 font-bold uppercase tracking-wider">
-                    <th className="p-4">ID</th>
-                    <th className="p-4">User Email</th>
-                    <th className="p-4">Created Date</th>
-                    <th className="p-4 text-center">Remaining Tokens</th>
-                    <th className="p-4 text-center">Subscription Tier</th>
+                  <tr className="bg-slate-100/50 dark:bg-slate-900/50 border-b border-slate-200 dark:border-white/5 text-slate-550 dark:text-slate-400 font-bold uppercase tracking-wider select-none">
+                    <th className="p-4 cursor-pointer hover:text-primary transition-colors" onClick={() => handleSort('id')}>
+                      <div className="flex items-center gap-1">
+                        <span>ID</span>
+                        <ArrowUpDown className="w-3 h-3" />
+                      </div>
+                    </th>
+                    <th className="p-4 cursor-pointer hover:text-primary transition-colors" onClick={() => handleSort('email')}>
+                      <div className="flex items-center gap-1">
+                        <span>User Email</span>
+                        <ArrowUpDown className="w-3 h-3" />
+                      </div>
+                    </th>
+                    <th className="p-4 cursor-pointer hover:text-primary transition-colors text-center" onClick={() => handleSort('is_premium')}>
+                      <div className="flex items-center justify-center gap-1">
+                        <span>Subscription Tier</span>
+                        <ArrowUpDown className="w-3 h-3" />
+                      </div>
+                    </th>
+                    <th className="p-4 cursor-pointer hover:text-primary transition-colors text-center" onClick={() => handleSort('has_agreed_tc')}>
+                      <div className="flex items-center justify-center gap-1">
+                        <span>T&C Status</span>
+                        <ArrowUpDown className="w-3 h-3" />
+                      </div>
+                    </th>
+                    <th className="p-4 cursor-pointer hover:text-primary transition-colors text-center" onClick={() => handleSort('tokens_remaining')}>
+                      <div className="flex items-center justify-center gap-1">
+                        <span>Remaining Tokens</span>
+                        <ArrowUpDown className="w-3 h-3" />
+                      </div>
+                    </th>
+                    <th className="p-4 cursor-pointer hover:text-primary transition-colors" onClick={() => handleSort('created_at')}>
+                      <div className="flex items-center gap-1">
+                        <span>Created Date</span>
+                        <ArrowUpDown className="w-3 h-3" />
+                      </div>
+                    </th>
+                    <th className="p-4 cursor-pointer hover:text-primary transition-colors" onClick={() => handleSort('last_activity')}>
+                      <div className="flex items-center gap-1">
+                        <span>Last Activity</span>
+                        <ArrowUpDown className="w-3 h-3" />
+                      </div>
+                    </th>
                     <th className="p-4 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200/50 dark:divide-white/5">
                   {loading ? (
                     <tr>
-                      <td colSpan="6" className="p-12 text-center text-slate-500">
+                      <td colSpan="8" className="p-12 text-center text-slate-500">
                         <Loader2 className="w-8 h-8 animate-spin text-primary mx-auto mb-2" />
                         <span>Loading accounts registry...</span>
                       </td>
                     </tr>
-                  ) : filteredUsers.length === 0 ? (
+                  ) : sortedUsers.length === 0 ? (
                     <tr>
-                      <td colSpan="6" className="p-12 text-center text-slate-500 italic">
+                      <td colSpan="8" className="p-12 text-center text-slate-500 italic">
                         No accounts matched the search criteria.
                       </td>
                     </tr>
                   ) : (
-                    filteredUsers.map((u) => (
+                    sortedUsers.map((u) => (
                       <tr key={u.id} className="hover:bg-slate-100/20 dark:hover:bg-white/5 transition-colors">
                         <td className="p-4 font-mono font-bold text-slate-400">{u.id}</td>
                         <td className="p-4">
@@ -407,41 +544,17 @@ export default function AdminPage() {
                             )}
                           </div>
                         </td>
-                        <td className="p-4 text-slate-500">{new Date(u.created_at).toLocaleDateString()}</td>
-                        
-                        {/* Tokens Remaining adjustment controls */}
-                        <td className="p-4">
-                          <div className="flex items-center justify-center gap-2.5">
-                            <button
-                              onClick={() => handleUpdateUser(u.id, Math.max(0, u.tokens_remaining - 5), u.is_premium)}
-                              className="w-7 h-7 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-white/5 text-slate-600 dark:text-slate-400 hover:bg-slate-200 hover:text-slate-800 dark:hover:bg-slate-700 font-bold transition-all text-xs flex items-center justify-center shadow-sm"
-                              title="Deduct 5 tokens"
-                            >
-                              -5
-                            </button>
-                            <span className="font-mono font-bold text-sm text-slate-900 dark:text-white min-w-[24px] text-center">
-                              {u.tokens_remaining}
-                            </span>
-                            <button
-                              onClick={() => handleUpdateUser(u.id, u.tokens_remaining + 5, u.is_premium)}
-                              className="w-7 h-7 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-white/5 text-slate-600 dark:text-slate-400 hover:bg-slate-200 hover:text-slate-800 dark:hover:bg-slate-700 font-bold transition-all text-xs flex items-center justify-center shadow-sm"
-                              title="Add 5 tokens"
-                            >
-                              +5
-                            </button>
-                          </div>
-                        </td>
 
                         {/* Premium Role Toggler */}
                         <td className="p-4">
                           <div className="flex items-center justify-center">
                             <button
-                              onClick={() => handleUpdateUser(u.id, u.tokens_remaining, !u.is_premium)}
-                              className={`flex items-center gap-1 px-3 py-1 rounded-full text-[10px] font-bold uppercase transition-all border ${
-                                u.is_premium 
-                                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20' 
-                                  : 'bg-slate-100 border-slate-250 text-slate-600 dark:bg-slate-800 dark:border-white/5 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
-                              }`}
+                               onClick={() => handleUpdateUser(u.id, u.tokens_remaining, !u.is_premium)}
+                               className={`flex items-center gap-1 px-3 py-1 rounded-full text-[10px] font-bold uppercase transition-all border ${
+                                 u.is_premium 
+                                   ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20' 
+                                   : 'bg-slate-100 border-slate-250 text-slate-600 dark:bg-slate-800 dark:border-white/5 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
+                               }`}
                             >
                               {u.is_premium ? (
                                 <>
@@ -458,6 +571,67 @@ export default function AdminPage() {
                           </div>
                         </td>
 
+                        {/* T&C Agreement Status Column */}
+                        <td className="p-4 text-center">
+                          <div className="flex items-center justify-center">
+                            <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase border ${
+                              u.has_agreed_tc === 1 
+                                ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400' 
+                                : 'bg-amber-500/10 border-amber-500/20 text-amber-600 dark:text-amber-400'
+                            }`}>
+                              {u.has_agreed_tc === 1 ? 'Accepted' : 'Pending'}
+                            </span>
+                          </div>
+                        </td>
+                        
+                        {/* Tokens Remaining adjustment & direct editing controls */}
+                        <td className="p-4 text-center">
+                          {u.is_premium ? (
+                            <span className="inline-flex items-center gap-1 text-emerald-500 font-extrabold text-sm" title="Unlimited premium credits">
+                              ∞ <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">Unlimited</span>
+                            </span>
+                          ) : (
+                            <div className="flex items-center justify-center gap-1.5">
+                              <button
+                                onClick={() => handleUpdateUser(u.id, Math.max(0, u.tokens_remaining - 5), u.is_premium)}
+                                className="w-6 h-6 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-white/5 text-slate-650 dark:text-slate-450 hover:bg-slate-200 dark:hover:bg-slate-700 font-bold transition-all text-[10px] flex items-center justify-center shadow-sm"
+                                title="Deduct 5 tokens"
+                              >
+                                -5
+                              </button>
+                              <input
+                                type="number"
+                                value={u.tokens_remaining}
+                                onChange={(e) => {
+                                  const val = parseInt(e.target.value);
+                                  const safeVal = isNaN(val) ? '' : Math.max(0, val);
+                                  setUsers(users.map(user => user.id === u.id ? { ...user, tokens_remaining: safeVal } : user));
+                                }}
+                                onBlur={(e) => {
+                                  const val = parseInt(e.target.value) || 0;
+                                  handleUpdateUser(u.id, val, u.is_premium);
+                                }}
+                                className="w-12 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-white/10 rounded px-1 py-0.5 text-center font-mono font-bold text-xs focus:outline-none focus:border-primary shadow-inner"
+                              />
+                              <button
+                                onClick={() => handleUpdateUser(u.id, u.tokens_remaining + 5, u.is_premium)}
+                                className="w-6 h-6 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-white/5 text-slate-650 dark:text-slate-450 hover:bg-slate-200 dark:hover:bg-slate-700 font-bold transition-all text-[10px] flex items-center justify-center shadow-sm"
+                                title="Add 5 tokens"
+                              >
+                                +5
+                              </button>
+                            </div>
+                          )}
+                        </td>
+
+                        <td className="p-4 text-slate-500">{new Date(u.created_at).toLocaleDateString()}</td>
+
+                        <td className="p-4 text-slate-500 font-medium">
+                          {u.last_activity 
+                            ? `${new Date(u.last_activity).toLocaleDateString()} ${new Date(u.last_activity).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` 
+                            : 'No activity yet'}
+                        </td>
+ 
                         <td className="p-4 text-right">
                           <button
                             onClick={() => handleDeleteUser(u.id)}

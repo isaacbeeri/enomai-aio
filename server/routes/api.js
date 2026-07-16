@@ -919,11 +919,55 @@ const verifyAdmin = (req, res, next) => {
 router.get('/admin/users', authenticateUser, verifyAdmin, async (req, res) => {
   console.log('[ADMIN API] Listing all users.');
   try {
-    const users = await dbAll('SELECT id, email, tokens_remaining, is_premium, created_at FROM users ORDER BY id ASC');
+    const users = await dbAll(
+      `SELECT id, email, tokens_remaining, is_premium, has_agreed_tc, created_at, 
+       (SELECT MAX(timestamp) FROM audit_logs WHERE user_id = users.id) as last_activity 
+       FROM users ORDER BY id ASC`
+    );
     console.log('[ADMIN API] Users count retrieved:', users.length);
     res.json(users);
   } catch (err) {
     console.error('[ADMIN API ERROR] Failed to list users:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Admin: Invite User by Email
+router.post('/admin/users/invite', authenticateUser, verifyAdmin, async (req, res) => {
+  const { email } = req.body;
+  if (!email) return res.status(400).json({ error: 'Email is required' });
+
+  try {
+    const existing = await dbGet('SELECT * FROM users WHERE email = ?', [email]);
+    if (existing) return res.status(400).json({ error: 'User with this email already exists' });
+
+    const usernamePrefix = email.split('@')[0] + '_' + Math.floor(Math.random() * 1000);
+    const mfaSecret = generateMfaSecret();
+    const now = new Date();
+    const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    
+    // Insert new user
+    const result = await dbRun(
+      `INSERT INTO users (username, email, tokens_remaining, is_premium, tokens_last_reset, mfa_secret, mfa_enabled, has_agreed_tc)
+       VALUES (?, ?, 5, 0, ?, ?, 0, 0)`,
+      [usernamePrefix, email, currentMonthStr, mfaSecret]
+    );
+
+    // Send invitation email (logged in console / mock)
+    const invitationLink = `https://enomai.com/`;
+    console.log(`\n==================================================`);
+    console.log(`[INVITATION SENT] To: ${email}`);
+    console.log(`Link: ${invitationLink}`);
+    console.log(`Temporary Username: ${usernamePrefix}`);
+    console.log(`==================================================\n`);
+
+    await logUserAction(req.user.id, req.user.email, 'ADMIN_USER_INVITE', {
+      invited_user_id: result.lastID,
+      invited_user_email: email
+    });
+
+    res.json({ success: true, message: `Invitation successfully sent to ${email}!` });
+  } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
