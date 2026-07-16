@@ -2,8 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Sparkles, ArrowLeft, Loader2, Calendar, FileText } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
+import { useAuth } from '../App';
 
 export default function StateOfGEO2024() {
+  const { user } = useAuth();
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -42,7 +44,7 @@ export default function StateOfGEO2024() {
         className="inline-flex items-center gap-2 text-xs font-bold text-slate-500 hover:text-primary dark:text-slate-400 dark:hover:text-primary transition-colors mb-2"
       >
         <ArrowLeft className="w-3.5 h-3.5" />
-        <span>Return to Dashboard</span>
+        <span>{user ? 'Return to Dashboard' : 'Return to Home Page'}</span>
       </Link>
 
       {loading ? (
