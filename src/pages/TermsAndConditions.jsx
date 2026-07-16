@@ -76,23 +76,12 @@ export default function TermsAndConditions() {
               <span className="text-primary text-xs font-mono font-bold border border-primary/20 px-2 py-0.5 rounded">4</span>
               <span>Governing Law and Jurisdiction</span>
             </h2>
-            <ul className="space-y-3 list-none pl-0">
-              <li className="bg-white/2 p-3 rounded-lg border border-white/5">
-                <strong>UK & London Jurisdiction:</strong> These Terms and Conditions and any dispute or claim arising out of or in connection with them shall be governed by and construed in accordance with the laws of <strong>England and Wales</strong>. You and Enomai agree that the courts of <strong>London, United Kingdom (UK)</strong> shall have exclusive jurisdiction to settle any dispute or claim arising under this agreement.
-              </li>
-              <li className="bg-white/2 p-3 rounded-lg border border-white/5">
-                <strong>European Union (EU):</strong> If you are a consumer residing in the EU, you may bring legal proceedings in the courts of your country of residence, and mandatory local consumer protection laws remain fully applicable.
-              </li>
-              <li className="bg-white/2 p-3 rounded-lg border border-white/5">
-                <strong>United States (USA):</strong> For US residents, any dispute or claim shall be referred to and finally resolved by the courts of London, UK under England and Wales law. Both parties waive any right to participate in class actions in any forum.
-              </li>
-              <li className="bg-white/2 p-3 rounded-lg border border-white/5">
-                <strong>Israel:</strong> Subject to mandatory consumer rights under the Israeli Consumer Protection Law, 5741-1981, disputes involving Israeli residents shall be referred to the courts of London, UK.
-              </li>
-              <li className="bg-white/2 p-3 rounded-lg border border-white/5">
-                <strong>United Arab Emirates (UAE):</strong> Disputes involving UAE residents shall be referred to and finally resolved by the courts of London, UK under England and Wales law, or subject to mutual agreement, the courts of the Dubai International Financial Centre (DIFC) under DIFC law.
-              </li>
-            </ul>
+            <p>
+              These Terms and Conditions, and any dispute, controversy, proceedings, or claim of whatever nature arising out of or in any way relating to these Terms or their formation (including any non-contractual disputes or claims), shall be governed by and construed in accordance with the laws of <strong>England and Wales</strong>.
+            </p>
+            <p>
+              Each party irrevocably agrees that the courts of <strong>London, United Kingdom (UK)</strong> shall have exclusive jurisdiction to hear, settle, and/or determine any dispute, controversy, proceedings, or claim of whatever nature arising out of or in any way relating to these Terms or their formation (including any non-contractual disputes or claims).
+            </p>
           </section>
 
         </div>
