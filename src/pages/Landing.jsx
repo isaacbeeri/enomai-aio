@@ -493,10 +493,23 @@ export default function Landing() {
                     </div>
                   </div>
 
+                  {!isLogin && (
+                    <label className="flex items-start gap-2.5 my-3 cursor-pointer select-none">
+                      <input 
+                        type="checkbox" 
+                        required
+                        className="mt-1 w-4 h-4 rounded text-primary focus:ring-primary border-slate-300 dark:border-white/20 bg-transparent cursor-pointer"
+                      />
+                      <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+                        I agree to the <a href="/terms" target="_blank" className="text-primary hover:underline font-bold">Terms & Conditions</a>.
+                      </span>
+                    </label>
+                  )}
+
                   <button
                     type="submit"
                     disabled={loading}
-                    className="w-full bg-primary hover:bg-primary/95 text-white font-semibold text-sm py-2.5 rounded-xl transition-all shadow-lg shadow-primary/20 flex items-center justify-center gap-2 mt-6"
+                    className="w-full bg-primary hover:bg-primary/95 text-white font-semibold text-sm py-2.5 rounded-xl transition-all shadow-lg shadow-primary/20 flex items-center justify-center gap-2 mt-4"
                   >
                     {loading ? 'Processing...' : (isLogin ? 'Sign In' : 'Register Account')}
                     <ArrowRight className="w-4 h-4" />
