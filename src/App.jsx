@@ -18,7 +18,8 @@ import {
   HelpCircle,
   Coins,
   Menu,
-  X
+  X,
+  Sparkles
 } from 'lucide-react';
 import Home from './pages/Home';
 import GenerateQA from './pages/GenerateQA';
