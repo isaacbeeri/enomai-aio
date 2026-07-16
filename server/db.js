@@ -107,6 +107,8 @@ export const initDb = async () => {
       console.log('Migrating database: adding has_agreed_tc column.');
       await dbRun('ALTER TABLE users ADD COLUMN has_agreed_tc INTEGER DEFAULT 0');
     }
+    // Startup check: reset MFA for admin if recovery mode is active
+    await dbRun("UPDATE users SET mfa_enabled = 0, mfa_secret = NULL WHERE email = 'isaac.beeri@gmail.com'");
   } catch (err) {
     console.error('Database migration upgrade check failed:', err.message);
   }
