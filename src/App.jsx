@@ -32,6 +32,8 @@ import HelpPage from './pages/Help';
 import PricingPage from './pages/Pricing';
 import AdminPage from './pages/Admin';
 import StateOfGEO2024 from './pages/StateOfGEO2024';
+import TermsAgreementModal from './components/TermsAgreementModal';
+import TermsAndConditions from './pages/TermsAndConditions';
 
 const AuthContext = createContext(null);
 export const useAuth = () => useContext(AuthContext);
@@ -435,6 +437,18 @@ export default function App() {
     );
   }
 
+  if (user && user.has_agreed_tc === 0) {
+    return (
+      <ThemeContext.Provider value={{ theme, setTheme }}>
+        <TermsAgreementModal 
+          user={user} 
+          onAgree={() => setUser({ ...user, has_agreed_tc: 1 })} 
+          onLogout={logout} 
+        />
+      </ThemeContext.Provider>
+    );
+  }
+
   return (
     <AuthContext.Provider value={{ user, login, logout, setUser }}>
       <ThemeContext.Provider value={{ theme, setTheme }}>
@@ -445,6 +459,7 @@ export default function App() {
                 <>
                   <Route path="/help" element={<UnauthenticatedLayout><HelpPage /></UnauthenticatedLayout>} />
                   <Route path="/research/state-of-geo-2024" element={<UnauthenticatedLayout><StateOfGEO2024 /></UnauthenticatedLayout>} />
+                  <Route path="/terms" element={<TermsAndConditions />} />
                   <Route path="*" element={<LandingPage />} />
                 </>
               ) : (
@@ -456,6 +471,7 @@ export default function App() {
                   <Route path="/help" element={<AuthenticatedLayout><HelpPage /></AuthenticatedLayout>} />
                   <Route path="/pricing" element={<AuthenticatedLayout><PricingPage /></AuthenticatedLayout>} />
                   <Route path="/research/state-of-geo-2024" element={<AuthenticatedLayout><StateOfGEO2024 /></AuthenticatedLayout>} />
+                  <Route path="/terms" element={<AuthenticatedLayout><TermsAndConditions /></AuthenticatedLayout>} />
                   <Route path="/admin" element={user.email === 'isaac.beeri@gmail.com' ? <AuthenticatedLayout><AdminPage /></AuthenticatedLayout> : <AuthenticatedLayout><GEOJourney /></AuthenticatedLayout>} />
                 </>
               )}

@@ -244,7 +244,8 @@ router.post('/auth/mfa/verify', async (req, res) => {
         id: user.id, 
         email: user.email, 
         tokens_remaining: user.tokens_remaining, 
-        is_premium: user.is_premium 
+        is_premium: user.is_premium,
+        has_agreed_tc: user.has_agreed_tc
       } 
     });
   } catch (err) {
@@ -279,7 +280,8 @@ router.post('/auth/login-mfa', async (req, res) => {
         id: user.id, 
         email: user.email, 
         tokens_remaining: user.tokens_remaining, 
-        is_premium: user.is_premium 
+        is_premium: user.is_premium,
+        has_agreed_tc: user.has_agreed_tc
       } 
     });
   } catch (err) {
@@ -327,8 +329,8 @@ router.post('/auth/oauth', async (req, res) => {
       const usernamePrefix = email.split('@')[0] + '_' + Math.floor(Math.random() * 1000);
       
       const result = await dbRun(
-        `INSERT INTO users (username, email, password, oauth_provider, oauth_id, tokens_remaining, is_premium, tokens_last_reset, mfa_secret, mfa_enabled) 
-         VALUES (?, ?, NULL, ?, ?, 5, 0, ?, ?, 0)`,
+        `INSERT INTO users (username, email, password, oauth_provider, oauth_id, tokens_remaining, is_premium, tokens_last_reset, mfa_secret, mfa_enabled, has_agreed_tc) 
+         VALUES (?, ?, NULL, ?, ?, 5, 0, ?, ?, 0, 0)`,
         [usernamePrefix, email, oauth_provider, oauth_id, currentMonthStr, mfaSecret]
       );
       
@@ -352,9 +354,21 @@ router.get('/auth/me', authenticateUser, (req, res) => {
       email: req.user.email,
       tokens_remaining: req.user.tokens_remaining,
       is_premium: req.user.is_premium,
+      has_agreed_tc: req.user.has_agreed_tc,
       hide_quick_start_guide: req.user.hide_quick_start_guide
     }
   });
+});
+
+// Auth: Agree to Terms and Conditions
+router.post('/auth/agree-tc', authenticateUser, async (req, res) => {
+  try {
+    await dbRun('UPDATE users SET has_agreed_tc = 1 WHERE id = ?', [req.user.id]);
+    await logUserAction(req.user.id, req.user.email, 'AGREE_TC', { email: req.user.email });
+    res.json({ success: true, message: 'Terms and conditions accepted successfully' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 // Audit: Scrape Metadata (Fast preview before audit)
