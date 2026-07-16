@@ -46,7 +46,7 @@ export default function TermsAgreementModal({ user, onAgree, onLogout }) {
             <span>Terms and Conditions of Service</span>
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Please read and accept the terms of service below to access Enomai AIO. These terms are governed by English law and the courts of London, UK.
+            Please read and accept the terms of service below to access Enomai AIO. These terms are governed exclusively by English law and the courts of London, UK.
           </p>
         </div>
 
@@ -64,7 +64,7 @@ export default function TermsAgreementModal({ user, onAgree, onLogout }) {
 
           <h3 className="font-extrabold text-sm text-slate-900 dark:text-white">3. Tokens, Subscriptions & Refunds</h3>
           <p>
-            Access to Enomai features requires computational tokens. Paid tokens and subscriptions are charged on a recurring, prepaid basis and are non-refundable, except where mandated by local consumer laws in your jurisdiction (e.g. the 14-day cooling-off period in the UK and European Union).
+            Access to Enomai features requires computational tokens. Paid tokens and subscriptions are charged on a recurring, prepaid basis and are non-refundable, except where mandated by local consumer laws in your jurisdiction (e.g. the 14-day cancellation cooling-off period in the UK and European Union).
           </p>
 
           <h3 className="font-extrabold text-sm text-slate-900 dark:text-white">4. Privacy and Global Data Protection Compliance</h3>
@@ -72,14 +72,9 @@ export default function TermsAgreementModal({ user, onAgree, onLogout }) {
             We process personal data in compliance with the UK GDPR (Data Protection Act 2018), European Union GDPR, the Israeli Privacy Protection Law, and the UAE Federal Decree-Law No. 45 of 2021 on Personal Data Protection (PDPL). By proceeding, you warrant you have read our Privacy Policy.
           </p>
 
-          <h3 className="font-extrabold text-sm text-slate-900 dark:text-white">5. Governing Law and Jurisdiction (London, UK)</h3>
+          <h3 className="font-extrabold text-sm text-slate-900 dark:text-white">5. Governing Law and Exclusive Jurisdiction (London, UK)</h3>
           <p>
-            These Terms and Conditions and any dispute or claim arising out of or in connection with them shall be governed by and construed in accordance with the laws of England and Wales. You and Enomai agree that the courts of London, United Kingdom (UK) shall have exclusive jurisdiction to settle any dispute or claim arising under this agreement.
-          </p>
-
-          <h3 className="font-extrabold text-sm text-slate-900 dark:text-white">6. Multi-Jurisdictional Rules</h3>
-          <p>
-            For residents of the United States (USA), European Union (EU), Israel, and United Arab Emirates (UAE), disputes will be referred to the courts of London, UK under England and Wales law, subject to any mandatory local consumer protection rights in your country of residence.
+            These Terms and Conditions and any dispute, controversy, proceedings, or claim of whatever nature arising out of or in any way relating to these Terms or their formation shall be governed by and construed in accordance with the laws of England and Wales. Each party irrevocably agrees that the courts of London, United Kingdom (UK) shall have exclusive jurisdiction to settle any dispute or claim arising under this agreement.
           </p>
         </div>
 
