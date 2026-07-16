@@ -10,6 +10,7 @@ import { runClaudeGeoAudit } from '../services/claudeService.js';
 import { fetchSearchSnippet, simulateEngineSearch } from '../services/searchService.js';
 import { logUserAction } from '../services/auditService.js';
 import { generateMfaSecret, verifyTotp } from '../services/mfaService.js';
+import { runResearchAgent } from '../services/researchAgent.js';
 
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'REDACTED_LEGACY_JWT_SECRET';
@@ -976,6 +977,52 @@ router.get('/admin/logs', authenticateUser, verifyAdmin, async (req, res) => {
       ...log,
       details: JSON.parse(log.details || '{}')
     })));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Get Latest Active Research Report (Auto-crawls/synthesizes if older than 48 hours)
+router.get('/research/latest', authenticateUser, async (req, res) => {
+  try {
+    let latest = await dbGet("SELECT * FROM research_reports WHERE status = 'active' ORDER BY id DESC LIMIT 1");
+    
+    const triggerUpdate = async () => {
+      console.log('[API] Active report is older than 48 hours or missing. Triggering Research Agent...');
+      try {
+        await runResearchAgent();
+      } catch (err) {
+        console.error('[API] Failed to run background Research Agent:', err.message);
+      }
+    };
+
+    if (!latest) {
+      // Bootstrap the database synchronously if no reports exist
+      console.log('[API] No active research report found. Bootstrapping first report...');
+      latest = await runResearchAgent();
+      if (!latest) {
+        return res.status(500).json({ error: 'Failed to generate initial research report.' });
+      }
+      latest = await dbGet("SELECT * FROM research_reports WHERE status = 'active' ORDER BY id DESC LIMIT 1");
+    } else {
+      // Check timestamp to see if older than 48 hours
+      const createdDate = new Date(latest.created_at + ' UTC');
+      const now = new Date();
+      const diffHours = (now - createdDate) / (1000 * 60 * 60);
+      
+      if (diffHours >= 48) {
+        // Trigger update asynchronously in the background so the request remains fast
+        triggerUpdate();
+      }
+    }
+
+    res.json({
+      title: latest.title,
+      summary: latest.summary,
+      content: latest.content,
+      sources: JSON.parse(latest.source_links || '[]'),
+      created_at: latest.created_at
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
