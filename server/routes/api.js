@@ -1154,7 +1154,7 @@ router.post('/admin/research/delete', authenticateUser, verifyAdmin, async (req,
 });
 
 // Get Latest Active Research Report (Auto-crawls/synthesizes if older than 48 hours)
-router.get('/research/latest', authenticateUser, async (req, res) => {
+router.get('/research/latest', async (req, res) => {
   try {
     let latest = await dbGet("SELECT * FROM research_reports WHERE status = 'active' ORDER BY id DESC LIMIT 1");
     
