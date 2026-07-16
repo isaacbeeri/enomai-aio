@@ -56,6 +56,21 @@ export default function Landing() {
   const [oauthEmail, setOauthEmail] = useState('');
   const [oauthLoading, setOauthLoading] = useState(false);
 
+  const handleOauthClick = (provider) => {
+    setOauthPopup({ provider });
+    const typedEmail = isLogin ? usernameOrEmail : email;
+    if (typedEmail && typedEmail.includes('@')) {
+      setOauthEmail(typedEmail);
+    } else {
+      const savedEmail = localStorage.getItem('enomai_last_email');
+      if (savedEmail) {
+        setOauthEmail(savedEmail);
+      } else {
+        setOauthEmail('');
+      }
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -87,6 +102,11 @@ export default function Landing() {
           setMfaStep('challenge');
         }
       } else {
+        if (isLogin && usernameOrEmail.includes('@')) {
+          localStorage.setItem('enomai_last_email', usernameOrEmail);
+        } else if (!isLogin && email) {
+          localStorage.setItem('enomai_last_email', email);
+        }
         login(data.token, data.user);
       }
     } catch (err) {
@@ -200,6 +220,7 @@ export default function Landing() {
           setMfaStep('challenge');
         }
       } else {
+        localStorage.setItem('enomai_last_email', oauthEmail);
         login(data.token, data.user);
       }
     } catch (err) {
@@ -413,7 +434,7 @@ export default function Landing() {
                 <div className="grid grid-cols-2 gap-3 mb-4">
                   <button
                     type="button"
-                    onClick={() => setOauthPopup({ provider: 'google' })}
+                    onClick={() => handleOauthClick('google')}
                     className="flex items-center justify-center bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-white/5 hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold text-xs py-2 px-3 rounded-xl transition-all"
                   >
                     <GoogleIcon />
@@ -422,7 +443,7 @@ export default function Landing() {
 
                   <button
                     type="button"
-                    onClick={() => setOauthPopup({ provider: 'microsoft' })}
+                    onClick={() => handleOauthClick('microsoft')}
                     className="flex items-center justify-center bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-white/5 hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold text-xs py-2 px-3 rounded-xl transition-all"
                   >
                     <MicrosoftIcon />
