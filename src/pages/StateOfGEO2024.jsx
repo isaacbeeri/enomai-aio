@@ -11,7 +11,7 @@ export default function StateOfGEO2024() {
   useEffect(() => {
     async function fetchLatestReport() {
       try {
-        const token = localStorage.getItem('token');
+        const token = localStorage.getItem('geo_token');
         const response = await fetch('/api/research/latest', {
           headers: {
             'Authorization': `Bearer ${token}`

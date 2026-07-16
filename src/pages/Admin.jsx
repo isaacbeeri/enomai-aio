@@ -6,25 +6,40 @@ import {
   Trash2, 
   Coins, 
   Search, 
-  ToggleLeft, 
-  ToggleRight, 
   CheckCircle2, 
   AlertCircle,
   Eye,
   X,
-  UserCheck,
-  Loader2
+  Loader2,
+  Sparkles,
+  Star,
+  RefreshCw,
+  FileText,
+  Check
 } from 'lucide-react';
 
 export default function AdminPage() {
-  const [activeTab, setActiveTab] = useState('users'); // 'users' | 'logs'
+  const [activeTab, setActiveTab] = useState('users'); // 'users' | 'logs' | 'research'
   const [users, setUsers] = useState([]);
   const [logs, setLogs] = useState([]);
+  const [reports, setReports] = useState([]);
+  const [stats, setStats] = useState({
+    total_users: 0,
+    premium_users: 0,
+    total_tokens: 0,
+    total_qas: 0,
+    active_report_title: 'None',
+    active_report_date: null
+  });
+
   const [userSearch, setUserSearch] = useState('');
   const [logSearch, setLogSearch] = useState('');
   const [logActionFilter, setLogActionFilter] = useState('all');
   const [selectedLog, setSelectedLog] = useState(null);
+  
   const [loading, setLoading] = useState(false);
+  const [agentRunning, setAgentRunning] = useState(false);
+  const [agentSuccessMsg, setAgentSuccessMsg] = useState('');
 
   // Pagination / Limits
   const [visibleLogsCount, setVisibleLogsCount] = useState(50);
@@ -32,7 +47,24 @@ export default function AdminPage() {
   useEffect(() => {
     fetchUsers();
     fetchLogs();
+    fetchStats();
+    fetchReports();
   }, []);
+
+  const fetchStats = async () => {
+    try {
+      const token = localStorage.getItem('geo_token');
+      const res = await fetch('/api/admin/stats', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setStats(data);
+      }
+    } catch (err) {
+      console.error('Failed to fetch stats:', err.message);
+    }
+  };
 
   const fetchUsers = async () => {
     setLoading(true);
@@ -67,6 +99,21 @@ export default function AdminPage() {
     }
   };
 
+  const fetchReports = async () => {
+    try {
+      const token = localStorage.getItem('geo_token');
+      const res = await fetch('/api/admin/research/list', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setReports(data);
+      }
+    } catch (err) {
+      console.error('Failed to fetch research reports:', err.message);
+    }
+  };
+
   const handleUpdateUser = async (userId, newTokens, newPremium) => {
     try {
       const token = localStorage.getItem('geo_token');
@@ -85,6 +132,7 @@ export default function AdminPage() {
       if (res.ok) {
         setUsers(users.map(u => u.id === userId ? { ...u, tokens_remaining: newTokens, is_premium: newPremium ? 1 : 0 } : u));
         fetchLogs(); // refresh audit logs
+        fetchStats(); // refresh stats
       }
     } catch (err) {
       console.error('Update failed:', err.message);
@@ -109,9 +157,83 @@ export default function AdminPage() {
       if (res.ok) {
         setUsers(users.filter(u => u.id !== userId));
         fetchLogs();
+        fetchStats();
       }
     } catch (err) {
       console.error('Delete failed:', err.message);
+    }
+  };
+
+  const handleTriggerAgent = async () => {
+    setAgentRunning(true);
+    setAgentSuccessMsg('');
+    try {
+      const token = localStorage.getItem('geo_token');
+      const res = await fetch('/api/admin/research/trigger', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setAgentSuccessMsg(`Successfully generated a new paper: "${data.report.title}"`);
+        fetchReports();
+        fetchStats();
+        fetchLogs();
+      } else {
+        alert(data.error || 'Failed to trigger agent');
+      }
+    } catch (err) {
+      console.error('Agent trigger failed:', err.message);
+      alert('Network error triggering agent: ' + err.message);
+    } finally {
+      setAgentRunning(false);
+    }
+  };
+
+  const handleActivateReport = async (reportId) => {
+    try {
+      const token = localStorage.getItem('geo_token');
+      const res = await fetch('/api/admin/research/activate', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ reportId })
+      });
+      if (res.ok) {
+        fetchReports();
+        fetchStats();
+        fetchLogs();
+      }
+    } catch (err) {
+      console.error('Activate failed:', err.message);
+    }
+  };
+
+  const handleDeleteReport = async (reportId) => {
+    if (!window.confirm('Delete this archived research report? This action is irreversible.')) {
+      return;
+    }
+    try {
+      const token = localStorage.getItem('geo_token');
+      const res = await fetch('/api/admin/research/delete', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ reportId })
+      });
+      if (res.ok) {
+        setReports(reports.filter(r => r.id !== reportId));
+        fetchLogs();
+      } else {
+        const data = await res.json();
+        alert(data.error);
+      }
+    } catch (err) {
+      console.error('Delete report failed:', err.message);
     }
   };
 
@@ -136,33 +258,33 @@ export default function AdminPage() {
   return (
     <div className="space-y-8 text-left">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-slate-200/80 dark:border-white/5 pb-6">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between border-b border-slate-200/80 dark:border-white/5 pb-6 gap-6">
         <div>
           <h2 className="text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight flex items-center gap-3">
-            <Shield className="w-8 h-8 text-primary" />
-            Admin Portal
+            <Shield className="w-8 h-8 text-primary animate-pulse" />
+            Admin Cockpit
           </h2>
           <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">
-            System administration cockpit. Manage user credentials, adjust credit levels, and audit activity history.
+            System administration center. Manage credit levels, audit system actions, and trigger autonomous AI crawls.
           </p>
         </div>
 
         {/* Tab Switcher */}
-        <div className="flex bg-slate-100 dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-white/5 shrink-0">
+        <div className="flex bg-slate-100 dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-white/5 shrink-0 overflow-x-auto">
           <button
             onClick={() => setActiveTab('users')}
-            className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg transition-all ${
+            className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg transition-all shrink-0 ${
               activeTab === 'users' 
                 ? 'bg-white dark:bg-slate-800 text-primary shadow-sm' 
                 : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-300'
             }`}
           >
             <Users className="w-4 h-4" />
-            <span>User Accounts ({users.length})</span>
+            <span>Users ({users.length})</span>
           </button>
           <button
             onClick={() => setActiveTab('logs')}
-            className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg transition-all ${
+            className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg transition-all shrink-0 ${
               activeTab === 'logs' 
                 ? 'bg-white dark:bg-slate-800 text-primary shadow-sm' 
                 : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-300'
@@ -171,6 +293,62 @@ export default function AdminPage() {
             <History className="w-4 h-4" />
             <span>Audit Logs ({logs.length})</span>
           </button>
+          <button
+            onClick={() => setActiveTab('research')}
+            className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg transition-all shrink-0 ${
+              activeTab === 'research' 
+                ? 'bg-white dark:bg-slate-800 text-primary shadow-sm' 
+                : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-300'
+            }`}
+          >
+            <Sparkles className="w-4 h-4" />
+            <span>GEO Research Agent ({reports.length})</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Stats Cards Cockpit */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="glass-panel p-5 rounded-2xl border border-slate-200/60 dark:border-white/5 flex items-center gap-4 bg-gradient-to-br from-primary/5 to-transparent">
+          <div className="p-3 bg-primary/10 rounded-xl border border-primary/20 text-primary">
+            <Users className="w-6 h-6" />
+          </div>
+          <div>
+            <span className="text-2xl font-black text-slate-900 dark:text-white block">{stats.total_users}</span>
+            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Total Registered Users</span>
+          </div>
+        </div>
+
+        <div className="glass-panel p-5 rounded-2xl border border-slate-200/60 dark:border-white/5 flex items-center gap-4 bg-gradient-to-br from-emerald-500/5 to-transparent">
+          <div className="p-3 bg-emerald-500/10 rounded-xl border border-emerald-500/20 text-emerald-500">
+            <Star className="w-6 h-6" />
+          </div>
+          <div>
+            <span className="text-2xl font-black text-slate-900 dark:text-white block">{stats.premium_users}</span>
+            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Premium Members</span>
+          </div>
+        </div>
+
+        <div className="glass-panel p-5 rounded-2xl border border-slate-200/60 dark:border-white/5 flex items-center gap-4 bg-gradient-to-br from-amber-500/5 to-transparent">
+          <div className="p-3 bg-amber-500/10 rounded-xl border border-amber-500/20 text-amber-500">
+            <Coins className="w-6 h-6" />
+          </div>
+          <div>
+            <span className="text-2xl font-black text-slate-900 dark:text-white block">{stats.total_tokens}</span>
+            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Tokens in Circulation</span>
+          </div>
+        </div>
+
+        <div className="glass-panel p-5 rounded-2xl border border-slate-200/60 dark:border-white/5 flex items-center gap-4 bg-gradient-to-br from-indigo-500/5 to-transparent">
+          <div className="p-3 bg-indigo-500/10 rounded-xl border border-indigo-500/20 text-indigo-500">
+            <FileText className="w-6 h-6" />
+          </div>
+          <div className="truncate flex-1">
+            <span className="text-xs font-black text-slate-900 dark:text-white block truncate" title={stats.active_report_title}>
+              {stats.active_report_title}
+            </span>
+            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Active Research Report</span>
+          </div>
         </div>
       </div>
 
@@ -189,116 +367,118 @@ export default function AdminPage() {
           </div>
 
           <div className="glass-panel rounded-2xl overflow-hidden border border-slate-200 dark:border-white/5 shadow-lg">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="bg-slate-100/50 dark:bg-slate-900/50 border-b border-slate-200 dark:border-white/5 text-slate-550 dark:text-slate-400 font-bold uppercase tracking-wider">
-                  <th className="p-4">ID</th>
-                  <th className="p-4">User Email</th>
-                  <th className="p-4">Created Date</th>
-                  <th className="p-4 text-center">Remaining Tokens</th>
-                  <th className="p-4 text-center">Subscription Tier</th>
-                  <th className="p-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200/50 dark:divide-white/5">
-                {loading ? (
-                  <tr>
-                    <td colSpan="6" className="p-12 text-center text-slate-500">
-                      <Loader2 className="w-8 h-8 animate-spin text-primary mx-auto mb-2" />
-                      <span>Loading accounts registry...</span>
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse min-w-[700px]">
+                <thead>
+                  <tr className="bg-slate-100/50 dark:bg-slate-900/50 border-b border-slate-200 dark:border-white/5 text-slate-550 dark:text-slate-400 font-bold uppercase tracking-wider">
+                    <th className="p-4">ID</th>
+                    <th className="p-4">User Email</th>
+                    <th className="p-4">Created Date</th>
+                    <th className="p-4 text-center">Remaining Tokens</th>
+                    <th className="p-4 text-center">Subscription Tier</th>
+                    <th className="p-4 text-right">Actions</th>
                   </tr>
-                ) : filteredUsers.length === 0 ? (
-                  <tr>
-                    <td colSpan="6" className="p-12 text-center text-slate-500 italic">
-                      No accounts matched the search criteria.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredUsers.map((u) => (
-                    <tr key={u.id} className="hover:bg-slate-100/20 dark:hover:bg-white/5 transition-colors">
-                      <td className="p-4 font-mono font-bold text-slate-400">{u.id}</td>
-                      <td className="p-4">
-                        <div className="flex items-center gap-2">
-                          <span className="font-semibold text-slate-900 dark:text-slate-200">{u.email}</span>
-                          {u.email === 'isaac.beeri@gmail.com' && (
-                            <span className="px-2 py-0.5 rounded-full bg-primary/10 border border-primary/20 text-[9px] text-primary font-bold uppercase tracking-wide">
-                              Super Admin
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="p-4 text-slate-500">{new Date(u.created_at).toLocaleDateString()}</td>
-                      
-                      {/* Tokens Remaining adjustment controls */}
-                      <td className="p-4">
-                        <div className="flex items-center justify-center gap-2.5">
-                          <button
-                            onClick={() => handleUpdateUser(u.id, Math.max(0, u.tokens_remaining - 5), u.is_premium)}
-                            className="w-7 h-7 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-white/5 text-slate-600 dark:text-slate-400 hover:bg-slate-200 hover:text-slate-800 dark:hover:bg-slate-700 font-bold transition-all text-xs flex items-center justify-center shadow-sm"
-                            title="Deduct 5 tokens"
-                          >
-                            -5
-                          </button>
-                          <span className="font-mono font-bold text-sm text-slate-900 dark:text-white min-w-[24px] text-center">
-                            {u.tokens_remaining}
-                          </span>
-                          <button
-                            onClick={() => handleUpdateUser(u.id, u.tokens_remaining + 5, u.is_premium)}
-                            className="w-7 h-7 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-white/5 text-slate-600 dark:text-slate-400 hover:bg-slate-200 hover:text-slate-800 dark:hover:bg-slate-700 font-bold transition-all text-xs flex items-center justify-center shadow-sm"
-                            title="Add 5 tokens"
-                          >
-                            +5
-                          </button>
-                        </div>
-                      </td>
-
-                      {/* Premium Role Toggler */}
-                      <td className="p-4">
-                        <div className="flex items-center justify-center">
-                          <button
-                            onClick={() => handleUpdateUser(u.id, u.tokens_remaining, !u.is_premium)}
-                            className={`flex items-center gap-1 px-3 py-1 rounded-full text-[10px] font-bold uppercase transition-all border ${
-                              u.is_premium 
-                                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20' 
-                                : 'bg-slate-100 border-slate-250 text-slate-600 dark:bg-slate-800 dark:border-white/5 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
-                            }`}
-                          >
-                            {u.is_premium ? (
-                              <>
-                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
-                                <span>Premium</span>
-                              </>
-                            ) : (
-                              <>
-                                <AlertCircle className="w-3.5 h-3.5 text-slate-400" />
-                                <span>Standard</span>
-                              </>
-                            )}
-                          </button>
-                        </div>
-                      </td>
-
-                      <td className="p-4 text-right">
-                        <button
-                          onClick={() => handleDeleteUser(u.id)}
-                          disabled={u.email === 'isaac.beeri@gmail.com'}
-                          className={`p-2 rounded-lg border border-slate-200 dark:border-white/5 text-slate-400 hover:text-red-500 dark:hover:text-red-400 hover:bg-red-500/5 dark:hover:bg-red-500/10 transition-all ${
-                            u.email === 'isaac.beeri@gmail.com' ? 'opacity-30 cursor-not-allowed' : ''
-                          }`}
-                          title="Delete user account"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                </thead>
+                <tbody className="divide-y divide-slate-200/50 dark:divide-white/5">
+                  {loading ? (
+                    <tr>
+                      <td colSpan="6" className="p-12 text-center text-slate-500">
+                        <Loader2 className="w-8 h-8 animate-spin text-primary mx-auto mb-2" />
+                        <span>Loading accounts registry...</span>
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+                  ) : filteredUsers.length === 0 ? (
+                    <tr>
+                      <td colSpan="6" className="p-12 text-center text-slate-500 italic">
+                        No accounts matched the search criteria.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredUsers.map((u) => (
+                      <tr key={u.id} className="hover:bg-slate-100/20 dark:hover:bg-white/5 transition-colors">
+                        <td className="p-4 font-mono font-bold text-slate-400">{u.id}</td>
+                        <td className="p-4">
+                          <div className="flex items-center gap-2">
+                            <span className="font-semibold text-slate-900 dark:text-slate-200">{u.email}</span>
+                            {u.email === 'isaac.beeri@gmail.com' && (
+                              <span className="px-2 py-0.5 rounded-full bg-primary/10 border border-primary/20 text-[9px] text-primary font-bold uppercase tracking-wide">
+                                Super Admin
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="p-4 text-slate-500">{new Date(u.created_at).toLocaleDateString()}</td>
+                        
+                        {/* Tokens Remaining adjustment controls */}
+                        <td className="p-4">
+                          <div className="flex items-center justify-center gap-2.5">
+                            <button
+                              onClick={() => handleUpdateUser(u.id, Math.max(0, u.tokens_remaining - 5), u.is_premium)}
+                              className="w-7 h-7 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-white/5 text-slate-600 dark:text-slate-400 hover:bg-slate-200 hover:text-slate-800 dark:hover:bg-slate-700 font-bold transition-all text-xs flex items-center justify-center shadow-sm"
+                              title="Deduct 5 tokens"
+                            >
+                              -5
+                            </button>
+                            <span className="font-mono font-bold text-sm text-slate-900 dark:text-white min-w-[24px] text-center">
+                              {u.tokens_remaining}
+                            </span>
+                            <button
+                              onClick={() => handleUpdateUser(u.id, u.tokens_remaining + 5, u.is_premium)}
+                              className="w-7 h-7 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-white/5 text-slate-600 dark:text-slate-400 hover:bg-slate-200 hover:text-slate-800 dark:hover:bg-slate-700 font-bold transition-all text-xs flex items-center justify-center shadow-sm"
+                              title="Add 5 tokens"
+                            >
+                              +5
+                            </button>
+                          </div>
+                        </td>
+
+                        {/* Premium Role Toggler */}
+                        <td className="p-4">
+                          <div className="flex items-center justify-center">
+                            <button
+                              onClick={() => handleUpdateUser(u.id, u.tokens_remaining, !u.is_premium)}
+                              className={`flex items-center gap-1 px-3 py-1 rounded-full text-[10px] font-bold uppercase transition-all border ${
+                                u.is_premium 
+                                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20' 
+                                  : 'bg-slate-100 border-slate-250 text-slate-600 dark:bg-slate-800 dark:border-white/5 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
+                              }`}
+                            >
+                              {u.is_premium ? (
+                                <>
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                                  <span>Premium</span>
+                                </>
+                              ) : (
+                                <>
+                                  <AlertCircle className="w-3.5 h-3.5 text-slate-400" />
+                                  <span>Standard</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        </td>
+
+                        <td className="p-4 text-right">
+                          <button
+                            onClick={() => handleDeleteUser(u.id)}
+                            disabled={u.email === 'isaac.beeri@gmail.com'}
+                            className={`p-2 rounded-lg border border-slate-200 dark:border-white/5 text-slate-400 hover:text-red-500 dark:hover:text-red-400 hover:bg-red-500/5 dark:hover:bg-red-500/10 transition-all ${
+                              u.email === 'isaac.beeri@gmail.com' ? 'opacity-30 cursor-not-allowed' : ''
+                            }`}
+                            title="Delete user account"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
-      ) : (
+      ) : activeTab === 'logs' ? (
         <div className="space-y-6 animate-fade-in">
           {/* Audit log filters */}
           <div className="grid md:grid-cols-12 gap-4">
@@ -329,72 +509,74 @@ export default function AdminPage() {
 
           {/* Audit Log Table */}
           <div className="glass-panel rounded-2xl overflow-hidden border border-slate-200 dark:border-white/5 shadow-lg">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="bg-slate-100/50 dark:bg-slate-900/50 border-b border-slate-200 dark:border-white/5 text-slate-550 dark:text-slate-400 font-bold uppercase tracking-wider">
-                  <th className="p-4">Time</th>
-                  <th className="p-4">User</th>
-                  <th className="p-4">Action</th>
-                  <th className="p-4">Details Summary</th>
-                  <th className="p-4 text-right">Payload</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200/50 dark:divide-white/5 font-mono text-[11px]">
-                {filteredLogs.length === 0 ? (
-                  <tr>
-                    <td colSpan="5" className="p-12 text-center text-slate-500 italic font-sans text-xs">
-                      No logs matched the filters.
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse min-w-[700px]">
+                <thead>
+                  <tr className="bg-slate-100/50 dark:bg-slate-900/50 border-b border-slate-200 dark:border-white/5 text-slate-550 dark:text-slate-400 font-bold uppercase tracking-wider">
+                    <th className="p-4">Time</th>
+                    <th className="p-4">User</th>
+                    <th className="p-4">Action</th>
+                    <th className="p-4">Details Summary</th>
+                    <th className="p-4 text-right">Payload</th>
                   </tr>
-                ) : (
-                  filteredLogs.slice(0, visibleLogsCount).map((log) => {
-                    // Extract quick string summary of details
-                    let summary = '';
-                    try {
-                      if (log.action === 'GEO_AUDIT') {
-                        summary = `Website: ${log.details.website_url} (Score: ${log.details.geo_overall_score})`;
-                      } else if (log.action === 'QA_GENERATE') {
-                        summary = `Website: ${log.details.website_url} (Count: ${log.details.count})`;
-                      } else if (log.action === 'BILLING_CHECKOUT') {
-                        summary = `Purchased: ${log.details.pkg} ($${log.details.amount})`;
-                      } else if (log.action === 'ADMIN_USER_UPDATE') {
-                        summary = `User #${log.details.target_user_id} Upd: tks=${log.details.new_tokens}, prem=${log.details.new_premium}`;
-                      } else if (log.action === 'LOGIN') {
-                        summary = `Login via: ${log.details.method || 'local'}`;
-                      } else {
-                        summary = JSON.stringify(log.details);
+                </thead>
+                <tbody className="divide-y divide-slate-200/50 dark:divide-white/5 font-mono text-[11px]">
+                  {filteredLogs.length === 0 ? (
+                    <tr>
+                      <td colSpan="5" className="p-12 text-center text-slate-500 italic font-sans text-xs">
+                        No logs matched the filters.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredLogs.slice(0, visibleLogsCount).map((log) => {
+                      // Extract quick string summary of details
+                      let summary = '';
+                      try {
+                        if (log.action === 'GEO_AUDIT') {
+                          summary = `Website: ${log.details.website_url} (Score: ${log.details.geo_overall_score})`;
+                        } else if (log.action === 'QA_GENERATE') {
+                          summary = `Website: ${log.details.website_url} (Count: ${log.details.count})`;
+                        } else if (log.action === 'BILLING_CHECKOUT') {
+                          summary = `Purchased: ${log.details.pkg} ($${log.details.amount})`;
+                        } else if (log.action === 'ADMIN_USER_UPDATE') {
+                          summary = `User #${log.details.target_user_id} Upd: tks=${log.details.new_tokens}, prem=${log.details.new_premium}`;
+                        } else if (log.action === 'LOGIN') {
+                          summary = `Login via: ${log.details.method || 'local'}`;
+                        } else {
+                          summary = JSON.stringify(log.details);
+                        }
+                      } catch (e) {
+                        summary = log.details;
                       }
-                    } catch (e) {
-                      summary = log.details;
-                    }
 
-                    return (
-                      <tr key={log.id} className="hover:bg-slate-100/20 dark:hover:bg-white/5 transition-colors">
-                        <td className="p-4 text-slate-500 font-sans">{new Date(log.timestamp).toLocaleString()}</td>
-                        <td className="p-4 font-sans font-bold text-slate-700 dark:text-slate-300">{log.email}</td>
-                        <td className="p-4">
-                          <span className="px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-850 border border-slate-300 dark:border-white/5 text-[9px] font-bold text-slate-655 dark:text-slate-300 uppercase tracking-wide">
-                            {log.action}
-                          </span>
-                        </td>
-                        <td className="p-4 text-slate-600 dark:text-slate-400 font-sans truncate max-w-xs" title={summary}>
-                          {summary}
-                        </td>
-                        <td className="p-4 text-right">
-                          <button
-                            onClick={() => setSelectedLog(log)}
-                            className="p-1.5 rounded-lg border border-slate-200 dark:border-white/5 text-slate-550 dark:text-slate-400 hover:text-primary dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                            title="Inspect log JSON payload"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
+                      return (
+                        <tr key={log.id} className="hover:bg-slate-100/20 dark:hover:bg-white/5 transition-colors">
+                          <td className="p-4 text-slate-500 font-sans">{new Date(log.timestamp).toLocaleString()}</td>
+                          <td className="p-4 font-sans font-bold text-slate-700 dark:text-slate-300">{log.email}</td>
+                          <td className="p-4">
+                            <span className="px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-850 border border-slate-300 dark:border-white/5 text-[9px] font-bold text-slate-655 dark:text-slate-300 uppercase tracking-wide font-sans">
+                              {log.action}
+                            </span>
+                          </td>
+                          <td className="p-4 text-slate-600 dark:text-slate-400 font-sans truncate max-w-xs" title={summary}>
+                            {summary}
+                          </td>
+                          <td className="p-4 text-right">
+                            <button
+                              onClick={() => setSelectedLog(log)}
+                              className="p-1.5 rounded-lg border border-slate-200 dark:border-white/5 text-slate-550 dark:text-slate-400 hover:text-primary dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                              title="Inspect log JSON payload"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
 
           {/* Show More Logs pagination helper */}
@@ -408,6 +590,120 @@ export default function AdminPage() {
               </button>
             </div>
           )}
+        </div>
+      ) : (
+        /* GEO Research Tab */
+        <div className="space-y-6 animate-fade-in">
+          {/* Agent Trigger Toolbar */}
+          <div className="glass-panel p-6 rounded-2xl border border-primary/25 bg-gradient-to-r from-primary/5 to-transparent flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-2">
+                <Sparkles className="w-5 h-5 text-primary" />
+                <span>GEO Research Agent Control</span>
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Trigger a manual search run. The agent will crawl academic journals and news, write a fresh report using Gemini-3.5-Flash, set it active, and archive the previous one.
+              </p>
+            </div>
+
+            <button
+              onClick={handleTriggerAgent}
+              disabled={agentRunning}
+              className={`flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs bg-primary hover:bg-primary/95 text-white shadow-lg transition-all ${
+                agentRunning ? 'opacity-50 cursor-not-allowed' : 'hover:scale-[1.02] active:scale-95'
+              }`}
+            >
+              {agentRunning ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Crawling & Synthesizing...</span>
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="w-4 h-4" />
+                  <span>Trigger Agent Run</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          {agentSuccessMsg && (
+            <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs flex items-center gap-2.5">
+              <Check className="w-5 h-5 shrink-0" />
+              <span>{agentSuccessMsg}</span>
+            </div>
+          )}
+
+          {/* Research Reports Table */}
+          <div className="space-y-2">
+            <h4 className="text-xs font-extrabold text-slate-400 uppercase tracking-wider">Report Archives</h4>
+            <div className="glass-panel rounded-2xl overflow-hidden border border-slate-200 dark:border-white/5 shadow-lg">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse min-w-[700px]">
+                  <thead>
+                    <tr className="bg-slate-100/50 dark:bg-slate-900/50 border-b border-slate-200 dark:border-white/5 text-slate-550 dark:text-slate-400 font-bold uppercase tracking-wider">
+                      <th className="p-4 w-12">ID</th>
+                      <th className="p-4">Report Title</th>
+                      <th className="p-4">Executive Summary</th>
+                      <th className="p-4">Generated Date</th>
+                      <th className="p-4 text-center">Status</th>
+                      <th className="p-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200/50 dark:divide-white/5">
+                    {reports.length === 0 ? (
+                      <tr>
+                        <td colSpan="6" className="p-12 text-center text-slate-500 italic">
+                          No research reports generated yet. Click "Trigger Agent Run" to write the first paper.
+                        </td>
+                      </tr>
+                    ) : (
+                      reports.map((rep) => (
+                        <tr key={rep.id} className="hover:bg-slate-100/20 dark:hover:bg-white/5 transition-colors">
+                          <td className="p-4 font-mono font-bold text-slate-400">{rep.id}</td>
+                          <td className="p-4 font-bold text-slate-900 dark:text-slate-200">{rep.title}</td>
+                          <td className="p-4 text-slate-500 max-w-xs truncate" title={rep.summary}>{rep.summary}</td>
+                          <td className="p-4 text-slate-500">{new Date(rep.created_at + ' UTC').toLocaleString()}</td>
+                          <td className="p-4 text-center">
+                            <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wide ${
+                              rep.status === 'active' 
+                                ? 'bg-emerald-500/10 border border-emerald-500/20 text-emerald-500' 
+                                : 'bg-slate-100 border-slate-250 text-slate-500 dark:bg-slate-800 dark:border-white/5 dark:text-slate-400'
+                            }`}>
+                              {rep.status}
+                            </span>
+                          </td>
+                          <td className="p-4 text-right">
+                            <div className="flex items-center justify-end gap-2">
+                              {rep.status === 'archived' && (
+                                <button
+                                  onClick={() => handleActivateReport(rep.id)}
+                                  className="px-2.5 py-1.5 rounded-lg border border-primary/20 bg-primary/5 text-primary hover:bg-primary hover:text-white transition-all text-[10px] font-bold uppercase tracking-wide"
+                                  title="Activate and display this report"
+                                >
+                                  Activate
+                                </button>
+                              )}
+                              <button
+                                onClick={() => handleDeleteReport(rep.id)}
+                                disabled={rep.status === 'active'}
+                                className={`p-2 rounded-lg border border-slate-200 dark:border-white/5 text-slate-400 hover:text-red-500 dark:hover:text-red-400 hover:bg-red-500/5 dark:hover:bg-red-500/10 transition-all ${
+                                  rep.status === 'active' ? 'opacity-30 cursor-not-allowed' : ''
+                                }`}
+                                title="Delete archived report"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 

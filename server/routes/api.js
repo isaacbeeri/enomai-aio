@@ -982,6 +982,107 @@ router.get('/admin/logs', authenticateUser, verifyAdmin, async (req, res) => {
   }
 });
 
+// Admin: Get System Stats
+router.get('/admin/stats', authenticateUser, verifyAdmin, async (req, res) => {
+  try {
+    const userCount = await dbGet("SELECT COUNT(*) as count FROM users");
+    const premiumCount = await dbGet("SELECT COUNT(*) as count FROM users WHERE is_premium = 1");
+    const tokenSum = await dbGet("SELECT SUM(tokens_remaining) as sum FROM users");
+    const qaCount = await dbGet("SELECT COUNT(*) as count FROM qa_pairs");
+    const activeReport = await dbGet("SELECT title, created_at FROM research_reports WHERE status = 'active' ORDER BY id DESC LIMIT 1");
+
+    res.json({
+      total_users: userCount.count,
+      premium_users: premiumCount.count,
+      total_tokens: tokenSum.sum || 0,
+      total_qas: qaCount.count,
+      active_report_title: activeReport ? activeReport.title : 'None',
+      active_report_date: activeReport ? activeReport.created_at : null
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Admin: Trigger Research Agent Crawl & Synthesis On-Demand
+router.post('/admin/research/trigger', authenticateUser, verifyAdmin, async (req, res) => {
+  try {
+    console.log('[ADMIN API] Triggering manual run of the GEO Research Agent...');
+    const result = await runResearchAgent();
+    if (!result) {
+      return res.status(500).json({ error: 'Research Agent run failed.' });
+    }
+    
+    await logUserAction(req.user.id, req.user.email, 'ADMIN_RESEARCH_TRIGGER', {
+      new_report_title: result.title
+    });
+
+    res.json({ success: true, report: result });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Admin: Get List of All Research Reports
+router.get('/admin/research/list', authenticateUser, verifyAdmin, async (req, res) => {
+  try {
+    const reports = await dbAll("SELECT id, title, summary, status, created_at FROM research_reports ORDER BY id DESC");
+    res.json(reports);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Admin: Swap Active Research Report
+router.post('/admin/research/activate', authenticateUser, verifyAdmin, async (req, res) => {
+  const { reportId } = req.body;
+  if (!reportId) return res.status(400).json({ error: 'reportId is required' });
+
+  try {
+    const targetReport = await dbGet("SELECT title FROM research_reports WHERE id = ?", [reportId]);
+    if (!targetReport) return res.status(404).json({ error: 'Report not found' });
+
+    // Set all reports to archived, and then set target report to active
+    await dbRun("UPDATE research_reports SET status = 'archived'");
+    await dbRun("UPDATE research_reports SET status = 'active' WHERE id = ?", [reportId]);
+
+    await logUserAction(req.user.id, req.user.email, 'ADMIN_RESEARCH_ACTIVATE', {
+      activated_report_id: reportId,
+      activated_report_title: targetReport.title
+    });
+
+    res.json({ success: true, message: 'Research report activated successfully' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Admin: Delete Research Report
+router.post('/admin/research/delete', authenticateUser, verifyAdmin, async (req, res) => {
+  const { reportId } = req.body;
+  if (!reportId) return res.status(400).json({ error: 'reportId is required' });
+
+  try {
+    const targetReport = await dbGet("SELECT title, status FROM research_reports WHERE id = ?", [reportId]);
+    if (!targetReport) return res.status(404).json({ error: 'Report not found' });
+
+    if (targetReport.status === 'active') {
+      return res.status(400).json({ error: 'Cannot delete the active report. Please activate another report first.' });
+    }
+
+    await dbRun("DELETE FROM research_reports WHERE id = ?", [reportId]);
+
+    await logUserAction(req.user.id, req.user.email, 'ADMIN_RESEARCH_DELETE', {
+      deleted_report_id: reportId,
+      deleted_report_title: targetReport.title
+    });
+
+    res.json({ success: true, message: 'Research report deleted successfully' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Get Latest Active Research Report (Auto-crawls/synthesizes if older than 48 hours)
 router.get('/research/latest', authenticateUser, async (req, res) => {
   try {
