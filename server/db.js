@@ -218,6 +218,19 @@ export const initDb = async () => {
     )
   `);
 
+  // 8. Research Reports table (dynamic academic articles)
+  await dbRun(`
+    CREATE TABLE IF NOT EXISTS research_reports (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      summary TEXT,
+      content TEXT NOT NULL,
+      source_links TEXT,
+      status TEXT DEFAULT 'active',
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
   console.log('Database tables verified/created successfully.');
 };
 
