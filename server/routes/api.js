@@ -443,13 +443,13 @@ router.post('/audit/run', authenticateUser, async (req, res) => {
       finalTraits[k] += copilotAudit.trait_scores[k];
     }
 
-    // Divide to get averages
+    // Divide to get averages out of 100
     for (const k in finalTraits) {
-      finalTraits[k] = Math.round((finalTraits[k] / engineCount) * 10) / 10;
+      finalTraits[k] = Math.round((finalTraits[k] / engineCount) * 10);
     }
 
     const calculatedOverall = Math.round(
-      Object.values(finalTraits).reduce((a, b) => a + b, 0) * 2
+      Object.values(finalTraits).reduce((a, b) => a + b, 0) / 5
     );
 
     // 6. Save to database

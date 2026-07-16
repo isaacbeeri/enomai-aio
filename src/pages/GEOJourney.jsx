@@ -186,11 +186,11 @@ export default function GEOJourney() {
   };
 
   const radarData = result ? [
-    { subject: 'Accessibility', score: result.geo_traits.technical_accessibility * 10 },
-    { subject: 'Snippability', score: result.geo_traits.content_snippability * 10 },
-    { subject: 'Semantic Relevance', score: result.geo_traits.semantic_relevance * 10 },
-    { subject: 'Topical Authority', score: result.geo_traits.topical_authority * 10 },
-    { subject: 'Brand Mentions', score: result.geo_traits.brand_mentions * 10 }
+    { subject: 'Accessibility', score: result.geo_traits.technical_accessibility },
+    { subject: 'Snippability', score: result.geo_traits.content_snippability },
+    { subject: 'Semantic Relevance', score: result.geo_traits.semantic_relevance },
+    { subject: 'Topical Authority', score: result.geo_traits.topical_authority },
+    { subject: 'Brand Mentions', score: result.geo_traits.brand_mentions }
   ] : [];
 
   const barData = result ? result.google_parameters.map(param => {
@@ -315,7 +315,7 @@ export default function GEOJourney() {
 
             <div className="flex items-center justify-between p-4 bg-primary/5 rounded-xl border border-primary/10">
               <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Overall GEO Score</span>
-              <span className="text-3xl font-extrabold text-slate-900 dark:text-white">{result.geo_overall_score}</span>
+              <span className="text-3xl font-extrabold text-slate-900 dark:text-white">{result.geo_overall_score}/100</span>
             </div>
           </div>
 

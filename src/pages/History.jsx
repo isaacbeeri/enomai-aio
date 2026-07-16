@@ -50,19 +50,57 @@ export default function HistoryPage() {
     return cloned;
   };
 
+  const normalizeAudit = (audit) => {
+    if (!audit || audit.type !== 'journey') return audit;
+    
+    // Check if it is an older record (where overall score was stored > 100)
+    const isOld = audit.geo_overall_score > 100;
+    
+    if (isOld) {
+      const normalizedTraits = {};
+      for (const [k, v] of Object.entries(audit.geo_traits || {})) {
+        normalizedTraits[k] = Math.round(v * 2.5); // convert sum out of 40 to out of 100
+      }
+      return {
+        ...audit,
+        geo_overall_score: Math.round(audit.geo_overall_score / 4), // scale down overall aggregate to average
+        geo_traits: normalizedTraits
+      };
+    }
+    
+    // For newer records, if the values are out of 10, scale them up to 100
+    const traits = { ...audit.geo_traits };
+    let needsScaling = false;
+    for (const k in traits) {
+      if (traits[k] <= 10) {
+        needsScaling = true;
+        traits[k] = Math.round(traits[k] * 10);
+      }
+    }
+    
+    return {
+      ...audit,
+      geo_overall_score: needsScaling && audit.geo_overall_score <= 10 
+        ? Math.round(audit.geo_overall_score * 10) 
+        : audit.geo_overall_score,
+      geo_traits: traits
+    };
+  };
+
   const getRadarData = (audit) => {
     if (!audit || audit.type !== 'journey') return [];
     const traits = audit.geo_traits || {};
     return [
-      { subject: 'Accessibility', score: (traits.technical_accessibility || 0) * 10 },
-      { subject: 'Snippability', score: (traits.content_snippability || 0) * 10 },
-      { subject: 'Semantic Relevance', score: (traits.semantic_relevance || 0) * 10 },
-      { subject: 'Topical Authority', score: (traits.topical_authority || 0) * 10 },
-      { subject: 'Brand Mentions', score: (traits.brand_mentions || 0) * 10 }
+      { subject: 'Accessibility', score: traits.technical_accessibility || 0 },
+      { subject: 'Snippability', score: traits.content_snippability || 0 },
+      { subject: 'Semantic Relevance', score: traits.semantic_relevance || 0 },
+      { subject: 'Topical Authority', score: traits.topical_authority || 0 },
+      { subject: 'Brand Mentions', score: traits.brand_mentions || 0 }
     ];
   };
 
   const sortedList = getSortedHistory();
+  const activeAudit = normalizeAudit(selectedAudit);
 
   return (
     <div className="space-y-8 text-left max-w-6xl mx-auto">
@@ -133,7 +171,7 @@ export default function HistoryPage() {
 
                       {/* Sub-text indicating content preview */}
                       <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-2 truncate">
-                        {item.type === 'journey' && `GEO Overall Score: ${item.geo_overall_score}`}
+                        {item.type === 'journey' && `GEO Overall Score: ${normalizeAudit(item).geo_overall_score}/100`}
                         {item.type === 'qa' && `Question: ${item.question}`}
                         {item.type === 'competitive' && `Engine Query: "${item.query}"`}
                       </p>
@@ -205,16 +243,16 @@ export default function HistoryPage() {
               </div>
 
               {/* RENDER VIEW: GEO JOURNEY REPORT */}
-              {selectedAudit.type === 'journey' && (
+              {activeAudit.type === 'journey' && (
                 <div className="space-y-6">
                   <div className="flex justify-between items-center bg-slate-50 dark:bg-slate-900/60 p-4 rounded-xl border border-slate-200 dark:border-white/5">
                     <span className="text-xs font-bold text-slate-500">Overall GEO Scorecard</span>
-                    <span className="text-2xl font-black text-primary">{selectedAudit.geo_overall_score}</span>
+                    <span className="text-2xl font-black text-primary">{activeAudit.geo_overall_score}/100</span>
                   </div>
 
                   <div className="h-64 w-full flex items-center justify-center text-slate-700 dark:text-slate-300">
                     <ResponsiveContainer width="100%" height="100%">
-                      <RadarChart cx="50%" cy="50%" outerRadius="70%" data={getRadarData(selectedAudit)}>
+                      <RadarChart cx="50%" cy="50%" outerRadius="70%" data={getRadarData(activeAudit)}>
                         <PolarGrid stroke="currentColor" className="text-slate-200 dark:text-slate-800" />
                         <PolarAngleAxis 
                           dataKey="subject" 
@@ -242,10 +280,10 @@ export default function HistoryPage() {
                   <div className="space-y-3">
                     <h4 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">GEO Trait Breakdown</h4>
                     <div className="grid sm:grid-cols-2 gap-3 text-xs">
-                      {Object.entries(selectedAudit.geo_traits || {}).map(([k, v]) => (
+                      {Object.entries(activeAudit.geo_traits || {}).map(([k, v]) => (
                         <div key={k} className="p-3 bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-white/5 flex justify-between items-center">
                           <span className="text-slate-550 dark:text-slate-400 capitalize">{k.replace(/_/g, ' ')}</span>
-                          <span className="font-extrabold text-slate-900 dark:text-white">{v}/10</span>
+                          <span className="font-extrabold text-slate-900 dark:text-white">{v}/100</span>
                         </div>
                       ))}
                     </div>
