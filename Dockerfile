@@ -10,6 +10,10 @@ RUN npm run build
 FROM node:20-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
+
+# Upgrade OS packages to fix vulnerabilities (including openssl)
+RUN apk update && apk upgrade --no-cache
+
 COPY package*.json ./
 RUN npm install --omit=dev
 COPY --from=builder /app/dist ./dist
