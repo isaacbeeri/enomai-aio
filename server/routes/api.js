@@ -433,19 +433,30 @@ router.post('/audit/run', authenticateUser, async (req, res) => {
     // Always simulate Microsoft Copilot
     const copilotAudit = await runSimulatedEngineAudit('Microsoft Copilot', url, meta.company_name, meta.crawling_issues);
 
-    // 5. Build averaged / cross-validated metrics (now across all 4 engines)
-    const finalTraits = { ...geminiAudit.trait_scores };
-    const engineCount = 4;
+    // 5. Normalize and build averaged / cross-validated metrics (across all 4 engines)
+    const normalizeToTen = (scores) => {
+      const normalized = {};
+      const keys = ['technical_accessibility', 'content_snippability', 'semantic_relevance', 'topical_authority', 'brand_mentions'];
+      for (const k of keys) {
+        let val = parseFloat(scores && scores[k]) || 0;
+        if (val > 10) {
+          val = val / 10;
+        }
+        normalized[k] = Math.round(val * 10) / 10;
+      }
+      return normalized;
+    };
 
-    for (const k in finalTraits) {
-      finalTraits[k] += openaiAudit.trait_scores[k];
-      finalTraits[k] += claudeAudit.trait_scores[k];
-      finalTraits[k] += copilotAudit.trait_scores[k];
-    }
+    const gScores = normalizeToTen(geminiAudit.trait_scores);
+    const oScores = normalizeToTen(openaiAudit.trait_scores);
+    const cScores = normalizeToTen(claudeAudit.trait_scores);
+    const copScores = normalizeToTen(copilotAudit.trait_scores);
 
-    // Divide to get averages out of 100
-    for (const k in finalTraits) {
-      finalTraits[k] = Math.round((finalTraits[k] / engineCount) * 10);
+    const finalTraits = {};
+    const keys = ['technical_accessibility', 'content_snippability', 'semantic_relevance', 'topical_authority', 'brand_mentions'];
+    for (const k of keys) {
+      const sum = gScores[k] + oScores[k] + cScores[k] + copScores[k];
+      finalTraits[k] = Math.round((sum / 4) * 10);
     }
 
     const calculatedOverall = Math.round(
@@ -491,10 +502,10 @@ router.post('/audit/run', authenticateUser, async (req, res) => {
       top_action_items: geminiAudit.top_action_items,
       competitive_insights: geminiAudit.competitive_insights,
       cross_validation: {
-        gemini: geminiAudit.trait_scores,
-        openai: openaiAudit.trait_scores,
-        claude: claudeAudit.trait_scores,
-        copilot: copilotAudit.trait_scores
+        gemini: gScores,
+        openai: oScores,
+        claude: cScores,
+        copilot: copScores
       }
     });
 
