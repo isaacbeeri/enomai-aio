@@ -267,7 +267,7 @@ export default function Landing() {
               className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-primary hover:text-primary/95 bg-primary/5 hover:bg-primary/10 border border-primary/20 rounded-xl transition-all shadow-sm"
             >
               <Sparkles className="w-4 h-4" />
-              <span>State of GEO 2024 Benchmark</span>
+              <span>Read latest research</span>
             </Link>
           </div>
 
