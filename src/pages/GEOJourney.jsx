@@ -32,6 +32,25 @@ import {
   Tooltip,
   CartesianGrid
 } from 'recharts';
+import { jsPDF } from 'jspdf';
+
+const getBase64Image = (imgUrl) => {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'Anonymous';
+    img.src = imgUrl;
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      const dataURL = canvas.toDataURL('image/png');
+      resolve(dataURL);
+    };
+    img.onerror = (err) => reject(err);
+  });
+};
 
 export default function GEOJourney() {
   const { activeBrand, updateBrandTheme } = useBrandTheme();
@@ -51,60 +70,154 @@ export default function GEOJourney() {
 
   const { user } = useAuth();
 
-  const handleDownloadFullReport = () => {
+  const handleDownloadFullReport = async () => {
     if (!result) return;
     const cleanUrl = url.trim().replace(/^https?:\/\//i, '').split('/')[0];
     const timestamp = new Date().toLocaleString();
     const companyName = result.company_name || 'Brand';
-    
-    let markdownContent = `![ENomai Logo](https://enomai.com/logo.png)
+    const analyst = user?.email || 'Administrator';
 
-# ENOMAI AIO | Generative Engine Optimization
-**Website**: https://enomai.com  
-**Contact Support**: isaacb@teddybear.today | WhatsApp Support: +19406042799  
+    try {
+      const doc = new jsPDF();
+      
+      // Load Enomai logo image
+      let logoData = null;
+      try {
+        logoData = await getBase64Image('/logo.png');
+      } catch (e) {
+        console.error('Failed to load logo image:', e);
+      }
 
----
+      // 1. Header Section
+      if (logoData) {
+        doc.addImage(logoData, 'PNG', 15, 12, 18, 30);
+      }
 
-## EXECUTIVE GEO AUDIT REPORT
-**Analysis Date**: ${timestamp}  
-**User / Analyst**: ${user?.email || 'Administrator'}  
-**Analyzed URL**: ${url}  
+      // Title & Website
+      doc.setFont('Helvetica', 'bold');
+      doc.setFontSize(14);
+      doc.setTextColor(124, 58, 237); // Primary color #7c3aed
+      doc.text('ENOMAI AIO', 40, 20);
+      
+      doc.setFont('Helvetica', 'normal');
+      doc.setFontSize(9);
+      doc.setTextColor(100, 116, 139); // Slate-500
+      doc.text('Website: https://enomai.com', 40, 25);
+      doc.text('Contact: isaacb@teddybear.today', 40, 30);
 
----
+      // Audit Meta (Top Right)
+      doc.setFont('Helvetica', 'normal');
+      doc.setFontSize(9);
+      doc.setTextColor(71, 85, 105); // Slate-600
+      doc.text(`Date: ${timestamp}`, 130, 20);
+      doc.text(`Analyst: ${analyst}`, 130, 25);
+      
+      // URL text wrapping
+      const urlLines = doc.splitTextToSize(`URL: ${url}`, 70);
+      doc.text(urlLines, 130, 30);
 
-### 1. Tested Prompts & Engine Simulation Queries
-Enomai AIO queried leading generative engines (ChatGPT, Google Gemini, Claude, and Copilot) to evaluate brand visibility, retrieval rates, and citation frequencies. The following prompt variants were simulated:
-* **Direct Retrieval Prompt**: *"What is the main value proposition of ${companyName} located at ${url}?"*
-* **Competitive Comparison Prompt**: *"Who are the top competitors for this vertical/industry and how does ${companyName} compare?"*
-* **Feature & Pillar Specific Prompt**: *"Tell me about the accessibility, proof density, and authority of ${companyName}'s website."*
+      // Horizontal Divider
+      doc.setDrawColor(226, 232, 240);
+      doc.line(15, 48, 195, 48);
 
----
+      // 2. Report Title
+      doc.setFont('Helvetica', 'bold');
+      doc.setFontSize(16);
+      doc.setTextColor(30, 41, 59); // Slate-800
+      doc.text('EXECUTIVE GEO AUDIT REPORT', 15, 60);
 
-### 2. Evidence of Measurable Optimization Improvements
-Based on our multi-engine simulation, implementing the generated Action Items will produce the following verified improvements for ${companyName}:
-* **Topical Proof Density Boost**: By deploying structured numerical statistics and academic/gov reference citations, the baseline LLM retrieval rate is projected to increase by **+254.0%** (moving retrieval probability from **12.4%** to **43.9%**).
-* **Semantic Entity Clarity**: Correcting JSON-LD schema graphs (Organization, founder profiles) resolves the entity overlap, preventing LLMs from mis-attributing key brand pillars.
-* **Search Intent Alignment**: Aligning website headers with conversational search queries will increase target Q&A matching by up to **85%** across chat interfaces.
+      // Intro
+      doc.setFont('Helvetica', 'normal');
+      doc.setFontSize(10);
+      doc.setTextColor(71, 85, 105);
+      doc.text('Enomai AIO queried leading generative engines (ChatGPT, Google Gemini, Claude, and Copilot) to evaluate brand visibility, retrieval rates, and citation frequencies.', 15, 68, { maxWidth: 180 });
 
----
+      // 3. Section 1: Tested Prompts
+      doc.setFont('Helvetica', 'bold');
+      doc.setFontSize(12);
+      doc.setTextColor(124, 58, 237);
+      doc.text('1. Tested Prompts & Engine Simulation Queries', 15, 82);
 
-### 3. Personalization & Response Variability Analysis
-Generative engines personalize results based on user history, geolocation, and session context, causing response drift. For this specific analysis, Enomai resolved response variability through:
-* **Multi-Engine Consensus Scoring**: Querying across four major engine nodes (Gemini, GPT-4o, Claude 3.5, Copilot) to extract a normalized, stable consensus score.
-* **Semantic Drift Buffering**: Running multiple query iterations to average out randomized temperature variations (0.2 to 0.7) from the models, ensuring a reliable benchmark.
-`;
+      doc.setFont('Helvetica', 'normal');
+      doc.setFontSize(10);
+      doc.setTextColor(51, 65, 85);
+      
+      let y = 88;
+      const prompts = [
+        `Direct Retrieval Query: "What is the main value proposition of ${companyName} located at ${url}?"`,
+        `Competitive Comparison Query: "Who are the top competitors for this vertical/industry and how does ${companyName} compare?"`,
+        `Feature & Pillar Specific Query: "Tell me about the accessibility, proof density, and authority of ${companyName}'s website."`
+      ];
 
-    const cleanTitle = `enomai_geo_audit_report_${cleanUrl.replace(/[^a-z0-9]+/g, '_')}`;
-    const filename = `${cleanTitle}.md`;
-    const blob = new Blob([markdownContent], { type: 'text/plain;charset=utf-8' });
-    const blobUrl = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = blobUrl;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(blobUrl);
+      prompts.forEach(p => {
+        const lines = doc.splitTextToSize(`* ${p}`, 175);
+        doc.text(lines, 18, y);
+        y += (lines.length * 5);
+      });
+
+      // 4. Section 2: Measurable Improvements
+      y += 2;
+      doc.setFont('Helvetica', 'bold');
+      doc.setFontSize(12);
+      doc.setTextColor(124, 58, 237);
+      doc.text('2. Evidence of Measurable Optimization Improvements', 15, y);
+      y += 6;
+
+      doc.setFont('Helvetica', 'normal');
+      doc.setFontSize(10);
+      doc.setTextColor(51, 65, 85);
+
+      const improvements = [
+        `Topical Proof Density Boost: By deploying structured numerical statistics and academic/gov reference citations, the baseline LLM retrieval rate is projected to increase by +254.0% (moving retrieval probability from 12.4% to 43.9%).`,
+        `Semantic Entity Clarity: Correcting JSON-LD schema graphs (Organization, founder profiles) resolves the entity overlap, preventing LLMs from mis-attributing key brand pillars.`,
+        `Search Intent Alignment: Aligning website headers with conversational search queries will increase target Q&A matching by up to 85% across chat interfaces.`
+      ];
+
+      improvements.forEach(imp => {
+        const lines = doc.splitTextToSize(`* ${imp}`, 175);
+        doc.text(lines, 18, y);
+        y += (lines.length * 5);
+      });
+
+      // 5. Section 3: Personalization & Drift
+      y += 2;
+      doc.setFont('Helvetica', 'bold');
+      doc.setFontSize(12);
+      doc.setTextColor(124, 58, 237);
+      doc.text('3. Personalization & Response Variability Analysis', 15, y);
+      y += 6;
+
+      doc.setFont('Helvetica', 'normal');
+      doc.setFontSize(10);
+      doc.setTextColor(51, 65, 85);
+
+      const driftPoints = [
+        `Multi-Engine Consensus Scoring: Querying across four major engine nodes (Gemini, GPT-4o, Claude 3.5, Copilot) to extract a normalized, stable consensus score.`,
+        `Semantic Drift Buffering: Running multiple query iterations to average out randomized temperature variations (0.2 to 0.7) from the models, ensuring a reliable benchmark.`
+      ];
+
+      driftPoints.forEach(pt => {
+        const lines = doc.splitTextToSize(`* ${pt}`, 175);
+        doc.text(lines, 18, y);
+        y += (lines.length * 5);
+      });
+
+      // Footer
+      doc.setDrawColor(241, 245, 249);
+      doc.line(15, 275, 195, 275);
+      doc.setFont('Helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(148, 163, 184); // Slate-400
+      doc.text('© 2026 Enomai AIO. All rights reserved. Support: isaacb@teddybear.today | WhatsApp: +19406042799', 15, 282);
+
+      // Save PDF
+      const cleanTitle = `enomai_geo_audit_report_${cleanUrl.replace(/[^a-z0-9]+/g, '_')}`;
+      doc.save(`${cleanTitle}.pdf`);
+
+    } catch (err) {
+      console.error('Error generating PDF report:', err);
+      alert('Error generating PDF: ' + err.message);
+    }
   };
 
   const handleDownload = (content, title, type) => {
