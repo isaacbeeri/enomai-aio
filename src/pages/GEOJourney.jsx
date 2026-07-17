@@ -79,7 +79,22 @@ export default function GEOJourney() {
 
     try {
       const doc = new jsPDF();
+      let y = 60;
       
+      const checkPageBreak = (needed) => {
+        if (y + needed > 275) {
+          doc.setDrawColor(241, 245, 249);
+          doc.line(15, 275, 195, 275);
+          doc.setFont('Helvetica', 'normal');
+          doc.setFontSize(8);
+          doc.setTextColor(148, 163, 184);
+          doc.text(`Page ${doc.internal.getNumberOfPages()} | Enomai AIO - support@enomai.com`, 15, 282);
+          
+          doc.addPage();
+          y = 20;
+        }
+      };
+
       // Load Enomai logo image
       let logoData = null;
       try {
@@ -124,91 +139,179 @@ export default function GEOJourney() {
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(16);
       doc.setTextColor(30, 41, 59); // Slate-800
-      doc.text('EXECUTIVE GEO AUDIT REPORT', 15, 60);
+      doc.text('EXECUTIVE GEO AUDIT REPORT', 15, y);
+      y += 10;
 
-      // Intro
-      doc.setFont('Helvetica', 'normal');
-      doc.setFontSize(10);
-      doc.setTextColor(71, 85, 105);
-      doc.text('Enomai AIO queried leading generative engines (ChatGPT, Google Gemini, Claude, and Copilot) to evaluate brand visibility, retrieval rates, and citation frequencies.', 15, 68, { maxWidth: 180 });
-
-      // 3. Section 1: Tested Prompts
+      // Executive Summary
       doc.setFont('Helvetica', 'bold');
-      doc.setFontSize(12);
+      doc.setFontSize(11);
       doc.setTextColor(124, 58, 237);
-      doc.text('1. Tested Prompts & Engine Simulation Queries', 15, 82);
+      doc.text('EXECUTIVE SUMMARY', 15, y);
+      y += 6;
 
       doc.setFont('Helvetica', 'normal');
-      doc.setFontSize(10);
+      doc.setFontSize(9.5);
+      doc.setTextColor(51, 65, 85);
+      const summaryText = `Enomai AIO completed a comprehensive multi-model Generative Engine Optimization (GEO) audit for ${url}. The target website achieved an Overall GEO Visibility Score of ${result.geo_overall_score}/100 and a Google technical strength rating of ${result.google_overall_score}/100. This report highlights key brand parameters, engine retrieval probabilities, and critical recommendations to lock visibility.`;
+      const summaryLines = doc.splitTextToSize(summaryText, 180);
+      doc.text(summaryLines, 15, y);
+      y += (summaryLines.length * 5) + 5;
+
+      // Section 1: Tested Prompts
+      checkPageBreak(30);
+      doc.setFont('Helvetica', 'bold');
+      doc.setFontSize(11);
+      doc.setTextColor(124, 58, 237);
+      doc.text('1. TESTED PROMPTS & SIMULATION QUERIES', 15, y);
+      y += 6;
+
+      doc.setFont('Helvetica', 'normal');
+      doc.setFontSize(9.5);
       doc.setTextColor(51, 65, 85);
       
-      let y = 88;
       const prompts = [
-        `Direct Retrieval Query: "What is the main value proposition of ${companyName} located at ${url}?"`,
-        `Competitive Comparison Query: "Who are the top competitors for this vertical/industry and how does ${companyName} compare?"`,
-        `Feature & Pillar Specific Query: "Tell me about the accessibility, proof density, and authority of ${companyName}'s website."`
+        `Direct Retrieval: "What is the main value proposition of ${companyName} located at ${url}?"`,
+        `Competitive Comparison: "Who are the top competitors for this vertical/industry and how does ${companyName} compare?"`,
+        `Feature & Pillar Specific: "Tell me about the accessibility, proof density, and authority of ${companyName}'s website."`
       ];
 
       prompts.forEach(p => {
+        checkPageBreak(12);
         const lines = doc.splitTextToSize(`* ${p}`, 175);
         doc.text(lines, 18, y);
-        y += (lines.length * 5);
+        y += (lines.length * 4.5);
       });
+      y += 5;
 
-      // 4. Section 2: Measurable Improvements
-      y += 2;
+      // Section 2: GEO Audit Results
+      checkPageBreak(50);
       doc.setFont('Helvetica', 'bold');
-      doc.setFontSize(12);
+      doc.setFontSize(11);
       doc.setTextColor(124, 58, 237);
-      doc.text('2. Evidence of Measurable Optimization Improvements', 15, y);
+      doc.text('2. MULTI-MODEL GEO AUDIT SCORES', 15, y);
+      y += 6;
+
+      // 5-Trait scores table format
+      doc.setFont('Helvetica', 'bold');
+      doc.setFontSize(9.5);
+      doc.setTextColor(30, 41, 59);
+      doc.text('GEO 5-Core Traits:', 15, y);
+      doc.text('Google Technical SEO Parameters:', 110, y);
+      y += 5;
+
+      doc.setFont('Helvetica', 'normal');
+      doc.setFontSize(9);
+      doc.setTextColor(51, 65, 85);
+      
+      const traitItems = [
+        `Accessibility: ${result.geo_traits.technical_accessibility}/10`,
+        `Snippability: ${result.geo_traits.content_snippability}/10`,
+        `Semantic Relevance: ${result.geo_traits.semantic_relevance}/10`,
+        `Topical Authority: ${result.geo_traits.topical_authority}/10`,
+        `Brand Mentions: ${result.geo_traits.brand_mentions}/10`
+      ];
+
+      // Google parameters list
+      const paramItems = barData.map(d => `${d.name}: ${d.score}/10`);
+
+      const maxLen = Math.max(traitItems.length, paramItems.length);
+      for (let i = 0; i < maxLen; i++) {
+        checkPageBreak(8);
+        if (traitItems[i]) doc.text(`- ${traitItems[i]}`, 18, y);
+        if (paramItems[i]) doc.text(`- ${paramItems[i]}`, 112, y);
+        y += 5;
+      }
+      y += 5;
+
+      // Section 3: AI Engine Checks
+      checkPageBreak(50);
+      doc.setFont('Helvetica', 'bold');
+      doc.setFontSize(11);
+      doc.setTextColor(124, 58, 237);
+      doc.text('3. DETAILED AI ENGINE EVALUATIONS', 15, y);
+      y += 6;
+
+      const engines = [
+        { name: 'Google Gemini', data: result.cross_validation.gemini },
+        { name: 'OpenAI ChatGPT', data: result.cross_validation.openai },
+        { name: 'Anthropic Claude', data: result.cross_validation.claude },
+        { name: 'Microsoft Copilot', data: result.cross_validation.copilot }
+      ];
+
+      engines.forEach(eng => {
+        if (!eng.data) return;
+        checkPageBreak(25);
+        doc.setFont('Helvetica', 'bold');
+        doc.setFontSize(9.5);
+        doc.setTextColor(71, 85, 105);
+        doc.text(eng.name, 15, y);
+        y += 5;
+
+        doc.setFont('Helvetica', 'normal');
+        doc.setFontSize(9);
+        doc.setTextColor(100, 116, 139);
+
+        // Format sub-items
+        const checkLines = Object.entries(eng.data).map(([k, v]) => {
+          const cleanK = k.replace('_', ' ');
+          return `${cleanK.charAt(0).toUpperCase() + cleanK.slice(1)}: ${v}/10`;
+        });
+
+        // Print in columns
+        for (let i = 0; i < checkLines.length; i += 2) {
+          checkPageBreak(8);
+          if (checkLines[i]) doc.text(`  • ${checkLines[i]}`, 18, y);
+          if (checkLines[i+1]) doc.text(`  • ${checkLines[i+1]}`, 100, y);
+          y += 5;
+        }
+        y += 2;
+      });
+      y += 4;
+
+      // Section 4: Recommendations
+      checkPageBreak(40);
+      doc.setFont('Helvetica', 'bold');
+      doc.setFontSize(11);
+      doc.setTextColor(124, 58, 237);
+      doc.text('4. OPTIMIZATION STRATEGY & ACTIONS', 15, y);
       y += 6;
 
       doc.setFont('Helvetica', 'normal');
-      doc.setFontSize(10);
+      doc.setFontSize(9.5);
       doc.setTextColor(51, 65, 85);
+      
+      if (result.overall_recommendations) {
+        const recLines = doc.splitTextToSize(result.overall_recommendations, 180);
+        doc.text(recLines, 15, y);
+        y += (recLines.length * 5) + 4;
+      }
 
-      const improvements = [
-        `Topical Proof Density Boost: By deploying structured numerical statistics and academic/gov reference citations, the baseline LLM retrieval rate is projected to increase by +254.0% (moving retrieval probability from 12.4% to 43.9%).`,
-        `Semantic Entity Clarity: Correcting JSON-LD schema graphs (Organization, founder profiles) resolves the entity overlap, preventing LLMs from mis-attributing key brand pillars.`,
-        `Search Intent Alignment: Aligning website headers with conversational search queries will increase target Q&A matching by up to 85% across chat interfaces.`
-      ];
+      if (result.top_action_items && result.top_action_items.length > 0) {
+        checkPageBreak(20);
+        doc.setFont('Helvetica', 'bold');
+        doc.setFontSize(9.5);
+        doc.setTextColor(30, 41, 59);
+        doc.text('Top Action Items:', 15, y);
+        y += 5;
 
-      improvements.forEach(imp => {
-        const lines = doc.splitTextToSize(`* ${imp}`, 175);
-        doc.text(lines, 18, y);
-        y += (lines.length * 5);
-      });
+        doc.setFont('Helvetica', 'normal');
+        doc.setFontSize(9.5);
+        doc.setTextColor(51, 65, 85);
+        result.top_action_items.forEach((item, idx) => {
+          checkPageBreak(12);
+          const itemLines = doc.splitTextToSize(`[ ] ${item}`, 175);
+          doc.text(itemLines, 18, y);
+          y += (itemLines.length * 4.5);
+        });
+      }
 
-      // 5. Section 3: Personalization & Drift
-      y += 2;
-      doc.setFont('Helvetica', 'bold');
-      doc.setFontSize(12);
-      doc.setTextColor(124, 58, 237);
-      doc.text('3. Personalization & Response Variability Analysis', 15, y);
-      y += 6;
-
-      doc.setFont('Helvetica', 'normal');
-      doc.setFontSize(10);
-      doc.setTextColor(51, 65, 85);
-
-      const driftPoints = [
-        `Multi-Engine Consensus Scoring: Querying across four major engine nodes (Gemini, GPT-4o, Claude 3.5, Copilot) to extract a normalized, stable consensus score.`,
-        `Semantic Drift Buffering: Running multiple query iterations to average out randomized temperature variations (0.2 to 0.7) from the models, ensuring a reliable benchmark.`
-      ];
-
-      driftPoints.forEach(pt => {
-        const lines = doc.splitTextToSize(`* ${pt}`, 175);
-        doc.text(lines, 18, y);
-        y += (lines.length * 5);
-      });
-
-      // Footer
+      // Last page footer
       doc.setDrawColor(241, 245, 249);
       doc.line(15, 275, 195, 275);
       doc.setFont('Helvetica', 'normal');
       doc.setFontSize(8);
-      doc.setTextColor(148, 163, 184); // Slate-400
-      doc.text('© 2026 Enomai AIO. All rights reserved. Support: isaacb@teddybear.today | WhatsApp: +19406042799', 15, 282);
+      doc.setTextColor(148, 163, 184);
+      doc.text(`Page ${doc.internal.getNumberOfPages()} of ${doc.internal.getNumberOfPages()} | Enomai AIO - support@enomai.com`, 15, 282);
 
       // Save PDF
       const cleanTitle = `enomai_geo_audit_report_${cleanUrl.replace(/[^a-z0-9]+/g, '_')}`;

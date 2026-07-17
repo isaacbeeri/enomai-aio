@@ -325,7 +325,22 @@ export default function GenerateQA() {
 
     try {
       const doc = new jsPDF();
-      
+      let y = 60;
+
+      const checkPageBreak = (needed) => {
+        if (y + needed > 275) {
+          doc.setDrawColor(241, 245, 249);
+          doc.line(15, 275, 195, 275);
+          doc.setFont('Helvetica', 'normal');
+          doc.setFontSize(8);
+          doc.setTextColor(148, 163, 184);
+          doc.text(`Page ${doc.internal.getNumberOfPages()} | Enomai AIO - support@enomai.com`, 15, 282);
+          
+          doc.addPage();
+          y = 20;
+        }
+      };
+
       // Load Enomai logo image
       let logoData = null;
       try {
@@ -370,25 +385,36 @@ export default function GenerateQA() {
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(16);
       doc.setTextColor(30, 41, 59); // Slate-800
-      doc.text('EXECUTIVE Q&A COMPLIANCE REPORT', 15, 60);
+      doc.text('EXECUTIVE Q&A COMPLIANCE REPORT', 15, y);
+      y += 10;
 
-      // Intro
-      doc.setFont('Helvetica', 'normal');
-      doc.setFontSize(10);
-      doc.setTextColor(71, 85, 105);
-      doc.text(`For this analysis, Enomai generated, tested, and validated ${qas.length} structured Q&A pairs to maximize visibility on generative engines.`, 15, 68, { maxWidth: 180 });
-
-      // 3. Section 1: Tested Q&A Prompt Variants
+      // Executive Summary
       doc.setFont('Helvetica', 'bold');
-      doc.setFontSize(12);
+      doc.setFontSize(11);
       doc.setTextColor(124, 58, 237);
-      doc.text('1. Tested Q&A Prompt & Verification Variants', 15, 82);
+      doc.text('EXECUTIVE SUMMARY', 15, y);
+      y += 6;
 
       doc.setFont('Helvetica', 'normal');
-      doc.setFontSize(10);
+      doc.setFontSize(9.5);
+      doc.setTextColor(51, 65, 85);
+      const summaryText = `Enomai AIO has generated and validated ${qas.length} structured Question & Answer compliance elements for ${url}. This report presents the generated Q&A pairs, the factual integrity checks conducted with various AI engine nodes, and visibility recommendations to maximize direct citation locking.`;
+      const summaryLines = doc.splitTextToSize(summaryText, 180);
+      doc.text(summaryLines, 15, y);
+      y += (summaryLines.length * 5) + 5;
+
+      // Section 1: Tested Prompts
+      checkPageBreak(30);
+      doc.setFont('Helvetica', 'bold');
+      doc.setFontSize(11);
+      doc.setTextColor(124, 58, 237);
+      doc.text('1. TESTED Q&A PROMPT & VERIFICATION VARIANTS', 15, y);
+      y += 6;
+
+      doc.setFont('Helvetica', 'normal');
+      doc.setFontSize(9.5);
       doc.setTextColor(51, 65, 85);
       
-      let y = 88;
       const prompts = [
         `Factual Integrity Verification: "Verify if the answer to '[Question]' is supported by facts on https://${cleanUrl}/."`,
         `Competitor Neutrality Assessment: "Ensure that search engines do not substitute competitors in queries relating to '[Question]'."`,
@@ -396,65 +422,91 @@ export default function GenerateQA() {
       ];
 
       prompts.forEach(p => {
+        checkPageBreak(12);
         const lines = doc.splitTextToSize(`* ${p}`, 175);
         doc.text(lines, 18, y);
-        y += (lines.length * 5);
+        y += (lines.length * 4.5);
       });
+      y += 5;
 
-      // 4. Section 2: Measurable Improvements
-      y += 2;
+      // Section 2: Q&A Results & Recommendations
+      checkPageBreak(30);
       doc.setFont('Helvetica', 'bold');
-      doc.setFontSize(12);
+      doc.setFontSize(11);
       doc.setTextColor(124, 58, 237);
-      doc.text('2. Evidence of Measurable Visibility Improvements', 15, y);
+      doc.text('2. GENERATED Q&A DATASET', 15, y);
+      y += 6;
+
+      qas.forEach((qa, idx) => {
+        checkPageBreak(35);
+        doc.setFont('Helvetica', 'bold');
+        doc.setFontSize(9.5);
+        doc.setTextColor(30, 41, 59);
+        doc.text(`Q${idx + 1}: ${qa.question}`, 15, y, { maxWidth: 180 });
+        y += 5;
+
+        doc.setFont('Helvetica', 'normal');
+        doc.setFontSize(9.5);
+        doc.setTextColor(51, 65, 85);
+        const ansLines = doc.splitTextToSize(`A: ${qa.answer}`, 175);
+        doc.text(ansLines, 18, y);
+        y += (ansLines.length * 4.5) + 3;
+      });
+      y += 4;
+
+      // Section 3: AI Engine Referral & Citation Checks
+      checkPageBreak(35);
+      doc.setFont('Helvetica', 'bold');
+      doc.setFontSize(11);
+      doc.setTextColor(124, 58, 237);
+      doc.text('3. AI ENGINE REFERRAL & CITATION VERIFICATIONS', 15, y);
       y += 6;
 
       doc.setFont('Helvetica', 'normal');
-      doc.setFontSize(10);
+      doc.setFontSize(9.5);
       doc.setTextColor(51, 65, 85);
 
-      const improvements = [
-        `Generative Engine Citations: Adding structured Q&A pairs increases the likelihood of being pulled as a direct citation source by +154.0% across OpenAI SearchGPT and Gemini interfaces.`,
-        `Featured Snippet Lock: Integrating these precise conversational structures secures a buffer against dynamic snippet loss, stabilizing search engine visibility.`,
-        `FAQ Schema Integration: The included JSON-LD markup is 100% compliant with schema.org standards, improving rich snippets visibility on traditional SERPs.`
-      ];
+      qas.forEach((qa, idx) => {
+        if (!qa.referral_check) return;
+        checkPageBreak(25);
+        doc.setFont('Helvetica', 'bold');
+        doc.setFontSize(9.5);
+        doc.setTextColor(71, 85, 105);
+        doc.text(`Q${idx + 1} Citation Check Results:`, 15, y);
+        y += 5;
 
-      improvements.forEach(imp => {
-        const lines = doc.splitTextToSize(`* ${imp}`, 175);
-        doc.text(lines, 18, y);
-        y += (lines.length * 5);
+        doc.setFont('Helvetica', 'normal');
+        doc.setFontSize(9);
+        doc.setTextColor(100, 116, 139);
+
+        let parsedCheck = {};
+        try {
+          parsedCheck = typeof qa.referral_check === 'string' ? JSON.parse(qa.referral_check) : qa.referral_check;
+        } catch(e) {
+          parsedCheck = {};
+        }
+
+        const checkLines = Object.entries(parsedCheck).map(([engine, details]) => {
+          return `${engine.toUpperCase()}: ${details.cites_domain ? 'Cites Domain (PASSED)' : 'Citation Missing'}`;
+        });
+
+        for (let i = 0; i < checkLines.length; i += 2) {
+          checkPageBreak(8);
+          if (checkLines[i]) doc.text(`  • ${checkLines[i]}`, 18, y);
+          if (checkLines[i+1]) doc.text(`  • ${checkLines[i+1]}`, 100, y);
+          y += 5;
+        }
+        y += 2;
       });
+      y += 4;
 
-      // 5. Section 3: Personalization & Drift
-      y += 2;
-      doc.setFont('Helvetica', 'bold');
-      doc.setFontSize(12);
-      doc.setTextColor(124, 58, 237);
-      doc.text('3. Personalization & Response Variability Analysis', 15, y);
-      y += 6;
-
-      doc.setFont('Helvetica', 'normal');
-      doc.setFontSize(10);
-      doc.setTextColor(51, 65, 85);
-
-      const driftPoints = [
-        `Multi-Turn Verification Loops: Every generated Q&A was cross-verified against four engine simulators, filtering out erratic variations.`,
-        `Personalization Neutralization: Queries were structured using dry, factual prompts to bypass personalized search bubbles, ensuring consistent recommendations.`
-      ];
-
-      driftPoints.forEach(pt => {
-        const lines = doc.splitTextToSize(`* ${pt}`, 175);
-        doc.text(lines, 18, y);
-        y += (lines.length * 5);
-      });
-
-      // Footer
+      // Last page footer
       doc.setDrawColor(241, 245, 249);
       doc.line(15, 275, 195, 275);
       doc.setFont('Helvetica', 'normal');
       doc.setFontSize(8);
-      doc.setTextColor(148, 163, 184); // Slate-400
-      doc.text('© 2026 Enomai AIO. All rights reserved. Support: isaacb@teddybear.today | WhatsApp: +19406042799', 15, 282);
+      doc.setTextColor(148, 163, 184);
+      doc.text(`Page ${doc.internal.getNumberOfPages()} of ${doc.internal.getNumberOfPages()} | Enomai AIO - support@enomai.com`, 15, 282);
 
       // Save PDF
       doc.save(getExportFileName('pdf'));
