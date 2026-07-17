@@ -57,7 +57,9 @@ export default function GEOJourney() {
     const timestamp = new Date().toLocaleString();
     const companyName = result.company_name || 'Brand';
     
-    let markdownContent = `# ENOMAI AIO | Generative Engine Optimization
+    let markdownContent = `![ENomai Logo](https://enomai.com/logo.png)
+
+# ENOMAI AIO | Generative Engine Optimization
 **Website**: https://enomai.com  
 **Contact Support**: isaacb@teddybear.today | WhatsApp Support: +19406042799  
 
