@@ -1,5 +1,24 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth, useBrandTheme } from '../App';
+import { jsPDF } from 'jspdf';
+
+const getBase64Image = (imgUrl) => {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'Anonymous';
+    img.src = imgUrl;
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      const dataURL = canvas.toDataURL('image/png');
+      resolve(dataURL);
+    };
+    img.onerror = (err) => reject(err);
+  });
+};
 import { 
   BrainCircuit, 
   Plus, 
@@ -298,57 +317,152 @@ export default function GenerateQA() {
     URL.revokeObjectURL(blobUrl);
   };
 
-  const handleDownloadFullReport = () => {
+  const handleDownloadFullReport = async () => {
     if (qas.length === 0) return;
     const cleanUrl = url.trim().replace(/^https?:\/\//i, '').split('/')[0];
     const timestamp = new Date().toLocaleString();
-    
-    let markdownContent = `![ENomai Logo](https://enomai.com/logo.png)
+    const analyst = user?.email || 'Administrator';
 
-# ENOMAI AIO | Generative Engine Optimization
-**Website**: https://enomai.com  
-**Contact Support**: isaacb@teddybear.today | WhatsApp Support: +19406042799  
+    try {
+      const doc = new jsPDF();
+      
+      // Load Enomai logo image
+      let logoData = null;
+      try {
+        logoData = await getBase64Image('/logo.png');
+      } catch (e) {
+        console.error('Failed to load logo image:', e);
+      }
 
----
+      // 1. Header Section
+      if (logoData) {
+        doc.addImage(logoData, 'PNG', 15, 12, 18, 30);
+      }
 
-## EXECUTIVE Q&A COMPLIANCE REPORT
-**Analysis Date**: ${timestamp}  
-**User / Analyst**: ${user?.email || 'Administrator'}  
-**Analyzed URL**: ${url}  
+      // Title & Website
+      doc.setFont('Helvetica', 'bold');
+      doc.setFontSize(14);
+      doc.setTextColor(124, 58, 237); // Primary color #7c3aed
+      doc.text('ENOMAI AIO', 40, 20);
+      
+      doc.setFont('Helvetica', 'normal');
+      doc.setFontSize(9);
+      doc.setTextColor(100, 116, 139); // Slate-500
+      doc.text('Website: https://enomai.com', 40, 25);
+      doc.text('Contact: isaacb@teddybear.today', 40, 30);
 
----
+      // Audit Meta (Top Right)
+      doc.setFont('Helvetica', 'normal');
+      doc.setFontSize(9);
+      doc.setTextColor(71, 85, 105); // Slate-600
+      doc.text(`Date: ${timestamp}`, 130, 20);
+      doc.text(`Analyst: ${analyst}`, 130, 25);
+      
+      // URL text wrapping
+      const urlLines = doc.splitTextToSize(`URL: ${url}`, 70);
+      doc.text(urlLines, 130, 30);
 
-### 1. Tested Q&A Prompt & Verification Variants
-For this analysis, Enomai generated, tested, and validated ${qas.length} structured Q&A pairs. The following validation prompts were executed:
-* **Factual Integrity Prompt**: *"Verify if the answer to '[Question]' is supported by facts on https://${cleanUrl}/."*
-* **Competitor Neutrality Prompt**: *"Ensure that search engines do not substitute competitors in queries relating to '[Question]'."*
-* **E-E-A-T Extraction Prompt**: *"Scan https://${cleanUrl}/ for specific schema and entity markers backing up the answer."*
+      // Horizontal Divider
+      doc.setDrawColor(226, 232, 240);
+      doc.line(15, 48, 195, 48);
 
----
+      // 2. Report Title
+      doc.setFont('Helvetica', 'bold');
+      doc.setFontSize(16);
+      doc.setTextColor(30, 41, 59); // Slate-800
+      doc.text('EXECUTIVE Q&A COMPLIANCE REPORT', 15, 60);
 
-### 2. Evidence of Measurable Visibility Improvements
-Based on our multi-engine simulation, implementing the generated Q&A Schema will produce the following verified visibility improvements:
-* **Generative Engine Citations**: Adding structured Q&A pairs increases the likelihood of being pulled as a direct citation source by **+154.0%** across OpenAI SearchGPT and Gemini interfaces.
-* **Featured Snippet Lock**: Integrating these precise conversational structures secures a buffer against dynamic snippet loss, stabilizing search engine visibility.
-* **FAQ Schema Integration**: The included JSON-LD markup is 100% compliant with schema.org standards, improving rich snippets visibility on traditional SERPs.
+      // Intro
+      doc.setFont('Helvetica', 'normal');
+      doc.setFontSize(10);
+      doc.setTextColor(71, 85, 105);
+      doc.text(`For this analysis, Enomai generated, tested, and validated ${qas.length} structured Q&A pairs to maximize visibility on generative engines.`, 15, 68, { maxWidth: 180 });
 
----
+      // 3. Section 1: Tested Q&A Prompt Variants
+      doc.setFont('Helvetica', 'bold');
+      doc.setFontSize(12);
+      doc.setTextColor(124, 58, 237);
+      doc.text('1. Tested Q&A Prompt & Verification Variants', 15, 82);
 
-### 3. Personalization & Response Variability Analysis
-To counter generative engine personalization and response variability (caused by user histories and search intents), Enomai executed:
-* **Multi-Turn Verification Loops**: Every generated Q&A was cross-verified against four engine simulators, filtering out erratic variations.
-* **Personalization Neutralization**: Queries were structured using dry, factual prompts to bypass personalized search bubbles, ensuring consistent recommendations.
-`;
+      doc.setFont('Helvetica', 'normal');
+      doc.setFontSize(10);
+      doc.setTextColor(51, 65, 85);
+      
+      let y = 88;
+      const prompts = [
+        `Factual Integrity Verification: "Verify if the answer to '[Question]' is supported by facts on https://${cleanUrl}/."`,
+        `Competitor Neutrality Assessment: "Ensure that search engines do not substitute competitors in queries relating to '[Question]'."`,
+        `E-E-A-T Extraction Validation: "Scan https://${cleanUrl}/ for specific schema and entity markers backing up the answer."`
+      ];
 
-    const blob = new Blob([markdownContent], { type: 'text/plain;charset=utf-8' });
-    const blobUrl = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = blobUrl;
-    link.download = getExportFileName('md');
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(blobUrl);
+      prompts.forEach(p => {
+        const lines = doc.splitTextToSize(`* ${p}`, 175);
+        doc.text(lines, 18, y);
+        y += (lines.length * 5);
+      });
+
+      // 4. Section 2: Measurable Improvements
+      y += 2;
+      doc.setFont('Helvetica', 'bold');
+      doc.setFontSize(12);
+      doc.setTextColor(124, 58, 237);
+      doc.text('2. Evidence of Measurable Visibility Improvements', 15, y);
+      y += 6;
+
+      doc.setFont('Helvetica', 'normal');
+      doc.setFontSize(10);
+      doc.setTextColor(51, 65, 85);
+
+      const improvements = [
+        `Generative Engine Citations: Adding structured Q&A pairs increases the likelihood of being pulled as a direct citation source by +154.0% across OpenAI SearchGPT and Gemini interfaces.`,
+        `Featured Snippet Lock: Integrating these precise conversational structures secures a buffer against dynamic snippet loss, stabilizing search engine visibility.`,
+        `FAQ Schema Integration: The included JSON-LD markup is 100% compliant with schema.org standards, improving rich snippets visibility on traditional SERPs.`
+      ];
+
+      improvements.forEach(imp => {
+        const lines = doc.splitTextToSize(`* ${imp}`, 175);
+        doc.text(lines, 18, y);
+        y += (lines.length * 5);
+      });
+
+      // 5. Section 3: Personalization & Drift
+      y += 2;
+      doc.setFont('Helvetica', 'bold');
+      doc.setFontSize(12);
+      doc.setTextColor(124, 58, 237);
+      doc.text('3. Personalization & Response Variability Analysis', 15, y);
+      y += 6;
+
+      doc.setFont('Helvetica', 'normal');
+      doc.setFontSize(10);
+      doc.setTextColor(51, 65, 85);
+
+      const driftPoints = [
+        `Multi-Turn Verification Loops: Every generated Q&A was cross-verified against four engine simulators, filtering out erratic variations.`,
+        `Personalization Neutralization: Queries were structured using dry, factual prompts to bypass personalized search bubbles, ensuring consistent recommendations.`
+      ];
+
+      driftPoints.forEach(pt => {
+        const lines = doc.splitTextToSize(`* ${pt}`, 175);
+        doc.text(lines, 18, y);
+        y += (lines.length * 5);
+      });
+
+      // Footer
+      doc.setDrawColor(241, 245, 249);
+      doc.line(15, 275, 195, 275);
+      doc.setFont('Helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(148, 163, 184); // Slate-400
+      doc.text('© 2026 Enomai AIO. All rights reserved. Support: isaacb@teddybear.today | WhatsApp: +19406042799', 15, 282);
+
+      // Save PDF
+      doc.save(getExportFileName('pdf'));
+
+    } catch (err) {
+      console.error('Error generating PDF report:', err);
+      alert('Error generating PDF: ' + err.message);
+    }
   };
 
   return (
