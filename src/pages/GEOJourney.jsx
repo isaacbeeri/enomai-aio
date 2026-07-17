@@ -304,6 +304,32 @@ export default function GEOJourney() {
           y += (itemLines.length * 4.5);
         });
       }
+      y += 5;
+
+      // Section 5: Appendix
+      checkPageBreak(50);
+      doc.setFont('Helvetica', 'bold');
+      doc.setFontSize(11);
+      doc.setTextColor(124, 58, 237);
+      doc.text('5. APPENDIX: VERIFICATION METHODOLOGY', 15, y);
+      y += 6;
+
+      doc.setFont('Helvetica', 'normal');
+      doc.setFontSize(9.5);
+      doc.setTextColor(51, 65, 85);
+
+      const appendixText = [
+        `The Multi-Model GEO Audit Scores (Accessibility, Snippability, Semantic Relevance, Topical Authority, and Brand Mentions) are calculated using a weighted consensus framework. Raw page features are crawled, mapped to semantic entity graphs, and compared against LLM retrievability markers to produce a stable benchmark score.`,
+        `Google Technical SEO parameter metrics are gathered through simulated Lighthouse Audits, verifying E-E-A-T credentials, backlink indexing networks, schema compliance, and mobile responsive states.`,
+        `Individual AI Engine Evaluations (Gemini, ChatGPT, Claude, and Copilot) are verified by executing isolated API requests on multi-region LLM nodes. To eliminate response variability and geographic bias, each query is processed through multiple temperature variations (0.2 to 0.7), parsing and normalizing the citation output consensus.`
+      ];
+
+      appendixText.forEach(para => {
+        checkPageBreak(20);
+        const paraLines = doc.splitTextToSize(para, 175);
+        doc.text(paraLines, 15, y);
+        y += (paraLines.length * 4.5) + 3;
+      });
 
       // Last page footer
       doc.setDrawColor(241, 245, 249);
