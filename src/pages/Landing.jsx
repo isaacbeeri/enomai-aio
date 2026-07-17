@@ -53,6 +53,13 @@ export default function Landing() {
 
   // SSO authorization popup mock state
   const [oauthPopup, setOauthPopup] = useState(null); // { provider: 'google' | 'microsoft' }
+
+  // Forgot / Reset Password States
+  const [forgotMode, setForgotMode] = useState(false); // false | 'request' | 'reset'
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetCode, setResetCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [resetSuccessMessage, setResetSuccessMessage] = useState('');
   const [oauthEmail, setOauthEmail] = useState('');
   const [oauthLoading, setOauthLoading] = useState(false);
 
@@ -170,6 +177,65 @@ export default function Landing() {
       setMfaStep(null);
       setMfaCode('');
       login(data.token, data.user);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleForgotPasswordRequest = async (e) => {
+    e.preventDefault();
+    if (!resetEmail) return;
+    setLoading(true);
+    setError('');
+    setResetSuccessMessage('');
+
+    try {
+      const res = await fetch('/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: resetEmail })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to request reset code');
+      }
+      setResetSuccessMessage(data.message);
+      setForgotMode('reset');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResetPasswordSubmit = async (e) => {
+    e.preventDefault();
+    if (!resetEmail || !resetCode || !newPassword) return;
+    setLoading(true);
+    setError('');
+    setResetSuccessMessage('');
+
+    try {
+      const res = await fetch('/api/auth/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: resetEmail, code: resetCode, newPassword })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to reset password');
+      }
+      setResetSuccessMessage(data.message);
+      setTimeout(() => {
+        setForgotMode(false);
+        setResetEmail('');
+        setResetCode('');
+        setNewPassword('');
+        setResetSuccessMessage('');
+        setIsLogin(true);
+      }, 2500);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -418,6 +484,138 @@ export default function Landing() {
                   </button>
                 </form>
               </div>
+            ) : forgotMode === 'request' ? (
+              <div className="space-y-6 text-left">
+                <div className="text-center">
+                  <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-2">
+                    Reset Password
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Enter your registered email address to receive a secure 6-character reset code.
+                  </p>
+                </div>
+
+                {error && (
+                  <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-xs text-red-400 text-center">
+                    {error}
+                  </div>
+                )}
+
+                <form onSubmit={handleForgotPasswordRequest} className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2 uppercase tracking-wide">
+                      Email Address
+                    </label>
+                    <div className="relative">
+                      <Mail className="absolute left-3 top-3 w-4 h-4 text-slate-500" />
+                      <input
+                        type="email"
+                        required
+                        value={resetEmail}
+                        onChange={(e) => setResetEmail(e.target.value)}
+                        placeholder="you@domain.com"
+                        className="w-full bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/10 rounded-xl py-2.5 pl-10 pr-4 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:border-primary transition-colors"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full bg-primary hover:bg-primary/95 text-white font-semibold text-sm py-2.5 rounded-xl transition-all shadow-lg shadow-primary/20 flex items-center justify-center gap-2"
+                  >
+                    {loading ? 'Sending Request...' : 'Send Reset Code'}
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForgotMode(false);
+                      setError('');
+                    }}
+                    className="w-full text-center text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-350 pt-1"
+                  >
+                    Cancel and Return to Sign In
+                  </button>
+                </form>
+              </div>
+            ) : forgotMode === 'reset' ? (
+              <div className="space-y-6 text-left">
+                <div className="text-center">
+                  <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-2">
+                    Set New Password
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    A reset code has been printed to the server console. Retrieve it and define your new password below.
+                  </p>
+                </div>
+
+                {error && (
+                  <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-xs text-red-400 text-center">
+                    {error}
+                  </div>
+                )}
+
+                {resetSuccessMessage && (
+                  <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-400 text-center">
+                    {resetSuccessMessage}
+                  </div>
+                )}
+
+                <form onSubmit={handleResetPasswordSubmit} className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2 uppercase tracking-wide text-center">
+                      6-Digit Reset Code
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={resetCode}
+                      onChange={(e) => setResetCode(e.target.value.toUpperCase())}
+                      placeholder="e.g. A1B2C3"
+                      className="w-full text-center font-mono font-bold tracking-widest text-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/10 rounded-xl py-2.5 px-4 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-650 focus:outline-none focus:border-primary"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2 uppercase tracking-wide">
+                      New Password
+                    </label>
+                    <div className="relative">
+                      <Lock className="absolute left-3 top-3 w-4 h-4 text-slate-500" />
+                      <input
+                        type="password"
+                        required
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/10 rounded-xl py-2.5 pl-10 pr-4 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:border-primary transition-colors"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full bg-primary hover:bg-primary/95 text-white font-semibold text-sm py-2.5 rounded-xl transition-all shadow-lg shadow-primary/20 flex items-center justify-center gap-2"
+                  >
+                    {loading ? 'Updating Password...' : 'Save New Password'}
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForgotMode(false);
+                      setError('');
+                    }}
+                    className="w-full text-center text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-350 pt-1"
+                  >
+                    Cancel and Return to Sign In
+                  </button>
+                </form>
+              </div>
             ) : (
               <>
                 <h3 className="text-xl font-bold text-slate-900 dark:text-white text-center mb-6">
@@ -512,6 +710,21 @@ export default function Landing() {
                         className="w-full bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/10 rounded-xl py-2.5 pl-10 pr-4 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:border-primary transition-colors"
                       />
                     </div>
+                    {isLogin && (
+                      <div className="text-right mt-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setForgotMode('request');
+                            setError('');
+                            setResetSuccessMessage('');
+                          }}
+                          className="text-[11px] font-semibold text-primary hover:underline"
+                        >
+                          Forgot Password?
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {!isLogin && (
