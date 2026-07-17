@@ -294,14 +294,63 @@ export default function GEOJourney() {
         doc.text('Top Action Items:', 15, y);
         y += 5;
 
-        doc.setFont('Helvetica', 'normal');
-        doc.setFontSize(9.5);
-        doc.setTextColor(51, 65, 85);
         result.top_action_items.forEach((item, idx) => {
-          checkPageBreak(12);
+          checkPageBreak(15);
+          doc.setFont('Helvetica', 'normal');
+          doc.setFontSize(9.5);
+          doc.setTextColor(51, 65, 85);
           const itemLines = doc.splitTextToSize(`[ ] ${item}`, 175);
           doc.text(itemLines, 18, y);
-          y += (itemLines.length * 4.5);
+          y += (itemLines.length * 4.5) + 2;
+
+          // If the user clicked/viewed this solution, include full details in report
+          if (solutions[idx]) {
+            const sol = solutions[idx];
+            checkPageBreak(40);
+            
+            doc.setFont('Helvetica', 'bold');
+            doc.setFontSize(9);
+            doc.setTextColor(124, 58, 237); // Purple
+            doc.text(`   ↳ VERIFIED SOLUTION: ${sol.title.toUpperCase()} (${sol.solution_type.toUpperCase()})`, 18, y);
+            y += 5;
+
+            // Status & Explanation
+            doc.setFont('Helvetica', 'normal');
+            doc.setFontSize(8.5);
+            doc.setTextColor(71, 85, 105); // Slate-600
+            const descLines = doc.splitTextToSize(`     ${sol.description}`, 165);
+            doc.text(descLines, 18, y);
+            y += (descLines.length * 4) + 2;
+
+            // Code/Steps Box
+            const codeLines = doc.splitTextToSize(sol.code_content, 160);
+            const codeHeight = (codeLines.length * 3.5) + 4;
+            checkPageBreak(codeHeight + 10);
+            
+            doc.setFillColor(248, 250, 252); // slate-50
+            doc.rect(22, y - 2, 168, codeHeight, 'F');
+            doc.setDrawColor(203, 213, 225); // slate-300
+            doc.rect(22, y - 2, 168, codeHeight, 'D');
+            
+            doc.setFont('Courier', 'normal');
+            doc.setFontSize(7.5);
+            doc.setTextColor(51, 65, 85);
+            
+            codeLines.forEach(cl => {
+              doc.text(cl, 25, y + 1);
+              y += 3.5;
+            });
+            y += 4;
+
+            // Placement Instructions
+            checkPageBreak(12);
+            doc.setFont('Helvetica', 'oblique');
+            doc.setFontSize(8);
+            doc.setTextColor(124, 58, 237);
+            const placementLines = doc.splitTextToSize(`     Placement: ${sol.placement_instructions}`, 165);
+            doc.text(placementLines, 18, y);
+            y += (placementLines.length * 4) + 5;
+          }
         });
       }
       y += 5;
