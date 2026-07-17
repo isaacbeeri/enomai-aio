@@ -1053,6 +1053,45 @@ router.post('/admin/users/invite', authenticateUser, verifyAdmin, async (req, re
   }
 });
 
+// Admin: Reset Password & MFA for a User
+router.post('/admin/users/reset-auth', authenticateUser, verifyAdmin, async (req, res) => {
+  const { userId, tempPassword } = req.body;
+  if (!userId || !tempPassword) {
+    return res.status(400).json({ error: 'userId and temporary password are required' });
+  }
+
+  try {
+    const user = await dbGet('SELECT * FROM users WHERE id = ?', [userId]);
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    if (user.email === 'isaac.beeri@gmail.com') {
+      return res.status(403).json({ error: 'Super Admin credentials cannot be reset via Admin Panel.' });
+    }
+
+    const hashedPassword = await bcrypt.hash(tempPassword, 10);
+
+    // Reset password, disable MFA, and clear MFA secret
+    await dbRun(
+      'UPDATE users SET password = ?, mfa_enabled = 0, mfa_secret = NULL WHERE id = ?',
+      [hashedPassword, userId]
+    );
+
+    await logUserAction(req.user.id, req.user.email, 'ADMIN_USER_AUTH_RESET', {
+      target_user_id: userId,
+      target_user_email: user.email
+    });
+
+    res.json({ 
+      success: true, 
+      message: `Successfully reset password for ${user.email}. Their 2FA has been disabled and they must register a new MFA key at next login.` 
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Admin: Update User Tokens or Role
 router.post('/admin/users/update', authenticateUser, verifyAdmin, async (req, res) => {
   const { userId, tokens_remaining, is_premium } = req.body;
