@@ -51,6 +51,11 @@ export default function AdminPage() {
   const [inviting, setInviting] = useState(false);
   const [inviteMsg, setInviteMsg] = useState('');
 
+  // Password & 2FA Reset States
+  const [resettingUser, setResettingUser] = useState(null);
+  const [resetPasswordInput, setResetPasswordInput] = useState('');
+  const [resetMessage, setResetMessage] = useState('');
+
   const handleSort = (field) => {
     if (userSortField === field) {
       setUserSortOrder(userSortOrder === 'asc' ? 'desc' : 'asc');
@@ -89,6 +94,38 @@ export default function AdminPage() {
       alert('Error sending invitation: ' + err.message);
     } finally {
       setInviting(false);
+    }
+  };
+
+  const handleResetPasswordSubmit = async (e) => {
+    e.preventDefault();
+    if (!resettingUser || !resetPasswordInput) return;
+    setResetMessage('');
+    
+    try {
+      const token = localStorage.getItem('geo_token');
+      const res = await fetch('/api/admin/users/reset-auth', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ userId: resettingUser.id, tempPassword: resetPasswordInput })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setResetMessage(data.message);
+        setResetPasswordInput('');
+        fetchUsers();
+        setTimeout(() => {
+          setResettingUser(null);
+          setResetMessage('');
+        }, 2200);
+      } else {
+        setResetMessage(`Error: ${data.error}`);
+      }
+    } catch (err) {
+      setResetMessage(`Error: ${err.message}`);
     }
   };
 
@@ -501,6 +538,12 @@ export default function AdminPage() {
                         <ArrowUpDown className="w-3 h-3" />
                       </div>
                     </th>
+                    <th className="p-4 cursor-pointer hover:text-primary transition-colors text-center" onClick={() => handleSort('oauth_provider')}>
+                      <div className="flex items-center justify-center gap-1">
+                        <span>Auth Type</span>
+                        <ArrowUpDown className="w-3 h-3" />
+                      </div>
+                    </th>
                     <th className="p-4 cursor-pointer hover:text-primary transition-colors" onClick={() => handleSort('created_at')}>
                       <div className="flex items-center gap-1">
                         <span>Created Date</span>
@@ -624,6 +667,34 @@ export default function AdminPage() {
                           )}
                         </td>
 
+                         {/* Auth Type / SSO Provider Badge */}
+                         <td className="p-4 text-center">
+                           <div className="flex items-center justify-center">
+                             {u.oauth_provider === 'google' ? (
+                               <span className="px-2 py-0.5 rounded-full bg-red-500/10 border border-red-500/20 text-[9px] font-bold uppercase tracking-wider text-red-500 flex items-center gap-1">
+                                 <svg className="w-2.5 h-2.5 shrink-0" viewBox="0 0 24 24" fill="currentColor">
+                                   <path d="M12.24 10.285V14.4h6.887c-.648 2.41-2.519 4.2-5.136 4.2A5.64 5.64 0 0 1 8.3 12.96a5.64 5.64 0 0 1 5.69-5.64c2.48 0 4.5 1.7 5.25 4l3.85-3C21.2 4 17 1.8 14 1.8 7.38 1.8 2 7.18 2 13.8s5.38 12 12 12c6.88 0 11.5-4.8 11.5-11.7 0-.8-.1-1.5-.26-2z"/>
+                                 </svg>
+                                 <span>Google</span>
+                               </span>
+                             ) : u.oauth_provider === 'microsoft' ? (
+                               <span className="px-2 py-0.5 rounded-full bg-blue-500/10 border border-blue-500/20 text-[9px] font-bold uppercase tracking-wider text-blue-500 flex items-center gap-1">
+                                 <svg className="w-2.5 h-2.5 shrink-0" viewBox="0 0 23 23" fill="currentColor">
+                                   <path d="M0 0h11v11H0z" fill="#F25022"/>
+                                   <path d="M12 0h11v11H12z" fill="#7FBA00"/>
+                                   <path d="M0 12h11v11H0z" fill="#00A4EF"/>
+                                   <path d="M12 12h11v11H12z" fill="#FFB900"/>
+                                 </svg>
+                                 <span>Microsoft</span>
+                               </span>
+                             ) : (
+                               <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-white/5 text-[9px] font-bold uppercase tracking-wider text-slate-500">
+                                 Local
+                               </span>
+                             )}
+                           </div>
+                         </td>
+
                         <td className="p-4 text-slate-500">{new Date(u.created_at).toLocaleDateString()}</td>
 
                         <td className="p-4 text-slate-500 font-medium">
@@ -632,7 +703,17 @@ export default function AdminPage() {
                             : 'No activity yet'}
                         </td>
  
-                        <td className="p-4 text-right">
+                        <td className="p-4 text-right flex justify-end gap-1.5 items-center">
+                          <button
+                            onClick={() => setResettingUser(u)}
+                            disabled={u.email === 'isaac.beeri@gmail.com'}
+                            className={`p-2 rounded-lg border border-slate-200 dark:border-white/5 text-slate-400 hover:text-primary hover:bg-primary/5 transition-all ${
+                              u.email === 'isaac.beeri@gmail.com' ? 'opacity-30 cursor-not-allowed' : ''
+                            }`}
+                            title="Reset Password & 2FA"
+                          >
+                            <RefreshCw className="w-4 h-4" />
+                          </button>
                           <button
                             onClick={() => handleDeleteUser(u.id)}
                             disabled={u.email === 'isaac.beeri@gmail.com'}
@@ -926,6 +1007,86 @@ export default function AdminPage() {
                 </pre>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Password & 2FA Reset Modal */}
+      {resettingUser && (
+        <div className="fixed inset-0 bg-slate-950/45 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-250 dark:border-white/10 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-6 text-left relative animate-scale-up">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <RefreshCw className="w-5 h-5 text-primary" />
+                <span>Reset User Auth</span>
+              </h3>
+              <button 
+                onClick={() => {
+                  setResettingUser(null);
+                  setResetPasswordInput('');
+                  setResetMessage('');
+                }}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-950 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-2 text-xs text-slate-500 dark:text-slate-400 leading-relaxed bg-slate-50 dark:bg-slate-950/30 p-3 rounded-xl border border-slate-200/50 dark:border-white/5">
+              <p>
+                <strong>User Email:</strong> <span className="font-semibold text-slate-800 dark:text-slate-200">{resettingUser.email}</span>
+              </p>
+              <p className="text-amber-600 dark:text-amber-400 font-bold uppercase tracking-wider">
+                ⚠️ Warning: This will immediately delete the user's current 2FA Authenticator key. The user will be required to register a brand new MFA key at their next login attempt.
+              </p>
+            </div>
+
+            <form onSubmit={handleResetPasswordSubmit} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2 uppercase tracking-wide">
+                  New Temporary Password
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={resetPasswordInput}
+                  onChange={(e) => setResetPasswordInput(e.target.value)}
+                  placeholder="e.g. TempPass123!"
+                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-white/10 rounded-xl py-2.5 px-4 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-primary transition-colors"
+                />
+              </div>
+
+              {resetMessage && (
+                <div className={`p-3 rounded-xl text-xs leading-relaxed ${
+                  resetMessage.includes('Error')
+                    ? 'bg-rose-500/10 border border-rose-500/20 text-rose-500'
+                    : 'bg-emerald-500/10 border border-emerald-500/20 text-emerald-400'
+                }`}>
+                  {resetMessage}
+                </div>
+              )}
+
+              <div className="flex gap-3 justify-end pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResettingUser(null);
+                    setResetPasswordInput('');
+                    setResetMessage('');
+                  }}
+                  className="px-4 py-2 border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl text-xs text-slate-500 dark:text-slate-350 font-bold transition-all"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={resettingUser.email === 'isaac.beeri@gmail.com' || !resetPasswordInput}
+                  className="px-4 py-2 bg-primary hover:bg-primary/95 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-primary/20 flex items-center gap-1.5 disabled:opacity-30 disabled:cursor-not-allowed"
+                >
+                  Confirm Reset
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

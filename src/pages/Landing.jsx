@@ -61,6 +61,30 @@ export default function Landing() {
   const [newPassword, setNewPassword] = useState('');
   const [resetSuccessMessage, setResetSuccessMessage] = useState('');
   const [oauthEmail, setOauthEmail] = useState('');
+
+  // Helper to store email in a persistent cookie (30 days)
+  const rememberEmail = (emailVal) => {
+    if (!emailVal) return;
+    const secureFlag = window.location.protocol === 'https:' ? '; Secure' : '';
+    document.cookie = `enomai_remembered_email=${encodeURIComponent(emailVal)}; max-age=${30 * 24 * 60 * 60}; path=/; SameSite=Strict${secureFlag}`;
+    localStorage.setItem('enomai_last_email', emailVal);
+  };
+
+  // Helper to read cookie by name
+  const getCookie = (name) => {
+    const match = document.cookie.match(new RegExp('(^| )' + name + '=([^;]+)'));
+    return match ? decodeURIComponent(match[2]) : null;
+  };
+
+  // Pre-fill email prompt from cookie on load
+  useEffect(() => {
+    const remembered = getCookie('enomai_remembered_email') || localStorage.getItem('enomai_last_email');
+    if (remembered) {
+      setUsernameOrEmail(remembered);
+      setEmail(remembered);
+      setResetEmail(remembered);
+    }
+  }, []);
   const [oauthLoading, setOauthLoading] = useState(false);
 
   const handleOauthClick = (provider) => {
@@ -110,9 +134,9 @@ export default function Landing() {
         }
       } else {
         if (isLogin && usernameOrEmail.includes('@')) {
-          localStorage.setItem('enomai_last_email', usernameOrEmail);
+          rememberEmail(usernameOrEmail);
         } else if (!isLogin && email) {
-          localStorage.setItem('enomai_last_email', email);
+          rememberEmail(email);
         }
         login(data.token, data.user);
       }
@@ -146,6 +170,7 @@ export default function Landing() {
       setMfaStep(null);
       setMfaCode('');
       setMfaSecret('');
+      rememberEmail(data.user?.email);
       login(data.token, data.user);
     } catch (err) {
       setError(err.message);
@@ -176,6 +201,7 @@ export default function Landing() {
 
       setMfaStep(null);
       setMfaCode('');
+      rememberEmail(data.user?.email);
       login(data.token, data.user);
     } catch (err) {
       setError(err.message);
@@ -286,7 +312,7 @@ export default function Landing() {
           setMfaStep('challenge');
         }
       } else {
-        localStorage.setItem('enomai_last_email', oauthEmail);
+        rememberEmail(oauthEmail || data.user?.email);
         login(data.token, data.user);
       }
     } catch (err) {
