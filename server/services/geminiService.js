@@ -134,7 +134,11 @@ export async function runGeminiGeoAudit(url, companyName, crawlingIssues = []) {
   - Semantic HTML structure (<main>, <nav>, <article>, hierarchy)
   
   Crawling Issues reported: ${crawlingIssues.join(', ') || 'None'}.
-  Do NOT include any example URLs from ${url} in your recommendations. ONLY list working, well-known external URLs (e.g. schema.org, google documentation) if examples are needed.
+  
+  CRITICAL ACCURACY REQUIREMENT:
+  - You MUST verify that every suggested Action Item is 100% accurate, relevant, and realistic for the specific company type at ${url}.
+  * For example, if ${url} is a personal blog, professional portfolio, or consulting site (like a consultant portfolio), DO NOT suggest enterprise-level studies, large-scale data pipelines, or irrelevant consumer industry reports unless they are directly relevant. 
+  - Do NOT include any unverified or fake URLs from ${url} in your recommendations. ONLY list working, well-known external URLs (e.g., schema.org, google documentation) if examples are needed.
   `;
 
   const result = await model.generateContent(prompt);
@@ -239,10 +243,10 @@ export async function generateActionSolution(actionItem, url, companyName) {
     * If the solution/component is completely missing, write: "Status: Missing [component] on the site. This implementation will [brief explanation of how it fixes it]."
   - solution_type: "code" (if providing JSON-LD, HTML, CSS, JavaScript snippets), "markdown" (if providing articles, copy, or markdown documents), or "steps" (if providing simple instruction lists).
   - code_content: The actual verified solution. 
-    * If solution_type is "code", provide raw code without markdown backticks (e.g., raw JSON-LD or raw HTML/CSS).
-    * If solution_type is "markdown" (e.g. a proprietary marketing trends report draft populated with realistic, data-driven research points matching ${companyName}), write a complete, rich Markdown report.
-    * If solution_type is "steps", list out clear step-by-step actions.
-  - placement_instructions: Precise, actionable guidance on where to place this file or snippet (e.g., "Insert this JSON-LD script block inside the <head> tag of your homepage (index.html)", "Publish this article on your blog at ${url}/blog/ai-marketing-trends and add it to your XML sitemap").
+    * If solution_type is "code" (such as a JSON-LD schema or HTML tag markup), ensure every key, property, and link is valid, syntactically correct, and follows schema.org specifications exactly.
+    * If any link or URL (like social links or images) cannot be programmatically verified, use a clear placeholder format (e.g., "https://www.linkedin.com/in/YOUR_NAME") so the user knows to replace it.
+  - placement_instructions: Precise, actionable guidance on where to place this file or snippet. 
+    * CRITICAL: If the code suggestion contains any placeholder links/URLs, you MUST explicitly state in the placement_instructions: "Disclaimer: The following links in the schema are placeholders: [list them]. Please replace them with your actual live profile URLs before publishing."
   
   Make sure all generated data is valid, highly realistic, custom-tailored to the brand, and conforms to industry best practices (e.g., Schema.org guidelines, WCAG 2.1 AA specifications).
   `;
