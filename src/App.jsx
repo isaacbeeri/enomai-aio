@@ -138,13 +138,16 @@ function AuthenticatedLayout({ children }) {
               <img 
                 src={activeBrand.logo_url} 
                 alt="Logo" 
-                className="w-8 h-8 rounded-lg object-contain animate-pulse"
-                onError={(e) => { e.target.src = '/favicon.ico'; }}
+                className="w-8 h-8 rounded-lg object-contain"
+                onError={(e) => { e.target.src = '/logo.png'; }}
               />
             ) : (
-              <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center font-bold text-white shadow-lg shadow-primary/20 shrink-0">
-                E
-              </div>
+              <img 
+                src="/logo.png" 
+                alt="Enomai Logo" 
+                className="w-8 h-8 rounded-lg object-contain shrink-0"
+                onError={(e) => { e.target.style.display = 'none'; }}
+              />
             )}
             <div className="flex flex-col min-w-0">
               <span className="font-bold text-sm leading-tight tracking-tight bg-gradient-to-r from-slate-900 to-slate-600 dark:from-white dark:to-slate-400 bg-clip-text text-transparent truncate block" title={activeBrand.name || 'Enomai AIO'}>
@@ -279,9 +282,12 @@ function AuthenticatedLayout({ children }) {
             </span>
           </div>
 
-          <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center font-bold text-white shadow-lg shadow-primary/20 shrink-0">
-            E
-          </div>
+          <img 
+            src="/logo.png" 
+            alt="Logo" 
+            className="w-8 h-8 rounded-lg object-contain shrink-0" 
+            onError={(e) => { e.target.style.display = 'none'; }}
+          />
         </header>
 
         <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-primary/5 rounded-full blur-[120px] pointer-events-none z-0" />
@@ -299,9 +305,12 @@ function UnauthenticatedLayout({ children }) {
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors duration-300">
       <header className="h-16 bg-white/60 dark:bg-slate-900/60 border-b border-slate-200/80 dark:border-white/5 backdrop-blur-xl flex items-center justify-between px-6 z-20 sticky top-0">
         <Link to="/" className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center font-bold text-white shadow-lg shadow-primary/20 shrink-0">
-            E
-          </div>
+          <img 
+            src="/logo.png" 
+            alt="Logo" 
+            className="w-8 h-8 rounded-lg object-contain shrink-0" 
+            onError={(e) => { e.target.style.display = 'none'; }}
+          />
           <span className="font-extrabold text-sm tracking-tight bg-gradient-to-r from-slate-900 to-slate-600 dark:from-white dark:to-slate-400 bg-clip-text text-transparent">
             Enomai AIO Docs
           </span>

@@ -303,7 +303,9 @@ export default function GenerateQA() {
     const cleanUrl = url.trim().replace(/^https?:\/\//i, '').split('/')[0];
     const timestamp = new Date().toLocaleString();
     
-    let markdownContent = `# ENOMAI AIO | Generative Engine Optimization
+    let markdownContent = `![ENomai Logo](https://enomai.com/logo.png)
+
+# ENOMAI AIO | Generative Engine Optimization
 **Website**: https://enomai.com  
 **Contact Support**: isaacb@teddybear.today | WhatsApp Support: +19406042799  
 
