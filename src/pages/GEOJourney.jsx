@@ -322,8 +322,31 @@ export default function GEOJourney() {
             doc.text(descLines, 18, y);
             y += (descLines.length * 4) + 2;
 
-            // Code/Steps Box
-            const codeLines = doc.splitTextToSize(sol.code_content, 160);
+            // Code/Steps Box - Pretty print JSON or force wrap long continuous words to prevent page overflow
+            let codeText = sol.code_content || '';
+            if (sol.solution_type === 'code') {
+              try {
+                if (codeText.trim().startsWith('{') || codeText.trim().startsWith('[')) {
+                  codeText = JSON.stringify(JSON.parse(codeText), null, 2);
+                }
+              } catch (e) {
+                // fall through
+              }
+            }
+
+            const formattedLines = [];
+            codeText.split('\n').forEach(line => {
+              // Wrap any continuous word or line exceeding 80 characters to keep layout clean
+              if (line.length > 80) {
+                for (let i = 0; i < line.length; i += 80) {
+                  formattedLines.push(line.substring(i, i + 80));
+                }
+              } else {
+                formattedLines.push(line);
+              }
+            });
+
+            const codeLines = doc.splitTextToSize(formattedLines.join('\n'), 160);
             const codeHeight = (codeLines.length * 3.5) + 4;
             checkPageBreak(codeHeight + 10);
             
