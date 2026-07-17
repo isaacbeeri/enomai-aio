@@ -234,13 +234,15 @@ export async function generateActionSolution(actionItem, url, companyName) {
 
   Your output must be structured JSON matching the schema:
   - title: A concise title (e.g. "Google-Compliant Organization Schema", "WCAG 2.1 Header Correction")
-  - description: Clear, factual explanation of why this fixes the issue and how it improves GEO (1-2 sentences).
+  - description: Explicitly state the target site status. 
+    * If the solution/component is already partially present on the site but suboptimal (e.g. basic schema exists but lacks entity references or EEAT markers), write: "Status: Existing [component] detected on the site, but not optimized because [brief explanation of why it is suboptimal]. Here is the fully optimized replacement."
+    * If the solution/component is completely missing, write: "Status: Missing [component] on the site. This implementation will [brief explanation of how it fixes it]."
   - solution_type: "code" (if providing JSON-LD, HTML, CSS, JavaScript snippets), "markdown" (if providing articles, copy, or markdown documents), or "steps" (if providing simple instruction lists).
   - code_content: The actual verified solution. 
     * If solution_type is "code", provide raw code without markdown backticks (e.g., raw JSON-LD or raw HTML/CSS).
     * If solution_type is "markdown" (e.g. a proprietary marketing trends report draft populated with realistic, data-driven research points matching ${companyName}), write a complete, rich Markdown report.
     * If solution_type is "steps", list out clear step-by-step actions.
-  - placement_instructions: Precise, actionable guidance on where to place this file or snippet (e.g., "Insert this JSON-LD script block inside the <head> tag of your index.html file", "Publish this article on your blog at ${url}/blog/ai-marketing-trends and add it to your XML sitemap").
+  - placement_instructions: Precise, actionable guidance on where to place this file or snippet (e.g., "Insert this JSON-LD script block inside the <head> tag of your homepage (index.html)", "Publish this article on your blog at ${url}/blog/ai-marketing-trends and add it to your XML sitemap").
   
   Make sure all generated data is valid, highly realistic, custom-tailored to the brand, and conforms to industry best practices (e.g., Schema.org guidelines, WCAG 2.1 AA specifications).
   `;
