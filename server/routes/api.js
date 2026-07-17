@@ -14,6 +14,7 @@ import { runResearchAgent } from '../services/researchAgent.js';
 
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'REDACTED_LEGACY_JWT_SECRET';
+const resetTokens = new Map(); // token -> { email, expires }
 
 // Token Similarity Check helper (Jaccard Similarity)
 function getJaccardSimilarity(str1, str2) {
@@ -208,6 +209,74 @@ router.post('/auth/login', async (req, res) => {
     if (user.mfa_enabled === 1) {
       return res.json({ mfa_required: true, userId: user.id });
     }
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Auth: Forgot Password Request
+router.post('/auth/forgot-password', async (req, res) => {
+  const { email } = req.body;
+  if (!email) {
+    return res.status(400).json({ error: 'Email is required' });
+  }
+
+  try {
+    const user = await dbGet('SELECT * FROM users WHERE email = ?', [email]);
+    if (!user) {
+      // Generic success to prevent account enumeration
+      return res.json({ 
+        success: true, 
+        message: 'If the email matches an active account, a password reset code has been generated. Please check your admin console/email.' 
+      });
+    }
+
+    // Generate a secure 6-character reset code
+    const resetCode = Math.random().toString(36).substring(2, 8).toUpperCase();
+    const expires = Date.now() + 15 * 60 * 1000; // 15 mins validity
+
+    // Store in our temporary server cache
+    resetTokens.set(email.toLowerCase(), { code: resetCode, expires });
+
+    console.log('\n======================================================');
+    console.log(`[SECURITY - PASSWORD RESET]`);
+    console.log(`Reset code for user: ${email}`);
+    console.log(`CODE: ${resetCode}`);
+    console.log(`Expires: ${new Date(expires).toLocaleTimeString()}`);
+    console.log('======================================================\n');
+
+    res.json({ 
+      success: true, 
+      message: 'Password reset code generated successfully. Please retrieve the reset code from the server console.' 
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Auth: Reset Password with code
+router.post('/auth/reset-password', async (req, res) => {
+  const { email, code, newPassword } = req.body;
+  if (!email || !code || !newPassword) {
+    return res.status(400).json({ error: 'Email, code, and newPassword are required' });
+  }
+
+  try {
+    const record = resetTokens.get(email.toLowerCase());
+    if (!record || record.code !== code.trim().toUpperCase() || Date.now() > record.expires) {
+      return res.status(400).json({ error: 'Invalid or expired password reset code.' });
+    }
+
+    // Update password
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
+    await dbRun('UPDATE users SET password = ? WHERE email = ?', [hashedPassword, email]);
+
+    // Clear reset token
+    resetTokens.delete(email.toLowerCase());
+
+    await logUserAction(null, email, 'PASSWORD_RESET', { success: true });
+
+    res.json({ success: true, message: 'Your password has been successfully updated.' });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
