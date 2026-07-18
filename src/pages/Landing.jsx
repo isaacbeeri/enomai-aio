@@ -14,7 +14,9 @@ import {
   Loader2,
   X,
   BookOpen,
-  MessageSquare
+  MessageSquare,
+  Play,
+  Image
 } from 'lucide-react';
 
 const GoogleIcon = () => (
@@ -61,6 +63,14 @@ export default function Landing() {
   const [newPassword, setNewPassword] = useState('');
   const [resetSuccessMessage, setResetSuccessMessage] = useState('');
   const [oauthEmail, setOauthEmail] = useState('');
+  const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setCurrentSlideIndex((prev) => (prev + 1) % 3);
+    }, 4500);
+    return () => clearInterval(interval);
+  }, []);
 
   // Helper to store email in a persistent cookie (30 days)
   const rememberEmail = (emailVal) => {
@@ -324,23 +334,24 @@ export default function Landing() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col items-center justify-between p-6 relative overflow-y-auto font-sans transition-colors duration-300">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col items-center justify-start p-6 relative overflow-y-auto font-sans transition-colors duration-300">
       <div className="absolute top-1/4 left-1/4 w-[400px] h-[400px] bg-primary/10 rounded-full blur-[100px] pointer-events-none" />
       <div className="absolute bottom-1/4 right-1/4 w-[400px] h-[400px] bg-indigo-500/5 rounded-full blur-[100px] pointer-events-none" />
 
-      {/* Top spacer to assist vertical centering */}
-      <div className="hidden md:block h-2" />
-
-      <main className="w-full max-w-5xl grid md:grid-cols-12 gap-8 items-center relative z-10 my-auto py-8">
-        <div className="md:col-span-7 flex flex-col justify-center text-left space-y-6">
+      <div className="w-full max-w-5xl flex flex-col items-center justify-start relative z-10 py-8 gap-8">
+        {/* Centered Single Line Header */}
+        <div className="w-full flex flex-col items-center justify-center text-center space-y-4">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary text-xs font-semibold tracking-wide w-fit">
             <Sparkles className="w-3.5 h-3.5" />
             Empowering Generative Engine Optimization
           </div>
-
-          <h1 className="text-4xl md:text-5xl lg:text-6xl font-extrabold tracking-tight leading-tight bg-gradient-to-r from-slate-900 via-slate-700 to-slate-500 dark:from-white dark:via-slate-100 dark:to-slate-400 bg-clip-text text-transparent">
-            Build authority for the <span className="bg-gradient-to-r from-primary to-indigo-400 bg-clip-text text-transparent">AI Search</span> era.
+          <h1 className="text-3xl md:text-5xl font-extrabold tracking-tight leading-tight bg-gradient-to-r from-slate-900 via-slate-700 to-slate-500 dark:from-white dark:via-slate-100 dark:to-slate-400 bg-clip-text text-transparent">
+            Build authority for the <span className="bg-gradient-to-r from-primary to-indigo-400 bg-clip-text text-transparent animate-pulse">AI Search era.</span>
           </h1>
+        </div>
+
+        <main className="w-full grid md:grid-cols-12 gap-8 items-start">
+          <div className="md:col-span-7 flex flex-col justify-center text-left space-y-5">
 
           <p className="text-slate-600 dark:text-slate-400 text-base md:text-lg max-w-xl font-normal leading-relaxed">
             Enomai AIO evaluates your brand's presence across the five core GEO traits, simulates model search visibility, and generates factual, optimized Q&As that search engines love to cite. Enomai AIO translates raw LLM citations into direct marketing analytics, safeguarding your competitive Share of Voice inside digital assistant interfaces.
@@ -792,6 +803,84 @@ export default function Landing() {
           </div>
         </div>
       </main>
+
+      {/* 3. Video Walkthrough & Guide (Centered) */}
+      <div className="w-full max-w-4xl space-y-4 relative z-10">
+        <div className="text-center">
+          <h2 className="text-xl font-bold text-slate-800 dark:text-slate-200">Video Walkthrough & Guide</h2>
+          <p className="text-xs text-slate-500 mt-1">Watch our comprehensive platform demonstration to get started.</p>
+        </div>
+        <div className="relative w-full aspect-video rounded-2xl overflow-hidden bg-slate-950 border border-slate-200/50 dark:border-white/10 shadow-2xl">
+          <iframe
+            src="https://www.youtube.com/embed/oE4yEWatnXY"
+            title="Enomai Video Guide"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            allowFullScreen
+            className="w-full h-full border-0"
+          />
+        </div>
+      </div>
+
+      {/* 4. Platform Preview & Features Slideshow (Carousel) */}
+      <div className="w-full max-w-4xl space-y-4 relative z-10 mt-4">
+        <div className="text-center">
+          <h2 className="text-xl font-bold text-slate-800 dark:text-slate-200">Platform Preview & Features</h2>
+          <p className="text-xs text-slate-500 mt-1">Take a closer look at our Generative Engine Optimization interface.</p>
+        </div>
+        
+        <div className="relative w-full aspect-[4/3] sm:aspect-[16/10] rounded-2xl overflow-hidden bg-slate-900/40 border border-slate-200/50 dark:border-white/10 shadow-2xl p-4 flex flex-col justify-between group">
+          {/* macOS Style Header */}
+          <div className="flex items-center justify-between border-b border-slate-200/10 dark:border-white/5 pb-2 mb-3">
+            <div className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-rose-500/85" />
+              <span className="w-2.5 h-2.5 rounded-full bg-amber-500/85" />
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500/85" />
+            </div>
+            <span className="text-[10px] text-slate-500 font-mono">https://enomai.com/dashboard/preview</span>
+            <div className="w-10" />
+          </div>
+
+          {/* Slides Container - Containment setup to prevent cutting the edges */}
+          <div className="relative flex-1 w-full overflow-hidden rounded-xl bg-slate-950/20 flex items-center justify-center">
+            {[
+              '/slide-2.png',
+              '/slide-3.png',
+              '/slide-4.png'
+            ].map((slideSrc, idx) => (
+              <div
+                key={idx}
+                className={`absolute inset-0 transition-opacity duration-1000 ease-in-out flex items-center justify-center p-2 ${
+                  currentSlideIndex === idx ? 'opacity-100 z-10' : 'opacity-0 z-0'
+                }`}
+              >
+                <img
+                  src={slideSrc}
+                  alt={`Slideshow Screen ${idx + 2}`}
+                  className="max-w-full max-h-full object-contain rounded-lg"
+                />
+              </div>
+            ))}
+          </div>
+
+          {/* Navigation Indicators */}
+          <div className="flex items-center justify-center gap-2 mt-4">
+            {[0, 1, 2].map((idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => setCurrentSlideIndex(idx)}
+                className={`w-2 h-2 rounded-full transition-all ${
+                  currentSlideIndex === idx ? 'bg-primary w-4' : 'bg-slate-500 hover:bg-slate-400'
+                }`}
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+      
+      {/* Closing div for container */}
+      </div>
+
 
       {/* Glassmorphic Authorization Popups for SSO */}
       {oauthPopup && (
