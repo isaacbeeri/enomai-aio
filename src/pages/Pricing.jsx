@@ -109,10 +109,10 @@ export default function PricingPage() {
     <div className="space-y-8 text-left">
       {/* Header */}
       <div>
-        <h2 className="text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight flex items-center gap-3">
+        <h1 className="text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight flex items-center gap-3">
           <Coins className="w-8 h-8 text-primary" />
           Pricing & Token Management
-        </h2>
+        </h1>
         <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">
           Top up your token balance or upgrade to unlimited premium access to keep your GEO workflows running.
         </p>
