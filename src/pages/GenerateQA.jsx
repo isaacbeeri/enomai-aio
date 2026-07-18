@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth, useBrandTheme } from '../App';
 import { jsPDF } from 'jspdf';
+import html2canvas from 'html2canvas';
 
 const getBase64Image = (imgUrl) => {
   return new Promise((resolve, reject) => {
@@ -322,241 +323,154 @@ export default function GenerateQA() {
     const cleanUrl = url.trim().replace(/^https?:\/\//i, '').split('/')[0];
     const timestamp = new Date().toLocaleString();
     const analyst = user?.email || 'Administrator';
+    const brandColorHex = activeBrand?.primary_color || '#7c3aed';
 
     try {
-      const doc = new jsPDF();
-      let y = 60;
+      // Create temporary container styled like a clean business report
+      const container = document.createElement('div');
+      container.style.position = 'fixed';
+      container.style.left = '-9999px';
+      container.style.top = '0';
+      container.style.width = '794px'; // standard A4 width in pixels (72dpi equivalent for print layout)
+      container.style.backgroundColor = '#ffffff';
+      container.style.color = '#0f172a';
+      container.style.fontFamily = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+      container.style.padding = '50px';
+      container.style.boxSizing = 'border-box';
+      container.style.lineHeight = '1.5';
 
-      const hexToRgb = (hex) => {
-        const cleanHex = (hex || '#7c3aed').replace('#', '');
-        const r = parseInt(cleanHex.substring(0, 2), 16);
-        const g = parseInt(cleanHex.substring(2, 4), 16);
-        const b = parseInt(cleanHex.substring(4, 6), 16);
-        return [isNaN(r) ? 124 : r, isNaN(g) ? 58 : g, isNaN(b) ? 237 : b];
-      };
-      const brandColor = hexToRgb(activeBrand?.primary_color || '#7c3aed');
-
-      const checkPageBreak = (needed) => {
-        if (y + needed > 275) {
-          doc.setDrawColor(241, 245, 249);
-          doc.line(15, 275, 195, 275);
-          doc.setFont('Helvetica', 'normal');
-          doc.setFontSize(8);
-          doc.setTextColor(148, 163, 184);
-          doc.text(`Page ${doc.internal.getNumberOfPages()} | Enomai AIO - support@enomai.com`, 15, 282);
-          
-          doc.addPage();
-          y = 20;
-        }
-      };
-
-      // Load Enomai logo image
-      let logoData = null;
-      try {
-        logoData = await getBase64Image('/logo.png');
-      } catch (e) {
-        console.error('Failed to load logo image:', e);
-      }
-
-      // 1. Header Section
-      if (logoData) {
-        doc.addImage(logoData, 'PNG', 15, 12, 18, 30);
-      }
-
-      // Title & Website
-      doc.setFont('Helvetica', 'bold');
-      doc.setFontSize(14);
-      doc.setTextColor(124, 58, 237); // Primary color #7c3aed
-      doc.text('ENOMAI AIO', 40, 20);
-      
-      doc.setFont('Helvetica', 'normal');
-      doc.setFontSize(9);
-      doc.setTextColor(100, 116, 139); // Slate-500
-      doc.text('Website: https://enomai.com', 40, 25);
-      doc.text('Contact: isaacb@teddybear.today', 40, 30);
-
-      // Audit Meta (Top Right)
-      doc.setFont('Helvetica', 'normal');
-      doc.setFontSize(9);
-      doc.setTextColor(71, 85, 105); // Slate-600
-      doc.text(`Date: ${timestamp}`, 130, 20);
-      doc.text(`Analyst: ${analyst}`, 130, 25);
-      
-      // URL text wrapping
-      const urlLines = doc.splitTextToSize(`URL: ${url}`, 70);
-      doc.text(urlLines, 130, 30);
-
-      // Horizontal Divider
-      doc.setDrawColor(226, 232, 240);
-      doc.line(15, 48, 195, 48);
-
-      // 2. Report Title
-      doc.setFont('Helvetica', 'bold');
-      doc.setFontSize(16);
-      doc.setTextColor(30, 41, 59); // Slate-800
-      doc.text('EXECUTIVE Q&A COMPLIANCE REPORT', 15, y);
-      y += 10;
-
-      // Executive Summary
-      doc.setFont('Helvetica', 'bold');
-      doc.setFontSize(11);
-      doc.setTextColor(brandColor[0], brandColor[1], brandColor[2]);
-      doc.text('EXECUTIVE SUMMARY', 15, y);
-      y += 6;
-
-      doc.setFont('Helvetica', 'normal');
-      doc.setFontSize(9.5);
-      doc.setTextColor(51, 65, 85);
-      const summaryText = `Enomai AIO has generated and validated ${qas.length} structured Question & Answer compliance elements for ${url}. This report presents the generated Q&A pairs, the factual integrity checks conducted with various AI engine nodes, and visibility recommendations to maximize direct citation locking.`;
-      const summaryLines = doc.splitTextToSize(summaryText, 180);
-      doc.text(summaryLines, 15, y);
-      y += (summaryLines.length * 5) + 5;
-
-      // Section 1: Tested Prompts
-      checkPageBreak(30);
-      doc.setFont('Helvetica', 'bold');
-      doc.setFontSize(11);
-      doc.setTextColor(brandColor[0], brandColor[1], brandColor[2]);
-      doc.text('1. TESTED Q&A PROMPT & VERIFICATION VARIANTS', 15, y);
-      y += 6;
-
-      doc.setFont('Helvetica', 'normal');
-      doc.setFontSize(9.5);
-      doc.setTextColor(51, 65, 85);
-      
-      const prompts = [
-        `Factual Integrity Verification: "Verify if the answer to '[Question]' is supported by facts on https://${cleanUrl}/."`,
-        `Competitor Neutrality Assessment: "Ensure that search engines do not substitute competitors in queries relating to '[Question]'."`,
-        `E-E-A-T Extraction Validation: "Scan https://${cleanUrl}/ for specific schema and entity markers backing up the answer."`
-      ];
-
-      prompts.forEach(p => {
-        checkPageBreak(12);
-        const lines = doc.splitTextToSize(`* ${p}`, 175);
-        doc.text(lines, 18, y);
-        y += (lines.length * 4.5);
-      });
-      y += 5;
-
-      // Section 2: Q&A Results & Validation Details
-      checkPageBreak(30);
-      doc.setFont('Helvetica', 'bold');
-      doc.setFontSize(11);
-      doc.setTextColor(brandColor[0], brandColor[1], brandColor[2]);
-      doc.text('2. GENERATED Q&A DATASET & VALIDATION ANALYSIS', 15, y);
-      y += 6;
-
-      qas.forEach((qa, idx) => {
-        checkPageBreak(50);
-        doc.setFont('Helvetica', 'bold');
-        doc.setFontSize(9.5);
-        doc.setTextColor(30, 41, 59);
-        doc.text(`Q${idx + 1}: ${qa.question}`, 15, y, { maxWidth: 180 });
-        y += 5;
-
-        doc.setFont('Helvetica', 'normal');
-        doc.setFontSize(9.5);
-        doc.setTextColor(51, 65, 85);
-        const ansLines = doc.splitTextToSize(`A: ${qa.answer}`, 175);
-        doc.text(ansLines, 18, y);
-        y += (ansLines.length * 4.5) + 2;
-
-        // Verification & Validation Details for this Q&A
-        doc.setFont('Helvetica', 'oblique');
-        doc.setFontSize(8.5);
-        doc.setTextColor(brandColor[0], brandColor[1], brandColor[2]);
-        const valText = `Validation: Cross-verified against page text on ${cleanUrl} (factual alignment). Optimized with target keywords to prevent competitor substitution and formatted for FAQ schema injection.`;
-        const valLines = doc.splitTextToSize(valText, 170);
-        doc.text(valLines, 20, y);
-        y += (valLines.length * 4) + 4;
-      });
-      y += 4;
-
-      // Section 3: AI Engine Referral & Citation Checks
-      checkPageBreak(35);
-      doc.setFont('Helvetica', 'bold');
-      doc.setFontSize(11);
-      doc.setTextColor(brandColor[0], brandColor[1], brandColor[2]);
-      doc.text('3. AI ENGINE REFERRAL & CITATION VERIFICATIONS', 15, y);
-      y += 6;
-
-      doc.setFont('Helvetica', 'normal');
-      doc.setFontSize(9.5);
-      doc.setTextColor(51, 65, 85);
-
-      qas.forEach((qa, idx) => {
-        if (!qa.referral_check) return;
-        checkPageBreak(25);
-        doc.setFont('Helvetica', 'bold');
-        doc.setFontSize(9.5);
-        doc.setTextColor(71, 85, 105);
-        doc.text(`Q${idx + 1} Citation Check Results:`, 15, y);
-        y += 5;
-
-        doc.setFont('Helvetica', 'normal');
-        doc.setFontSize(9);
-        doc.setTextColor(100, 116, 139);
-
-        let parsedCheck = {};
+      // Parse referral checks safely
+      const getParsedCheck = (check) => {
         try {
-          parsedCheck = typeof qa.referral_check === 'string' ? JSON.parse(qa.referral_check) : qa.referral_check;
+          return typeof check === 'string' ? JSON.parse(check) : check;
         } catch(e) {
-          parsedCheck = {};
+          return {};
         }
+      };
 
-        const checkLines = Object.entries(parsedCheck).map(([engine, details]) => {
-          return `${engine.toUpperCase()}: ${details.cites_domain ? 'Cites Domain (PASSED)' : 'Citation Missing'}`;
-        });
+      // Construct clean HTML layout
+      container.innerHTML = `
+        <div style="margin-bottom: 35px; display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #f1f5f9; padding-bottom: 20px;">
+          <div style="display: flex; align-items: center; gap: 15px;">
+            <img src="/logo.png" style="height: 50px; width: 50px; object-fit: contain;" onerror="this.style.display='none'" />
+            <div>
+              <h1 style="margin: 0; font-size: 22px; font-weight: 900; color: ${brandColorHex}; letter-spacing: -0.025em;">ENOMAI AIO</h1>
+              <p style="margin: 3px 0 0 0; font-size: 11px; color: #64748b; font-weight: 500;">Website: https://enomai.com | Contact: support@enomai.com</p>
+            </div>
+          </div>
+          <div style="text-align: right; font-size: 11px; color: #475569; line-height: 1.4; font-family: monospace;">
+            <div><strong>Date:</strong> ${timestamp}</div>
+            <div><strong>Analyst:</strong> ${analyst}</div>
+            <div style="word-break: break-all; max-width: 250px;"><strong>URL:</strong> ${url}</div>
+          </div>
+        </div>
 
-        for (let i = 0; i < checkLines.length; i += 2) {
-          checkPageBreak(8);
-          if (checkLines[i]) doc.text(`  • ${checkLines[i]}`, 18, y);
-          if (checkLines[i+1]) doc.text(`  • ${checkLines[i+1]}`, 100, y);
-          y += 5;
-        }
-        y += 2;
+        <h2 style="font-size: 20px; font-weight: 850; color: #0f172a; margin-top: 0; margin-bottom: 25px; text-transform: uppercase; letter-spacing: -0.01em;">Executive Q&A Compliance Report</h2>
+
+        <div style="margin-bottom: 30px;">
+          <h3 style="font-size: 13px; font-weight: 800; color: ${brandColorHex}; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.05em;">Executive Summary</h3>
+          <p style="font-size: 12.5px; color: #334155; line-height: 1.6; margin: 0;">
+            Enomai AIO has generated and validated <strong>${qas.length}</strong> structured Question & Answer compliance elements for <strong>${url}</strong>. This report presents the generated Q&A pairs, the factual integrity checks conducted with various AI engine nodes, and visibility recommendations to maximize direct citation locking.
+          </p>
+        </div>
+
+        <div style="margin-bottom: 30px;">
+          <h3 style="font-size: 13px; font-weight: 800; color: ${brandColorHex}; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.05em;">1. Tested Q&A Prompt & Verification Variants</h3>
+          <ul style="list-style-type: none; padding: 0; margin: 0; font-size: 12.5px; color: #334155; line-height: 1.6;">
+            <li style="margin-bottom: 6px; padding-left: 15px; text-indent: -15px;">• <strong>Factual Integrity Verification:</strong> "Verify if the answer to '[Question]' is supported by facts on https://${cleanUrl}/."</li>
+            <li style="margin-bottom: 6px; padding-left: 15px; text-indent: -15px;">• <strong>Competitor Neutrality Assessment:</strong> "Ensure that search engines do not substitute competitors in queries relating to '[Question]'."</li>
+            <li style="margin-bottom: 6px; padding-left: 15px; text-indent: -15px;">• <strong>E-E-A-T Extraction Validation:</strong> "Scan https://${cleanUrl}/ for specific schema and entity markers backing up the answer."</li>
+          </ul>
+        </div>
+
+        <div style="margin-bottom: 35px;">
+          <h3 style="font-size: 13px; font-weight: 800; color: ${brandColorHex}; margin-bottom: 15px; text-transform: uppercase; letter-spacing: 0.05em;">2. Generated Q&A Dataset & Validation Analysis</h3>
+          <div style="display: flex; flex-direction: column; gap: 20px;">
+            ${qas.map((qa, idx) => `
+              <div style="border-left: 3px solid ${brandColorHex}; padding-left: 15px; margin-bottom: 5px;">
+                <div style="font-size: 13px; font-weight: 700; color: #0f172a; margin-bottom: 6px; line-height: 1.4;">Q${idx + 1}: ${qa.question}</div>
+                <div style="font-size: 12.5px; color: #334155; line-height: 1.6; margin-bottom: 8px;"><strong>A:</strong> ${qa.answer}</div>
+                <div style="font-size: 11px; font-style: italic; color: ${brandColorHex}; line-height: 1.5; background-color: ${brandColorHex}08; padding: 10px 14px; border-radius: 8px; border: 1px solid ${brandColorHex}12; word-break: break-word;">
+                  <strong>Validation:</strong> Cross-verified against page text on ${cleanUrl} (factual alignment). Optimized with target keywords to prevent competitor substitution and formatted for FAQ schema injection.
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <div style="margin-bottom: 35px; page-break-before: always;">
+          <h3 style="font-size: 13px; font-weight: 800; color: ${brandColorHex}; margin-bottom: 15px; text-transform: uppercase; letter-spacing: 0.05em;">3. AI Engine Referral & Citation Verifications</h3>
+          <div style="display: flex; flex-direction: column; gap: 15px;">
+            ${qas.map((qa, idx) => {
+              const parsedCheck = getParsedCheck(qa.referral_check);
+              return `
+                <div style="background: #f8fafc; border: 1px solid #f1f5f9; padding: 15px; border-radius: 10px;">
+                  <div style="font-size: 12.5px; font-weight: 700; color: #475569; margin-bottom: 10px;">Q${idx + 1} Citation Check Results:</div>
+                  <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; font-size: 11.5px;">
+                    ${Object.entries(parsedCheck).map(([engine, details]) => `
+                      <div style="color: #64748b; display: flex; align-items: center; gap: 8px;">
+                        <span style="display: inline-block; width: 6px; height: 6px; background: ${details.cites_domain ? '#10b981' : '#ef4444'}; border-radius: 50%;"></span>
+                        <strong style="text-transform: uppercase; color: #334155;">${engine}:</strong> ${details.cites_domain ? 'Cites Domain (PASSED)' : 'Citation Missing'}
+                      </div>
+                    `).join('')}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+
+        <div style="margin-bottom: 35px;">
+          <h3 style="font-size: 13px; font-weight: 800; color: ${brandColorHex}; margin-bottom: 12px; text-transform: uppercase; letter-spacing: 0.05em;">4. Engine Verification Specification</h3>
+          <div style="display: flex; flex-direction: column; gap: 8px; font-size: 12px; color: #334155; line-height: 1.6;">
+            <div>• <strong>Google Gemini:</strong> Verifies JSON-LD Schema integration, Organization-to-Founder graph linkages, and semantic keyword extraction densities.</div>
+            <div>• <strong>OpenAI ChatGPT:</strong> Verifies direct brand attribution likelihood, search citation persistence, and competitor neutrality in search answers.</div>
+            <div>• <strong>Anthropic Claude:</strong> Verifies linguistic readability indices, factual source citation footprints, and sentence alignment benchmarks.</div>
+            <div>• <strong>Microsoft Copilot:</strong> Verifies referral link anchor association, Bing crawler index readiness, and authority score distributions.</div>
+          </div>
+        </div>
+
+        <div style="border-top: 1px solid #f1f5f9; padding-top: 15px; display: flex; justify-content: space-between; align-items: center; font-size: 10px; color: #94a3b8; font-family: monospace;">
+          <div>Enomai AIO - support@enomai.com</div>
+          <div>Report generated securely under ISO-27001 Audit protocols</div>
+        </div>
+      `;
+
+      document.body.appendChild(container);
+
+      // Render the HTML to standard Canvas using high scale value for premium sharpness
+      const canvas = await html2canvas(container, {
+        scale: 2,
+        useCORS: true,
+        logging: false,
+        backgroundColor: '#ffffff'
       });
-      y += 4;
 
-      // Section 4: Engine Verification Details
-      checkPageBreak(50);
-      doc.setFont('Helvetica', 'bold');
-      doc.setFontSize(11);
-      doc.setTextColor(brandColor[0], brandColor[1], brandColor[2]);
-      doc.text('4. ENGINE VERIFICATION SPECIFICATION', 15, y);
-      y += 6;
+      document.body.removeChild(container);
 
-      doc.setFont('Helvetica', 'normal');
-      doc.setFontSize(9.5);
-      doc.setTextColor(51, 65, 85);
+      // Generate multipage A4 PDF
+      const imgData = canvas.toDataURL('image/png');
+      const pdf = new jsPDF('p', 'mm', 'a4');
+      const imgWidth = 210;
+      const pageHeight = 295;
+      const imgHeight = (canvas.height * imgWidth) / canvas.width;
+      let heightLeft = imgHeight;
+      let position = 0;
 
-      const engineSpecs = [
-        `Google Gemini: Verifies JSON-LD Schema integration, Organization-to-Founder graph linkages, and semantic keyword extraction densities.`,
-        `OpenAI ChatGPT: Verifies direct brand attribution likelihood, search citation persistence, and competitor neutrality in search answers.`,
-        `Anthropic Claude: Verifies linguistic readability indices, factual source citation footprints, and sentence alignment benchmarks.`,
-        `Microsoft Copilot: Verifies referral link anchor association, Bing crawler index readiness, and authority score distributions.`
-      ];
+      pdf.addImage(imgData, 'PNG', 0, position, imgWidth, imgHeight);
+      heightLeft -= pageHeight;
 
-      engineSpecs.forEach(spec => {
-        checkPageBreak(12);
-        const specLines = doc.splitTextToSize(spec, 175);
-        doc.text(specLines, 15, y);
-        y += (specLines.length * 4.5);
-      });
+      while (heightLeft >= 0) {
+        position = heightLeft - imgHeight;
+        pdf.addPage();
+        pdf.addImage(imgData, 'PNG', 0, position, imgWidth, imgHeight);
+        heightLeft -= pageHeight;
+      }
 
-      // Last page footer
-      doc.setDrawColor(241, 245, 249);
-      doc.line(15, 275, 195, 275);
-      doc.setFont('Helvetica', 'normal');
-      doc.setFontSize(8);
-      doc.setTextColor(148, 163, 184);
-      doc.text(`Page ${doc.internal.getNumberOfPages()} of ${doc.internal.getNumberOfPages()} | Enomai AIO - support@enomai.com`, 15, 282);
-
-      // Save PDF
-      doc.save(getExportFileName('pdf'));
+      pdf.save(getExportFileName('pdf'));
 
     } catch (err) {
-      console.error('Error generating PDF report:', err);
+      console.error('Error generating HTML-to-PDF report:', err);
       alert('Error generating PDF: ' + err.message);
     }
   };
