@@ -343,7 +343,7 @@ export default function Landing() {
           </h1>
 
           <p className="text-slate-600 dark:text-slate-400 text-base md:text-lg max-w-xl font-normal leading-relaxed">
-            Enomai AIO evaluates your brand's presence across the five core GEO traits, simulates model search visibility, and generates factual, optimized Q&As that search engines love to cite.
+            Enomai AIO evaluates your brand's presence across the five core GEO traits, simulates model search visibility, and generates factual, optimized Q&As that search engines love to cite. Enomai AIO translates raw LLM citations into direct marketing analytics, safeguarding your competitive Share of Voice inside digital assistant interfaces.
           </p>
 
           <div className="flex flex-wrap items-center gap-3">
@@ -881,9 +881,9 @@ export default function Landing() {
             </span>
             
             {/* Tooltip Balloon */}
-            <div className="absolute bottom-full mb-3 left-1/2 -translate-x-1/2 w-72 p-3 bg-slate-900/95 dark:bg-slate-950/95 backdrop-blur-md border border-slate-200/50 dark:border-white/15 rounded-xl shadow-2xl opacity-0 scale-95 pointer-events-none group-hover:opacity-100 group-hover:scale-100 transition-all duration-300 ease-out z-50 text-left">
+            <div className="absolute bottom-full mb-3 left-1/2 -translate-x-1/2 w-80 p-3 bg-slate-900/95 dark:bg-slate-950/95 backdrop-blur-md border border-slate-200/50 dark:border-white/15 rounded-xl shadow-2xl opacity-0 scale-95 pointer-events-none group-hover:opacity-100 group-hover:scale-100 transition-all duration-300 ease-out z-50 text-left">
               <p className="text-[11px] leading-relaxed text-slate-200 font-medium">
-                A pioneer in digital marketing with over 25 years of experience, Score Worldwide specializes in advanced SEO and GEO strategies to maximize your visibility across both traditional search engines and modern AI bots.
+                A pioneer in digital marketing with over 25 years of experience, Score Worldwide specializes in advanced SEO and GEO strategies to maximize your visibility across both traditional search engines and modern AI bots. Enomai AIO translates raw LLM citations into direct marketing analytics, safeguarding your competitive Share of Voice inside digital assistant interfaces.
               </p>
               <div className="absolute top-full left-1/2 -translate-x-1/2 border-4 border-transparent border-t-slate-900/95 dark:border-t-slate-950/95"></div>
             </div>
