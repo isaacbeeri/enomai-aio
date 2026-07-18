@@ -105,10 +105,10 @@ export default function HistoryPage() {
   return (
     <div className="space-y-8 text-left max-w-6xl mx-auto">
       <div>
-        <h2 className="text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight flex items-center gap-3">
+        <h1 className="text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight flex items-center gap-3">
           <History className="w-8 h-8 text-primary" />
           Audit History & Activity Logs
-        </h2>
+        </h1>
         <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">
           Review your generative engine optimizations, simulated query visible citation probabilities, and target Q&A configurations.
         </p>

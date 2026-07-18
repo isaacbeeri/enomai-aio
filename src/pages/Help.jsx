@@ -640,10 +640,10 @@ export default function HelpPage() {
       {/* Header and Language Selector */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200/80 dark:border-white/5 pb-6">
         <div className="space-y-1 max-w-xl">
-          <h2 className="text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight flex items-center gap-3">
+          <h1 className="text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight flex items-center gap-3">
             <HelpCircle className="w-8 h-8 text-primary" />
             {t.title}
-          </h2>
+          </h1>
           <p className="text-slate-500 dark:text-slate-400 text-sm">
             {t.subtitle}
           </p>
