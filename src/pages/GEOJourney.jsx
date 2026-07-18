@@ -320,8 +320,10 @@ export default function GEOJourney() {
             doc.setFont('Helvetica', 'bold');
             doc.setFontSize(9);
             doc.setTextColor(brandColor[0], brandColor[1], brandColor[2]);
-            doc.text(`   [SOLUTION]: ${sol.title.toUpperCase()} (${sol.solution_type.toUpperCase()})`, 18, y);
-            y += 5;
+            const titleText = `   [SOLUTION]: ${sol.title.toUpperCase()} (${sol.solution_type.toUpperCase()})`;
+            const titleLines = doc.splitTextToSize(titleText, 175);
+            doc.text(titleLines, 18, y);
+            y += (titleLines.length * 4.5) + 1;
 
             // Status & Explanation
             doc.setFont('Helvetica', 'normal');
