@@ -16,7 +16,7 @@ const db = new sqlite3.Database(dbPath, (err) => {
     db.run('PRAGMA busy_timeout = 30000;', (pragmaErr) => {
       if (pragmaErr) console.error('Error setting busy_timeout:', pragmaErr.message);
     });
-    db.run('PRAGMA journal_mode = DELETE;', (pragmaErr) => {
+    db.run('PRAGMA journal_mode = MEMORY;', (pragmaErr) => {
       if (pragmaErr) console.error('Error setting journal_mode:', pragmaErr.message);
     });
     db.run('PRAGMA locking_mode = NORMAL;', (pragmaErr) => {
