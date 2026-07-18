@@ -37,6 +37,12 @@ const MicrosoftIcon = () => (
   </svg>
 );
 
+const WALKTHROUGH_VIDEOS = [
+  'oE4yEWatnXY',
+  'HqrZHIeGFV4',
+  'SljkubwGT1c'
+];
+
 export default function Landing() {
   const { login } = useAuth();
   const [isLogin, setIsLogin] = useState(true);
@@ -64,6 +70,10 @@ export default function Landing() {
   const [resetSuccessMessage, setResetSuccessMessage] = useState('');
   const [oauthEmail, setOauthEmail] = useState('');
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
+  const [activeVideoId] = useState(() => {
+    const randomIndex = Math.floor(Math.random() * WALKTHROUGH_VIDEOS.length);
+    return WALKTHROUGH_VIDEOS[randomIndex];
+  });
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -812,7 +822,7 @@ export default function Landing() {
         </div>
         <div className="relative w-full aspect-video rounded-2xl overflow-hidden bg-slate-950 border border-slate-200/50 dark:border-white/10 shadow-2xl">
           <iframe
-            src="https://www.youtube.com/embed/oE4yEWatnXY"
+            src={`https://www.youtube.com/embed/${activeVideoId}`}
             title="Enomai Video Guide"
             frameBorder="0"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
