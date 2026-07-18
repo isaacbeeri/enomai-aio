@@ -350,7 +350,7 @@ export default function Landing() {
           </h1>
         </div>
 
-        <main className="w-full grid md:grid-cols-12 gap-8 items-start">
+        <main className="w-full grid md:grid-cols-12 gap-8 items-center">
           <div className="md:col-span-7 flex flex-col justify-center text-left space-y-5">
 
           <p className="text-slate-600 dark:text-slate-400 text-base md:text-lg max-w-xl font-normal leading-relaxed">
@@ -814,7 +814,9 @@ export default function Landing() {
           <iframe
             src="https://www.youtube.com/embed/oE4yEWatnXY"
             title="Enomai Video Guide"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            frameBorder="0"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            referrerPolicy="strict-origin-when-cross-origin"
             allowFullScreen
             className="w-full h-full border-0"
           />
