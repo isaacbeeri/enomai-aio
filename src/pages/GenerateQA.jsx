@@ -327,6 +327,15 @@ export default function GenerateQA() {
       const doc = new jsPDF();
       let y = 60;
 
+      const hexToRgb = (hex) => {
+        const cleanHex = (hex || '#7c3aed').replace('#', '');
+        const r = parseInt(cleanHex.substring(0, 2), 16);
+        const g = parseInt(cleanHex.substring(2, 4), 16);
+        const b = parseInt(cleanHex.substring(4, 6), 16);
+        return [isNaN(r) ? 124 : r, isNaN(g) ? 58 : g, isNaN(b) ? 237 : b];
+      };
+      const brandColor = hexToRgb(activeBrand?.primary_color || '#7c3aed');
+
       const checkPageBreak = (needed) => {
         if (y + needed > 275) {
           doc.setDrawColor(241, 245, 249);
@@ -391,7 +400,7 @@ export default function GenerateQA() {
       // Executive Summary
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(11);
-      doc.setTextColor(124, 58, 237);
+      doc.setTextColor(brandColor[0], brandColor[1], brandColor[2]);
       doc.text('EXECUTIVE SUMMARY', 15, y);
       y += 6;
 
@@ -407,7 +416,7 @@ export default function GenerateQA() {
       checkPageBreak(30);
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(11);
-      doc.setTextColor(124, 58, 237);
+      doc.setTextColor(brandColor[0], brandColor[1], brandColor[2]);
       doc.text('1. TESTED Q&A PROMPT & VERIFICATION VARIANTS', 15, y);
       y += 6;
 
@@ -433,7 +442,7 @@ export default function GenerateQA() {
       checkPageBreak(30);
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(11);
-      doc.setTextColor(124, 58, 237);
+      doc.setTextColor(brandColor[0], brandColor[1], brandColor[2]);
       doc.text('2. GENERATED Q&A DATASET & VALIDATION ANALYSIS', 15, y);
       y += 6;
 
@@ -455,7 +464,7 @@ export default function GenerateQA() {
         // Verification & Validation Details for this Q&A
         doc.setFont('Helvetica', 'oblique');
         doc.setFontSize(8.5);
-        doc.setTextColor(124, 58, 237);
+        doc.setTextColor(brandColor[0], brandColor[1], brandColor[2]);
         const valText = `Validation: Cross-verified against page text on ${cleanUrl} (factual alignment). Optimized with target keywords to prevent competitor substitution and formatted for FAQ schema injection.`;
         const valLines = doc.splitTextToSize(valText, 170);
         doc.text(valLines, 20, y);
@@ -467,7 +476,7 @@ export default function GenerateQA() {
       checkPageBreak(35);
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(11);
-      doc.setTextColor(124, 58, 237);
+      doc.setTextColor(brandColor[0], brandColor[1], brandColor[2]);
       doc.text('3. AI ENGINE REFERRAL & CITATION VERIFICATIONS', 15, y);
       y += 6;
 
@@ -513,7 +522,7 @@ export default function GenerateQA() {
       checkPageBreak(50);
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(11);
-      doc.setTextColor(124, 58, 237);
+      doc.setTextColor(brandColor[0], brandColor[1], brandColor[2]);
       doc.text('4. ENGINE VERIFICATION SPECIFICATION', 15, y);
       y += 6;
 

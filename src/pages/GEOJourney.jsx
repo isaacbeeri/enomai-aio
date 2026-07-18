@@ -80,6 +80,15 @@ export default function GEOJourney() {
     try {
       const doc = new jsPDF();
       let y = 60;
+
+      const hexToRgb = (hex) => {
+        const cleanHex = (hex || '#7c3aed').replace('#', '');
+        const r = parseInt(cleanHex.substring(0, 2), 16);
+        const g = parseInt(cleanHex.substring(2, 4), 16);
+        const b = parseInt(cleanHex.substring(4, 6), 16);
+        return [isNaN(r) ? 124 : r, isNaN(g) ? 58 : g, isNaN(b) ? 237 : b];
+      };
+      const brandColor = hexToRgb(result.meta?.primary_color || activeBrand?.primary_color || '#7c3aed');
       
       const checkPageBreak = (needed) => {
         if (y + needed > 275) {
@@ -145,7 +154,7 @@ export default function GEOJourney() {
       // Executive Summary
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(11);
-      doc.setTextColor(124, 58, 237);
+      doc.setTextColor(brandColor[0], brandColor[1], brandColor[2]);
       doc.text('EXECUTIVE SUMMARY', 15, y);
       y += 6;
 
@@ -161,7 +170,7 @@ export default function GEOJourney() {
       checkPageBreak(30);
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(11);
-      doc.setTextColor(124, 58, 237);
+      doc.setTextColor(brandColor[0], brandColor[1], brandColor[2]);
       doc.text('1. TESTED PROMPTS & SIMULATION QUERIES', 15, y);
       y += 6;
 
@@ -187,7 +196,7 @@ export default function GEOJourney() {
       checkPageBreak(50);
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(11);
-      doc.setTextColor(124, 58, 237);
+      doc.setTextColor(brandColor[0], brandColor[1], brandColor[2]);
       doc.text('2. MULTI-MODEL GEO AUDIT SCORES', 15, y);
       y += 6;
 
@@ -227,7 +236,7 @@ export default function GEOJourney() {
       checkPageBreak(50);
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(11);
-      doc.setTextColor(124, 58, 237);
+      doc.setTextColor(brandColor[0], brandColor[1], brandColor[2]);
       doc.text('3. DETAILED AI ENGINE EVALUATIONS', 15, y);
       y += 6;
 
@@ -272,7 +281,7 @@ export default function GEOJourney() {
       checkPageBreak(40);
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(11);
-      doc.setTextColor(124, 58, 237);
+      doc.setTextColor(brandColor[0], brandColor[1], brandColor[2]);
       doc.text('4. OPTIMIZATION STRATEGY & ACTIONS', 15, y);
       y += 6;
 
@@ -310,15 +319,15 @@ export default function GEOJourney() {
             
             doc.setFont('Helvetica', 'bold');
             doc.setFontSize(9);
-            doc.setTextColor(124, 58, 237); // Purple
-            doc.text(`   ↳ VERIFIED SOLUTION: ${sol.title.toUpperCase()} (${sol.solution_type.toUpperCase()})`, 18, y);
+            doc.setTextColor(brandColor[0], brandColor[1], brandColor[2]);
+            doc.text(`   [SOLUTION]: ${sol.title.toUpperCase()} (${sol.solution_type.toUpperCase()})`, 18, y);
             y += 5;
 
             // Status & Explanation
             doc.setFont('Helvetica', 'normal');
             doc.setFontSize(8.5);
             doc.setTextColor(71, 85, 105); // Slate-600
-            const descLines = doc.splitTextToSize(`     ${sol.description}`, 165);
+            const descLines = doc.splitTextToSize(`    ${sol.description}`, 165);
             doc.text(descLines, 18, y);
             y += (descLines.length * 4) + 2;
 
@@ -369,8 +378,8 @@ export default function GEOJourney() {
             checkPageBreak(12);
             doc.setFont('Helvetica', 'oblique');
             doc.setFontSize(8);
-            doc.setTextColor(124, 58, 237);
-            const placementLines = doc.splitTextToSize(`     Placement: ${sol.placement_instructions}`, 165);
+            doc.setTextColor(brandColor[0], brandColor[1], brandColor[2]);
+            const placementLines = doc.splitTextToSize(`    Placement: ${sol.placement_instructions}`, 165);
             doc.text(placementLines, 18, y);
             y += (placementLines.length * 4) + 5;
           }
@@ -382,7 +391,7 @@ export default function GEOJourney() {
       checkPageBreak(50);
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(11);
-      doc.setTextColor(124, 58, 237);
+      doc.setTextColor(brandColor[0], brandColor[1], brandColor[2]);
       doc.text('5. APPENDIX: VERIFICATION METHODOLOGY', 15, y);
       y += 6;
 
