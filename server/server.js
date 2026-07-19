@@ -15,6 +15,14 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = process.env.PORT || 3001;
 
+// Force HTTPS redirect in production (Cloud Run environment)
+app.use((req, res, next) => {
+  if (req.headers['x-forwarded-proto'] && req.headers['x-forwarded-proto'] !== 'https') {
+    return res.redirect(301, `https://${req.hostname}${req.originalUrl}`);
+  }
+  next();
+});
+
 // Helmet security headers (with Content Security Policy configured to allow third-party assets)
 app.use(helmet({
   contentSecurityPolicy: false,
