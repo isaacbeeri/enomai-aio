@@ -21,7 +21,7 @@ export default function HistoryPage() {
   const fetchHistory = async () => {
     const token = localStorage.getItem('geo_token');
     try {
-      const hRes = await fetch('/api/audit/history', {
+      const hRes = await fetch('/api/analyze/history', {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (hRes.ok) {
