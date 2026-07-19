@@ -467,40 +467,32 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
     // 1. Scrape & Crawl Site HTML
     const meta = await scrapeWebsiteMeta(url);
     
-    // 2. Perform Primary GEO Audit (Gemini)
-    const geminiAudit = await runGeminiGeoAudit(url, meta.company_name, meta.crawling_issues);
-    
-    // 3. Perform Google Website Strength Parameter Audit (Gemini)
-    const googleAudit = await runGeminiGoogleAudit(url, meta.company_name);
-
-    // 4. Try secondary cross-audits if secondary keys are configured, fallback to simulation if they fail or are missing
-    let openaiAudit = null;
-    let claudeAudit = null;
-
-    if (process.env.OPENAI_API_KEY) {
-      try {
-        openaiAudit = await runOpenAIGeoAudit(url, meta.company_name, meta.crawling_issues);
-      } catch (e) {
-        console.warn('OpenAI cross-audit failed, fallback to simulation:', e.message);
-      }
-    }
-    if (!openaiAudit) {
-      openaiAudit = await runSimulatedEngineAudit('GPT-4o', url, meta.company_name, meta.crawling_issues);
-    }
-
-    if (process.env.ANTHROPIC_API_KEY) {
-      try {
-        claudeAudit = await runClaudeGeoAudit(url, meta.company_name, meta.crawling_issues);
-      } catch (e) {
-        console.warn('Claude cross-audit failed, fallback to simulation:', e.message);
-      }
-    }
-    if (!claudeAudit) {
-      claudeAudit = await runSimulatedEngineAudit('Claude 3.5 Sonnet', url, meta.company_name, meta.crawling_issues);
-    }
-
-    // Always simulate Microsoft Copilot
-    const copilotAudit = await runSimulatedEngineAudit('Microsoft Copilot', url, meta.company_name, meta.crawling_issues);
+    // 2. Perform all audits concurrently to minimize response latency and bypass mobile timeouts
+    const [geminiAudit, googleAudit, openaiAudit, claudeAudit, copilotAudit] = await Promise.all([
+      runGeminiGeoAudit(url, meta.company_name, meta.crawling_issues),
+      runGeminiGoogleAudit(url, meta.company_name),
+      (async () => {
+        if (process.env.OPENAI_API_KEY) {
+          try {
+            return await runOpenAIGeoAudit(url, meta.company_name, meta.crawling_issues);
+          } catch (e) {
+            console.warn('OpenAI cross-audit failed, fallback to simulation:', e.message);
+          }
+        }
+        return await runSimulatedEngineAudit('GPT-4o', url, meta.company_name, meta.crawling_issues);
+      })(),
+      (async () => {
+        if (process.env.ANTHROPIC_API_KEY) {
+          try {
+            return await runClaudeGeoAudit(url, meta.company_name, meta.crawling_issues);
+          } catch (e) {
+            console.warn('Claude cross-audit failed, fallback to simulation:', e.message);
+          }
+        }
+        return await runSimulatedEngineAudit('Claude 3.5 Sonnet', url, meta.company_name, meta.crawling_issues);
+      })(),
+      runSimulatedEngineAudit('Microsoft Copilot', url, meta.company_name, meta.crawling_issues)
+    ]);
 
     // 5. Normalize and build averaged / cross-validated metrics (across all 4 engines)
     const normalizeToTen = (scores) => {
