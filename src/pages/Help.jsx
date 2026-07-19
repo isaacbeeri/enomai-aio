@@ -58,7 +58,7 @@ const TRANSLATIONS = {
             title: "Developer API",
             icon: KeyRound,
             desc: "Integrate Enomai AIO's engine simulation and metric scores directly into your marketing CI/CD pipelines.",
-            example: "Example: Query the /api/audit/run endpoint with a curl post request to automate website health checks."
+            example: "Example: Query the /api/analyze/run endpoint with a curl post request to automate website health checks."
           }
         ]
       },
@@ -122,7 +122,7 @@ const TRANSLATIONS = {
             title: "API de Desarrollador",
             icon: KeyRound,
             desc: "Integre las puntuaciones de Enomai AIO directamente en sus pipelines de marketing.",
-            example: "Ejemplo: Consulte el endpoint /api/audit/run mediante una solicitud curl POST para automatizar las auditorías."
+            example: "Ejemplo: Consulte el endpoint /api/analyze/run mediante una solicitud curl POST para automatizar las auditorías."
           }
         ]
       },
@@ -186,7 +186,7 @@ const TRANSLATIONS = {
             title: "API Développeur",
             icon: KeyRound,
             desc: "Intégrez les scores de simulation d'Enomai AIO directement dans vos pipelines de marketing digital.",
-            example: "Exemple : Interrogez le point d'accès /api/audit/run via une requête POST curl."
+            example: "Exemple : Interrogez le point d'accès /api/analyze/run via une requête POST curl."
           }
         ]
       },
@@ -250,7 +250,7 @@ const TRANSLATIONS = {
             title: "Entwickler-API",
             icon: KeyRound,
             desc: "Integrieren Sie die GEO-Bewertungen direkt in Ihre Marketing-Pipelines.",
-            example: "Beispiel: Senden Sie eine curl POST-Anfrage an /api/audit/run zur automatisierten Prüfung."
+            example: "Beispiel: Senden Sie eine curl POST-Anfrage an /api/analyze/run zur automatisierten Prüfung."
           }
         ]
       },
@@ -314,7 +314,7 @@ const TRANSLATIONS = {
             title: "Ontwikkelaars-API",
             icon: KeyRound,
             desc: "Integreer de GEO-scores rechtstreeks in uw marketing CI/CD-pipelines.",
-            example: "Voorbeeld: Roep het endpoint /api/audit/run aan via een curl POST-verzoek."
+            example: "Voorbeeld: Roep het endpoint /api/analyze/run aan via een curl POST-verzoek."
           }
         ]
       },
@@ -378,7 +378,7 @@ const TRANSLATIONS = {
             title: "開発者向けAPI",
             icon: KeyRound,
             desc: "Enomai AIOのエンジンシミュレーションスコアを、マーケティングCI/CDラインに直接統合します。",
-            example: "例: curlを使用したPOSTリクエストで /api/audit/run エンドポイントを呼び出し、ヘルスチェックを自動化します。"
+            example: "例: curlを使用したPOSTリクエストで /api/analyze/run エンドポイントを呼び出し、ヘルスチェックを自動化します。"
           }
         ]
       },
@@ -442,7 +442,7 @@ const TRANSLATIONS = {
             title: "开发者 API",
             icon: KeyRound,
             desc: "将 Enomai AIO 的引擎仿真打分系统无缝嵌入您的营销工作流与代码中。",
-            example: "示例：通过 POST 请求调用 /api/audit/run 接口，实现全自动化日常健康检查。"
+            example: "示例：通过 POST 请求调用 /api/analyze/run 接口，实现全自动化日常健康检查。"
           }
         ]
       },
@@ -506,7 +506,7 @@ const TRANSLATIONS = {
             title: "API למפתחים",
             icon: KeyRound,
             desc: "שלבו את סימולציית המנוע וציוני המדדים של Enomai AIO ישירות בתהליכי הפיתוח והשיווק שלכם.",
-            example: "דוגמה: פנו אל נקודת הקצה /api/audit/run באמצעות בקשת POST ב-curl כדי לאוטם בדיקות תקינות."
+            example: "דוגמה: פנו אל נקודת הקצה /api/analyze/run באמצעות בקשת POST ב-curl כדי לאוטם בדיקות תקינות."
           }
         ]
       },
@@ -570,7 +570,7 @@ const TRANSLATIONS = {
             title: "واجهة برمجة التطبيقات للمطورين (API)",
             icon: KeyRound,
             desc: "دمج محاكاة محركات البحث ونقاط المقاييس من Enomai AIO مباشرة في خطوط عمل التسويق الرقمي الخاصة بك.",
-            example: "مثال: استعلم عن نقطة النهاية /api/audit/run عبر طلب POST باستخدام curl لأتمتة فحوصات الصحة الدورية."
+            example: "مثال: استعلم عن نقطة النهاية /api/analyze/run عبر طلب POST باستخدام curl لأتمتة فحوصات الصحة الدورية."
           }
         ]
       },

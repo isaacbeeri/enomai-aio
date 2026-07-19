@@ -200,7 +200,7 @@ export default function GenerateQA() {
 
     // Instantly pre-fetch brand theme to update styles as we run the analysis!
     try {
-      const previewRes = await fetch('/api/audit/preview', {
+      const previewRes = await fetch('/api/analyze/preview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url })

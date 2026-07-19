@@ -473,7 +473,7 @@ export default function GEOJourney() {
       setCrawlingStage('Cheerio crawling site HTML...');
       setActiveEngine('Scraper');
       
-      const previewRes = await fetch('/api/audit/preview', {
+      const previewRes = await fetch('/api/analyze/preview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url })
@@ -502,7 +502,7 @@ export default function GEOJourney() {
       setActiveEngine('Consensus Scorer');
 
       const token = localStorage.getItem('geo_token');
-      const auditRes = await fetch('/api/audit/run', {
+      const auditRes = await fetch('/api/analyze/run', {
         method: 'POST',
         headers: { 
           'Content-Type': 'application/json',
@@ -537,7 +537,7 @@ export default function GEOJourney() {
     setGeneratingId(index);
     try {
       const token = localStorage.getItem('geo_token');
-      const res = await fetch('/api/audit/generate-solution', {
+      const res = await fetch('/api/analyze/generate-solution', {
         method: 'POST',
         headers: { 
           'Content-Type': 'application/json',

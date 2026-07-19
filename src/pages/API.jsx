@@ -66,7 +66,7 @@ export default function APIKeysPage() {
   const apiDocs = [
     {
       method: 'POST',
-      endpoint: '/api/audit/run',
+      endpoint: '/api/analyze/run',
       desc: 'Triggers a multi-engine GEO audit for a target brand site.',
       headers: {
         'Content-Type': 'application/json',
