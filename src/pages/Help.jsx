@@ -76,6 +76,22 @@ const TRANSLATIONS = {
           {
             q: "How do I embed the generated schemas?",
             a: "Copy the FAQ JSON-LD markup and paste it inside the <head> block of the respective page on your site."
+          },
+          {
+            q: "Why do my scores differ across different AI engines (Gemini vs. ChatGPT)?",
+            a: "Google Gemini relies heavily on structured schema data, entity links, and high-authority page indexing, whereas OpenAI's ChatGPT weights real-time web-scraping consensus and user-generated citations (like Reddit, forums, or Trustpilot reviews) more heavily."
+          },
+          {
+            q: "What is a 'Good' GEO visibility score?",
+            a: "A score between 0-50 indicates high citation vulnerability, 50-70 is a moderate benchmark, 70-85 represents a strong optimized presence, and 85+ is the market-leading threshold where a brand is consistently referenced as a primary recommendation."
+          },
+          {
+            q: "How often should I run a GEO Journey Audit?",
+            a: "We recommend running audits weekly or immediately following major content updates/PR campaigns to verify that the AI models' crawl states and citation weights have adjusted to the changes."
+          },
+          {
+            q: "Does Enomai support multi-lingual optimization?",
+            a: "Yes, the platform fully scrapes, generates, and validates Q&As and Schema structures across all 9 supported languages to secure international citation footprints."
           }
         ]
       }
@@ -140,6 +156,22 @@ const TRANSLATIONS = {
           {
             q: "¿Cómo inserto los esquemas generados?",
             a: "Copie el código FAQ JSON-LD generado y péguelo dentro del bloque <head> de la página respectiva en su sitio."
+          },
+          {
+            q: "¿Por qué difieren mis puntuaciones entre diferentes motores de IA (Gemini vs. ChatGPT)?",
+            a: "Google Gemini se basa en gran medida en datos de esquemas estructurados, enlaces de entidades e indexación de páginas de alta autoridad, mientras que ChatGPT de OpenAI pondera más el consenso de raspado web en tiempo real y las citas generadas por los usuarios (como Reddit, foros o reseñas de Trustpilot)."
+          },
+          {
+            q: "¿Qué es una 'Buena' puntuación de visibilidad GEO?",
+            a: "Una puntuación entre 0-50 indica alta vulnerabilidad de citas, 50-70 es un punto de referencia moderado, 70-85 representa una presencia optimizada sólida y 85+ es el umbral líder del mercado donde una marca se referencia constantemente como recomendación principal."
+          },
+          {
+            q: "¿Con qué frecuencia debo realizar una auditoría GEO Journey?",
+            a: "Recomendamos realizar auditorías semanalmente o inmediatamente después de actualizaciones de contenido importantes o campañas de relaciones públicas para verificar que los estados de rastreo de los modelos de IA y los pesos de las citas se hayan adaptado a los cambios."
+          },
+          {
+            q: "¿Admite Enomai la optimización multilingüe?",
+            a: "Sí, la plataforma rastrea, genera y valida por completo estructuras de preguntas y respuestas y esquemas en los 9 idiomas admitidos para asegurar la presencia de citas internacionales."
           }
         ]
       }
@@ -204,6 +236,22 @@ const TRANSLATIONS = {
           {
             q: "Comment intégrer les schémas FAQ générés ?",
             a: "Copiez le code JSON-LD et collez-le dans la balise <head> de la page correspondante de votre site."
+          },
+          {
+            q: "Pourquoi mes scores diffèrent-ils selon les moteurs d'IA (Gemini vs. ChatGPT) ?",
+            a: "Google Gemini s'appuie fortement sur les données de schéma structurées, les liens d'entités et l'indexation des pages à haute autorité, tandis que ChatGPT d'OpenAI privilégie le consensus du web-scraping en temps réel et les citations d'utilisateurs (comme Reddit, les forums ou les avis Trustpilot)."
+          },
+          {
+            q: "Qu'est-ce qu'un 'Bon' score de visibilité GEO ?",
+            a: "Un score de 0 à 50 indique une forte vulnérabilité des citations, 50 à 70 est un indicateur modéré, 70 à 85 représente une solide présence optimisée, et 85+ est le seuil de leader du marché où une marque est systématiquement citée comme recommandation principale."
+          },
+          {
+            q: "À quelle fréquence dois-je lancer un audit GEO Journey ?",
+            a: "Nous recommandons de lancer des audits chaque semaine ou immédiatement après des mises à jour majeures du contenu ou des campagnes de relations publiques, afin de vérifier que l'indexation des modèles d'IA et le poids des citations se sont adaptés."
+          },
+          {
+            q: "Enomai prend-il en charge l'optimisation multilingue ?",
+            a: "Oui, la plateforme extrait, génère et valide entièrement les paires Q&A et les structures de schéma dans les 9 langues prises en charge pour garantir votre visibilité internationale."
           }
         ]
       }
@@ -268,6 +316,22 @@ const TRANSLATIONS = {
           {
             q: "Wie binde ich die FAQ-Schemata ein?",
             a: "Kopieren Sie den JSON-LD Code und fügen Sie ihn in den <head>-Bereich Ihrer Webseite ein."
+          },
+          {
+            q: "Warum unterscheiden sich meine Ergebnisse zwischen verschiedenen KI-Engines (Gemini vs. ChatGPT)?",
+            a: "Google Gemini stützt sich stark auf strukturierte Schema-Daten, Entity-Links und die Indexierung von Seiten mit hoher Autorität, während ChatGPT von OpenAI den Echtzeit-Web-Scraping-Konsens und nutzergenerierte Zitate (wie Reddit, Foren oder Trustpilot-Bewertungen) stärker gewichtet."
+          },
+          {
+            q: "Was ist ein 'guter' GEO-Sichtbarkeitsscore?",
+            a: "Ein Score von 0-50 weist auf eine hohe Zitatanfälligkeit hin, 50-70 ist ein moderater Benchmark, 70-85 steht für eine starke optimierte Präsenz und 85+ ist die marktführende Schwelle, bei der eine Marke konsistent als Hauptempfehlung genannt wird."
+          },
+          {
+            q: "Wie oft sollte ich ein GEO Journey Audit durchführen?",
+            a: "Wir empfehlen, Audits wöchentlich oder direkt nach größeren Inhaltsaktualisierungen/PR-Kampagnen durchzuführen, um zu überprüfen, ob sich die Crawl-Zustände und Zitiergewichte der KI-Modelle angepasst haben."
+          },
+          {
+            q: "Unterstützt Enomai mehrsprachige Optimierung?",
+            a: "Ja, die Plattform crawlt, generiert und validiert Q&As und Schema-Strukturen in allen 9 unterstützten Sprachen vollständig, um internationale Zitat-Footprints zu sichern."
           }
         ]
       }
@@ -332,6 +396,22 @@ const TRANSLATIONS = {
           {
             q: "Hoe integreer ik de gegenereerde schema's?",
             a: "Kopieer de FAQ JSON-LD code en plak deze in de <head>-sectie van de betreffende pagina op uw site."
+          },
+          {
+            q: "Waarom verschillen mijn scores tussen verschillende AI-engines (Gemini vs. ChatGPT)?",
+            a: "Google Gemini leunt zwaar op gestructureerde schemagegevens, entiteitskoppelingen en paginaindexering met hoge autoriteit, terwijl ChatGPT van OpenAI meer gewicht toekent aan realtime webscraping-consensus en door gebruikers gegenereerde citaten (zoals Reddit, forums of Trustpilot-beoordelingen)."
+          },
+          {
+            q: "Wat is een 'goede' GEO-zichtbaarheidsscore?",
+            a: "Een score tussen 0-50 geeft een hoge citatiekwetsbaarheid aan, 50-70 is een gematigde benchmark, 70-85 vertegenwoordigt een sterke geoptimaliseerde aanwezigheid en 85+ is de marktleidende drempel waarbij een merk consistent als primaire aanbeveling wordt genoemd."
+          },
+          {
+            q: "Hoe vaak moet ik een GEO Journey Audit uitvoeren?",
+            a: "We raden aan om wekelijks audits uit te voeren of onmiddellijk na belangrijke contentupdates of PR-campagnes om te verifiëren of de AI-modellen hun citatiegewichten hebben aangepast."
+          },
+          {
+            q: "Ondersteunt Enomai meertalige optimalisatie?",
+            a: "Ja, het platform crawlt, genereert en valideert Q&A's en schemastructuren in alle 9 ondersteunde talen volledig om internationale citatie-footprints te garanderen."
           }
         ]
       }
@@ -396,6 +476,22 @@ const TRANSLATIONS = {
           {
             q: "生成されたスキーマを埋め込むにはどうすればよいですか？",
             a: "生成されたFAQのJSON-LDコードをコピーし、ウェブサイトの該当ページの<head>タグ内に貼り付けてください。"
+          },
+          {
+            q: "AIエンジン（GeminiとChatGPTなど）によってGEOスコアが異なるのはなぜですか？",
+            a: "Google Geminiは、構造化スキーマデータ、エンティティのリンク、およびドメインの権威性を重視しますが、OpenAIのChatGPTは、リアルタイムウェブスクレイピングのコンセンサスやユーザー生成コンテンツ（Reddit、フォーラム、Trustpilotのレビューなど）の引用比重を高く評価するためです。"
+          },
+          {
+            q: "「良い」GEOスコアの基準は何ですか？",
+            a: "0〜50は引用の露出度が非常に低く脆弱な状態、50〜70は一般的な標準ベンチマーク、70〜85は最適化が十分に機能している状態、85以上は業界トップクラスの推奨ソースとしてAI検索に選ばれている状態を示します。"
+          },
+          {
+            q: "GEOジャーニー監査はどのくらいの頻度で実行すべきですか？",
+            a: "AIモデルのクロール状態や引用重みがコンテンツの変更に追従しているか検証するため、毎週の実行、または主要なコンテンツ更新やPRキャンペーンの直後に実行することをお勧めします。"
+          },
+          {
+            q: "Enomaiは多言語での最適化をサポートしていますか？",
+            a: "はい、当プラットフォームはサポートされている9つの言語すべてにおいて、Q&Aペアの抽出、生成、およびスキーマの検証を完全にサポートし、グローバルな引用獲得を支援します。"
           }
         ]
       }
@@ -460,6 +556,22 @@ const TRANSLATIONS = {
           {
             q: "如何植入生成的 FAQ 结构化数据？",
             a: "复制生成的 FAQ JSON-LD 标签，并将其粘贴进您网站相应页面的 <head> 标签中。"
+          },
+          {
+            q: "为什么我的得分在不同的 AI 引擎中存在差异（例如 Gemini 与 ChatGPT）？",
+            a: "Google Gemini 极度依赖结构化 Schema 数据、实体链接和高权威域名页面收录；而 OpenAI 的 ChatGPT 则更看重实时网络爬取的社会共识和用户生成内容引用（如 Reddit 社区讨论、行业论坛或 Trustpilot 评分）。"
+          },
+          {
+            q: "怎样的 GEO 可见度得分才算是一个“好”的分数？",
+            a: "0-50 分表示品牌引用极易被竞争对手替代；50-70 分为标准基准水平；70-85 分代表品牌建立了稳固的优化存在感；85 分以上则是市场领先门槛，品牌会被 AI 搜索引擎持续作为首选权威推荐。"
+          },
+          {
+            q: "我应该多频繁地运行一次 GEO 旅程审计？",
+            a: "我们建议每周运行一次审计，或在重大官网内容更新、公关营销活动结束后立即运行，以验证各 AI 模型的索引状态和引用权重是否已对更新做出调整。"
+          },
+          {
+            q: "Enomai 是否支持多语言优化？",
+            a: "是的，平台完全支持在全部 9 种支持的语言下抓取、生成和校验 Q&A 问答对与 Schema 结构，以锁定国际化的 AI 引用版图。"
           }
         ]
       }
@@ -524,6 +636,22 @@ const TRANSLATIONS = {
           {
             q: "כיצד אני מטמיע את הסכמות שנוצרו?",
             a: "העתיקו את קוד ה-FAQ JSON-LD שנוצר והדביקו אותו בתוך תגית ה-<head> של הדף הרלוונטי באתר שלכם."
+          },
+          {
+            q: "מדוע הציונים שלי שונים בין מנועי AI שונים (Gemini לעומת ChatGPT)?",
+            a: "Google Gemini מסתמך במידה רבה על נתוני סכמה מובנים, קישורי ישויות ואינדוקס דפים בעלי סמכות גבוהה, בעוד ש-ChatGPT של OpenAI מעניק משקל רב יותר לקונצנזוס סריקה בזמן אמת וציטוטי גולשים (כמו Reddit, פורומים או חוות דעת ב-Trustpilot)."
+          },
+          {
+            q: "מה נחשב לציון נראות GEO 'טוב'?",
+            a: "ציון בין 0-50 מצביע על פגיעות ציטוט גבוהה, 50-70 הוא מדד ממוצע, 70-85 מייצג נוכחות מותאמת חזקה, ו-85+ הוא רף מוביל שבו המותג מוזכר באופן עקבי כהמלצה ראשית."
+          },
+          {
+            q: "באיזו תדירות מומלץ להריץ ביקורת GEO Journey?",
+            a: "אנו ממליצים להריץ ביקורות על בסיס שבוعي או מיד לאחר עדכוני תוכן גדולים וקמפיינים יחסי ציבור כדי לוודא שאינדקס מודלי ה-AI ומשקلي הציטוטים התעדכנו בהתאם."
+          },
+          {
+            q: "האם Enomai תומכת באופטימיזציה רב-לשונית?",
+            a: "כן, הפלטפורמה סורקת, מייצרת ומאמתת באופן מלא שאלות ותשובות ומבני סכמה בכל 9 השפות הנתמכות כדי להבטיح נוכחות ציטوتים בינלאומית."
           }
         ]
       }
@@ -588,6 +716,22 @@ const TRANSLATIONS = {
           {
             q: "كيف أقوم بدمج المخططات الناتجة؟",
             a: "انسخ كود FAQ JSON-LD الناتج والصقه داخل وسم <head> للصفحة المقابلة في موقعك."
+          },
+          {
+            q: "لماذا تختلف درجاتي باختلاف محركات الذكاء الاصطناعي (Gemini مقابل ChatGPT)؟",
+            a: "يعتمد Google Gemini بشكل كبير على بيانات المخطط المنظم (Schema)، وروابط الكيانات، وفهرسة الصفحات ذات السلطة العالية، بينما يعطي ChatGPT من OpenAI وزناً أكبر للاقتباسات التوليدية من الويب وتوصيات المستخدمين (مثل Reddit، المنتديات، وتقييمات Trustpilot)."
+          },
+          {
+            q: "ما هي الدرجة التي تعتبر 'جيدة' لظهور GEO؟",
+            a: "تشير الدرجة بين 0-50 إلى ضعف شديد في الاقتباس، ومن 50-70 تعتبر معياراً متوسطاً، وتمثل الدرجة من 70-85 حضوراً قوياً ومحسناً، وتعتبر 85+ عتبة ريادية في السوق حيث يتم ترشيح العلامة التجارية باستمرار كأولوية."
+          },
+          {
+            q: "كم مرة يجب أن أقوم بإجراء تدقيق رحلة GEO؟",
+            a: "نوصي بإجراء عمليات التدقيق أسبوعياً أو فوراً بعد تحديثات المحتوى الرئيسية أو الحملات الإعلانية للتحقق من أن خوارزميات محركات الذكاء الاصطناعي قد استوعبت التعديلات الجغرافية."
+          },
+          {
+            q: "هل تدعم منصة Enomai تحسين المحتوى متعدد اللغات؟",
+            a: "نعم، تقوم المنصة بسحب وتوليد والتحقق من صحة الأسئلة والأجوبة ومخططات البيانات الهيكلية بجميع اللغات التسع المدعومة لتأمين حصتك من الاقتباسات الدولية."
           }
         ]
       }
