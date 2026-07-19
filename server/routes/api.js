@@ -441,7 +441,7 @@ router.post('/auth/agree-tc', authenticateUser, async (req, res) => {
 });
 
 // Audit: Scrape Metadata (Fast preview before audit)
-router.post('/analyze/preview', async (req, res) => {
+router.post('/journey/preview', async (req, res) => {
   const { url } = req.body;
   if (!url) return res.status(400).json({ error: 'URL is required' });
 
@@ -454,7 +454,7 @@ router.post('/analyze/preview', async (req, res) => {
 });
 
 // Audit: Run Full Multi-Engine Audit
-router.post('/analyze/run', authenticateUser, async (req, res) => {
+router.post('/journey/run', authenticateUser, async (req, res) => {
   const { url } = req.body;
   if (!url) return res.status(400).json({ error: 'URL is required' });
 
@@ -584,7 +584,7 @@ router.post('/analyze/run', authenticateUser, async (req, res) => {
 });
 
 // Audit: Generate solution for an Action Item
-router.post('/analyze/generate-solution', authenticateUser, async (req, res) => {
+router.post('/journey/generate-solution', authenticateUser, async (req, res) => {
   const { actionItem, url, companyName } = req.body;
   if (!actionItem || !url) {
     return res.status(400).json({ error: 'actionItem and url are required' });
@@ -599,7 +599,7 @@ router.post('/analyze/generate-solution', authenticateUser, async (req, res) => 
 });
 
 // Audit: Get History
-router.get('/analyze/history', authenticateUser, async (req, res) => {
+router.get('/journey/history', authenticateUser, async (req, res) => {
   try {
     const journeys = await dbAll('SELECT * FROM analysis_history WHERE user_id = ?', [req.user.id]);
     const qas = await dbAll('SELECT * FROM qa_pairs WHERE user_id = ?', [req.user.id]);
