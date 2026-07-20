@@ -453,6 +453,117 @@ router.post('/journey/preview', async (req, res) => {
   }
 });
 
+// Audit: Get Public Recent Audits (for landing page carousel)
+router.get('/public/recent-audits', async (req, res) => {
+  try {
+    const rows = await dbAll(
+      `SELECT website_url, geo_traits, geo_overall_score, company_name, logo_url 
+       FROM analysis_history 
+       WHERE company_name IS NOT NULL AND geo_traits IS NOT NULL
+       GROUP BY company_name
+       ORDER BY id DESC 
+       LIMIT 10`
+    );
+
+    const parsedRows = rows.map(r => {
+      let traits = {};
+      try {
+        traits = JSON.parse(r.geo_traits || '{}');
+      } catch (e) {
+        console.warn('Failed to parse geo_traits:', e.message);
+      }
+      return {
+        company_name: r.company_name,
+        logo_url: r.logo_url,
+        website_url: r.website_url,
+        geo_overall_score: r.geo_overall_score,
+        geo_traits: traits
+      };
+    });
+
+    // Seed/Fallback mock audits for high-profile tech brands
+    const seeds = [
+      {
+        company_name: 'Stripe',
+        logo_url: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=80&h=80&fit=crop',
+        website_url: 'https://stripe.com',
+        geo_overall_score: 84,
+        geo_traits: {
+          technical_accessibility: 9.0,
+          content_snippability: 8.5,
+          semantic_relevance: 8.0,
+          topical_authority: 8.5,
+          brand_mentions: 8.0
+        }
+      },
+      {
+        company_name: 'OpenAI',
+        logo_url: 'https://images.unsplash.com/photo-1620712943543-bcc4688e7485?w=80&h=80&fit=crop',
+        website_url: 'https://openai.com',
+        geo_overall_score: 89,
+        geo_traits: {
+          technical_accessibility: 9.5,
+          content_snippability: 9.0,
+          semantic_relevance: 8.5,
+          topical_authority: 9.0,
+          brand_mentions: 8.5
+        }
+      },
+      {
+        company_name: 'Google',
+        logo_url: 'https://images.unsplash.com/photo-1573804633927-bfcbcd909acd?w=80&h=80&fit=crop',
+        website_url: 'https://google.com',
+        geo_overall_score: 91,
+        geo_traits: {
+          technical_accessibility: 9.8,
+          content_snippability: 9.2,
+          semantic_relevance: 8.8,
+          topical_authority: 9.2,
+          brand_mentions: 8.6
+        }
+      },
+      {
+        company_name: 'PayPal',
+        logo_url: 'https://images.unsplash.com/photo-1563013544-824ae1d704d3?w=80&h=80&fit=crop',
+        website_url: 'https://paypal.com',
+        geo_overall_score: 81,
+        geo_traits: {
+          technical_accessibility: 8.8,
+          content_snippability: 8.2,
+          semantic_relevance: 7.8,
+          topical_authority: 8.2,
+          brand_mentions: 7.6
+        }
+      },
+      {
+        company_name: 'Microsoft',
+        logo_url: 'https://images.unsplash.com/photo-1625014618427-fbc980b974f5?w=80&h=80&fit=crop',
+        website_url: 'https://microsoft.com',
+        geo_overall_score: 86,
+        geo_traits: {
+          technical_accessibility: 9.2,
+          content_snippability: 8.6,
+          semantic_relevance: 8.2,
+          topical_authority: 8.8,
+          brand_mentions: 8.2
+        }
+      }
+    ];
+
+    // Combine database entries and fallback seed entries, filtering duplicates by company name
+    const allAudits = [...parsedRows];
+    for (const seed of seeds) {
+      if (!allAudits.some(a => a.company_name && a.company_name.toLowerCase() === seed.company_name.toLowerCase())) {
+        allAudits.push(seed);
+      }
+    }
+
+    res.json(allAudits.slice(0, 10));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Audit: Run Full Multi-Engine Audit
 router.post('/journey/run', authenticateUser, async (req, res) => {
   const { url } = req.body;
@@ -527,8 +638,8 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
     // 6. Save to database
     await dbRun(
       `INSERT INTO analysis_history 
-       (user_id, user_name, website_url, geo_traits, geo_overall_score, google_parameters, google_overall_score, analysis_date)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+       (user_id, user_name, website_url, geo_traits, geo_overall_score, google_parameters, google_overall_score, analysis_date, company_name, logo_url)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         req.user.id,
         req.user.email.split('@')[0],
@@ -537,7 +648,9 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
         calculatedOverall,
         JSON.stringify(googleAudit.parameters),
         googleAudit.overall_google_score,
-        new Date().toISOString()
+        new Date().toISOString(),
+        meta.company_name || null,
+        meta.logo_url || null
       ]
     );
 

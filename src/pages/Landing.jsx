@@ -74,6 +74,32 @@ export default function Landing() {
     const randomIndex = Math.floor(Math.random() * WALKTHROUGH_VIDEOS.length);
     return WALKTHROUGH_VIDEOS[randomIndex];
   });
+  
+  const [recentAudits, setRecentAudits] = useState([]);
+  const [currentAuditIndex, setCurrentAuditIndex] = useState(0);
+
+  useEffect(() => {
+    const fetchRecentAudits = async () => {
+      try {
+        const res = await fetch('/api/public/recent-audits');
+        if (res.ok) {
+          const data = await res.json();
+          setRecentAudits(data);
+        }
+      } catch (err) {
+        console.error('Failed to fetch public recent audits:', err);
+      }
+    };
+    fetchRecentAudits();
+  }, []);
+
+  useEffect(() => {
+    if (recentAudits.length <= 1) return;
+    const interval = setInterval(() => {
+      setCurrentAuditIndex((prev) => (prev + 1) % recentAudits.length);
+    }, 4000);
+    return () => clearInterval(interval);
+  }, [recentAudits]);
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -886,10 +912,197 @@ export default function Landing() {
                 }`}
               />
             ))}
-          </div>
         </div>
       </div>
-      
+
+      {/* 5. Live Brand GEO Audits Carousel */}
+      {recentAudits.length > 0 && (
+        <div className="w-full max-w-4xl space-y-4 relative z-10 mt-6 animate-fade-in">
+          <div className="text-center">
+            <h2 className="text-xl font-bold text-slate-800 dark:text-slate-200">Real-Time Brand GEO Performance</h2>
+            <p className="text-xs text-slate-500 mt-1">Explore live and simulated search visibility audits across five core retrieval traits.</p>
+          </div>
+
+          <div className="glass-panel rounded-2xl p-6 md:p-8 flex flex-col md:flex-row items-center justify-around gap-8 bg-slate-900/40 border border-slate-200/50 dark:border-white/10 shadow-2xl relative overflow-hidden">
+            
+            {/* Left: Custom SVG Radar Chart with Logo/Initials in the center */}
+            <div className="relative w-[300px] h-[300px] flex items-center justify-center shrink-0 select-none">
+              {/* Center Logo/Initials Wrapper */}
+              <div className="absolute w-16 h-16 rounded-full bg-white dark:bg-slate-900 border border-slate-250 dark:border-white/10 shadow-lg flex items-center justify-center overflow-hidden z-20">
+                {recentAudits[currentAuditIndex].logo_url ? (
+                  <img 
+                    src={recentAudits[currentAuditIndex].logo_url} 
+                    alt={recentAudits[currentAuditIndex].company_name} 
+                    className="w-12 h-12 object-contain"
+                    onError={(e) => {
+                      e.target.style.display = 'none';
+                      const initialsDiv = e.target.nextSibling;
+                      if (initialsDiv) initialsDiv.style.display = 'flex';
+                    }}
+                  />
+                ) : null}
+                <div 
+                  className="w-12 h-12 rounded-full bg-gradient-to-br from-primary to-indigo-500 text-white font-extrabold text-lg flex items-center justify-center shadow-inner"
+                  style={{ display: recentAudits[currentAuditIndex].logo_url ? 'none' : 'flex' }}
+                >
+                  {(recentAudits[currentAuditIndex].company_name || 'E')[0].toUpperCase()}
+                </div>
+
+                {/* Hovering average score badge */}
+                <span className="absolute -bottom-1 -right-1 px-1.5 py-0.5 rounded-md bg-primary text-white text-[9px] font-black tracking-tight shadow-md border border-white dark:border-slate-900 leading-none">
+                  {Math.round(recentAudits[currentAuditIndex].geo_overall_score)}
+                </span>
+              </div>
+
+              {/* Radar Chart SVG */}
+              <svg width="300" height="300" className="w-full h-full text-slate-400 dark:text-slate-350">
+                {/* Draw Concentric pentagons */}
+                {[2.5, 5, 7.5, 10].map((level) => {
+                  const points = Array.from({ length: 5 }).map((_, idx) => {
+                    const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
+                    const x = 150 + Math.cos(angle) * 100 * (level / 10);
+                    const y = 150 + Math.sin(angle) * 100 * (level / 10);
+                    return `${x},${y}`;
+                  }).join(' ');
+                  return (
+                    <polygon
+                      key={level}
+                      points={points}
+                      fill="none"
+                      stroke="currentColor"
+                      className="text-slate-200 dark:text-white/5"
+                      strokeWidth="1"
+                    />
+                  );
+                })}
+
+                {/* Draw Grid Axes lines */}
+                {Array.from({ length: 5 }).map((_, idx) => {
+                  const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
+                  const x = 150 + Math.cos(angle) * 100;
+                  const y = 150 + Math.sin(angle) * 100;
+                  return (
+                    <line
+                      key={idx}
+                      x1="150"
+                      y1="150"
+                      x2={x}
+                      y2={y}
+                      stroke="currentColor"
+                      className="text-slate-200 dark:text-white/5"
+                      strokeWidth="1"
+                    />
+                  );
+                })}
+
+                {/* Draw Labels outside pentagon vertices */}
+                {(() => {
+                  const labels = ['Technical', 'Snippability', 'Relevance', 'Authority', 'Mentions'];
+                  return labels.map((label, idx) => {
+                    const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
+                    const x = 150 + Math.cos(angle) * 122;
+                    const y = 150 + Math.sin(angle) * 122;
+                    let textAnchor = 'middle';
+                    if (Math.cos(angle) > 0.1) textAnchor = 'start';
+                    else if (Math.cos(angle) < -0.1) textAnchor = 'end';
+                    
+                    return (
+                      <text
+                        key={idx}
+                        x={x}
+                        y={y + 4}
+                        textAnchor={textAnchor}
+                        className="text-[9px] font-bold fill-slate-500 dark:fill-slate-400 font-sans tracking-wide uppercase"
+                      >
+                        {label}
+                      </text>
+                    );
+                  });
+                })()}
+
+                {/* Draw Score polygon (dynamic based on current index) */}
+                {(() => {
+                  const keys = ['technical_accessibility', 'content_snippability', 'semantic_relevance', 'topical_authority', 'brand_mentions'];
+                  const scorePoints = keys.map((key, idx) => {
+                    const val = (recentAudits[currentAuditIndex].geo_traits[key] || 0) / 10;
+                    const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
+                    const x = 150 + Math.cos(angle) * 100 * (val / 10);
+                    const y = 150 + Math.sin(angle) * 100 * (val / 10);
+                    return `${x},${y}`;
+                  }).join(' ');
+                  return (
+                    <polygon
+                      points={scorePoints}
+                      fill="rgba(99, 102, 241, 0.16)"
+                      stroke="rgb(99, 102, 241)"
+                      strokeWidth="2.5"
+                      className="transition-all duration-700 ease-in-out"
+                    />
+                  );
+                })()}
+              </svg>
+            </div>
+
+            {/* Right: Detailed metrics card */}
+            <div className="flex-1 w-full max-w-sm space-y-4 text-left">
+              <div>
+                <h3 className="text-lg font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                  <span>{recentAudits[currentAuditIndex].company_name}</span>
+                  <span className="text-xs font-normal text-slate-400 dark:text-slate-500">
+                    ({recentAudits[currentAuditIndex].website_url})
+                  </span>
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Consensus GEO audit score breakdown across primary generative engines.
+                </p>
+              </div>
+
+              {/* Progress Bar Metrics */}
+              <div className="space-y-3 pt-2">
+                {[
+                  { name: 'Technical Accessibility', key: 'technical_accessibility' },
+                  { name: 'Content Snippability', key: 'content_snippability' },
+                  { name: 'Semantic Relevance', key: 'semantic_relevance' },
+                  { name: 'Topical Authority', key: 'topical_authority' },
+                  { name: 'Brand Mentions', key: 'brand_mentions' }
+                ].map((metric) => {
+                  const val = recentAudits[currentAuditIndex].geo_traits[metric.key] || 0;
+                  return (
+                    <div key={metric.key} className="space-y-1">
+                      <div className="flex justify-between text-xs font-medium">
+                        <span className="text-slate-600 dark:text-slate-300">{metric.name}</span>
+                        <span className="text-primary font-bold">{Math.round(val)}%</span>
+                      </div>
+                      <div className="h-1.5 w-full bg-slate-100 dark:bg-slate-950 rounded-full overflow-hidden">
+                        <div 
+                          className="h-full bg-gradient-to-r from-primary to-indigo-500 rounded-full transition-all duration-700 ease-out"
+                          style={{ width: `${val}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Navigation Indicators */}
+              <div className="flex items-center gap-1.5 pt-2 justify-center md:justify-start">
+                {recentAudits.map((_, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setCurrentAuditIndex(idx)}
+                    className={`w-2.5 h-1.5 rounded-full transition-all ${
+                      currentAuditIndex === idx ? 'bg-primary w-5' : 'bg-slate-350 dark:bg-white/10 hover:bg-slate-400 dark:hover:bg-white/20'
+                    }`}
+                  />
+                ))}
+              </div>
+            </div>
+
+          </div>
+        </div>
+      )}
+
       {/* Closing div for container */}
       </div>
 
