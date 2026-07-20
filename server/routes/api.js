@@ -457,11 +457,15 @@ router.post('/journey/preview', async (req, res) => {
 router.get('/public/recent-audits', async (req, res) => {
   try {
     const rows = await dbAll(
-      `SELECT website_url, geo_traits, geo_overall_score, company_name, logo_url 
-       FROM analysis_history 
-       WHERE company_name IS NOT NULL AND geo_traits IS NOT NULL
-       GROUP BY company_name
-       ORDER BY id DESC 
+      `SELECT h.website_url, h.geo_traits, h.geo_overall_score, h.company_name, h.logo_url
+       FROM analysis_history h
+       INNER JOIN (
+         SELECT MAX(id) as max_id 
+         FROM analysis_history 
+         WHERE company_name IS NOT NULL AND geo_traits IS NOT NULL
+         GROUP BY company_name
+       ) latest ON h.id = latest.max_id
+       ORDER BY h.id DESC
        LIMIT 10`
     );
 
