@@ -453,6 +453,17 @@ router.post('/journey/preview', async (req, res) => {
   }
 });
 
+// Helper to extract domain from website URL
+const extractDomain = (url) => {
+  try {
+    const cleanUrl = url.startsWith('http') ? url : `http://${url}`;
+    const hostname = new URL(cleanUrl).hostname;
+    return hostname.replace('www.', '');
+  } catch (e) {
+    return url;
+  }
+};
+
 // Audit: Get Public Recent Audits (for landing page carousel)
 router.get('/public/recent-audits', async (req, res) => {
   try {
@@ -462,8 +473,8 @@ router.get('/public/recent-audits', async (req, res) => {
        INNER JOIN (
          SELECT MAX(id) as max_id 
          FROM analysis_history 
-         WHERE company_name IS NOT NULL AND geo_traits IS NOT NULL AND logo_url IS NOT NULL AND logo_url != ''
-         GROUP BY company_name
+         WHERE website_url IS NOT NULL AND geo_traits IS NOT NULL
+         GROUP BY website_url
        ) latest ON h.id = latest.max_id
        ORDER BY h.id DESC
        LIMIT 10`
@@ -476,9 +487,25 @@ router.get('/public/recent-audits', async (req, res) => {
       } catch (e) {
         console.warn('Failed to parse geo_traits:', e.message);
       }
+
+      const domain = extractDomain(r.website_url);
+      
+      // Fallback logo URL generation from the domain name
+      let logoUrl = r.logo_url;
+      if (!logoUrl && r.website_url) {
+        logoUrl = `https://www.google.com/s2/favicons?sz=128&domain=${domain}`;
+      }
+
+      // Fallback company name from the domain name
+      let companyName = r.company_name;
+      if (!companyName) {
+        const parts = domain.split('.');
+        companyName = parts[0].charAt(0).toUpperCase() + parts[0].slice(1);
+      }
+
       return {
-        company_name: r.company_name,
-        logo_url: r.logo_url,
+        company_name: companyName,
+        logo_url: logoUrl,
         website_url: r.website_url,
         geo_overall_score: r.geo_overall_score,
         geo_traits: traits
