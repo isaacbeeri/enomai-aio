@@ -152,9 +152,28 @@ export const initDb = async () => {
       google_parameters TEXT, -- JSON object
       google_overall_score REAL,
       analysis_date TEXT,
+      company_name TEXT,
+      logo_url TEXT,
       FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
     )
   `);
+
+  // Migration check for analysis_history columns
+  try {
+    const tableInfo = await dbAll("PRAGMA table_info(analysis_history)");
+    const hasCompanyName = tableInfo.some(col => col.name === 'company_name');
+    const hasLogoUrl = tableInfo.some(col => col.name === 'logo_url');
+    if (!hasCompanyName) {
+      console.log('Migrating database: adding company_name column to analysis_history.');
+      await dbRun('ALTER TABLE analysis_history ADD COLUMN company_name TEXT');
+    }
+    if (!hasLogoUrl) {
+      console.log('Migrating database: adding logo_url column to analysis_history.');
+      await dbRun('ALTER TABLE analysis_history ADD COLUMN logo_url TEXT');
+    }
+  } catch (err) {
+    console.error('Database migration upgrade check for analysis_history failed:', err.message);
+  }
 
   // 4. API Keys table
   await dbRun(`
