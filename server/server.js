@@ -35,6 +35,7 @@ app.disable('x-powered-by');
 // Strict CORS domain policy
 const allowedOrigins = [
   'https://enomai.com', 
+  'https://www.enomai.com', 
   'http://localhost:3000', 
   'http://localhost:3001',
   'http://localhost:5173'
