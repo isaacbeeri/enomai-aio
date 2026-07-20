@@ -462,7 +462,7 @@ router.get('/public/recent-audits', async (req, res) => {
        INNER JOIN (
          SELECT MAX(id) as max_id 
          FROM analysis_history 
-         WHERE company_name IS NOT NULL AND geo_traits IS NOT NULL
+         WHERE company_name IS NOT NULL AND geo_traits IS NOT NULL AND logo_url IS NOT NULL AND logo_url != ''
          GROUP BY company_name
        ) latest ON h.id = latest.max_id
        ORDER BY h.id DESC
@@ -489,67 +489,67 @@ router.get('/public/recent-audits', async (req, res) => {
     const seeds = [
       {
         company_name: 'Stripe',
-        logo_url: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=80&h=80&fit=crop',
+        logo_url: 'https://www.google.com/s2/favicons?sz=128&domain=stripe.com',
         website_url: 'https://stripe.com',
         geo_overall_score: 84,
         geo_traits: {
-          technical_accessibility: 9.0,
-          content_snippability: 8.5,
-          semantic_relevance: 8.0,
-          topical_authority: 8.5,
-          brand_mentions: 8.0
+          technical_accessibility: 90,
+          content_snippability: 85,
+          semantic_relevance: 80,
+          topical_authority: 85,
+          brand_mentions: 80
         }
       },
       {
         company_name: 'OpenAI',
-        logo_url: 'https://images.unsplash.com/photo-1620712943543-bcc4688e7485?w=80&h=80&fit=crop',
+        logo_url: 'https://www.google.com/s2/favicons?sz=128&domain=openai.com',
         website_url: 'https://openai.com',
         geo_overall_score: 89,
         geo_traits: {
-          technical_accessibility: 9.5,
-          content_snippability: 9.0,
-          semantic_relevance: 8.5,
-          topical_authority: 9.0,
-          brand_mentions: 8.5
+          technical_accessibility: 95,
+          content_snippability: 90,
+          semantic_relevance: 85,
+          topical_authority: 90,
+          brand_mentions: 85
         }
       },
       {
         company_name: 'Google',
-        logo_url: 'https://images.unsplash.com/photo-1573804633927-bfcbcd909acd?w=80&h=80&fit=crop',
+        logo_url: 'https://www.google.com/s2/favicons?sz=128&domain=google.com',
         website_url: 'https://google.com',
         geo_overall_score: 91,
         geo_traits: {
-          technical_accessibility: 9.8,
-          content_snippability: 9.2,
-          semantic_relevance: 8.8,
-          topical_authority: 9.2,
-          brand_mentions: 8.6
+          technical_accessibility: 98,
+          content_snippability: 92,
+          semantic_relevance: 88,
+          topical_authority: 92,
+          brand_mentions: 86
         }
       },
       {
         company_name: 'PayPal',
-        logo_url: 'https://images.unsplash.com/photo-1563013544-824ae1d704d3?w=80&h=80&fit=crop',
+        logo_url: 'https://www.google.com/s2/favicons?sz=128&domain=paypal.com',
         website_url: 'https://paypal.com',
         geo_overall_score: 81,
         geo_traits: {
-          technical_accessibility: 8.8,
-          content_snippability: 8.2,
-          semantic_relevance: 7.8,
-          topical_authority: 8.2,
-          brand_mentions: 7.6
+          technical_accessibility: 88,
+          content_snippability: 82,
+          semantic_relevance: 78,
+          topical_authority: 82,
+          brand_mentions: 76
         }
       },
       {
         company_name: 'Microsoft',
-        logo_url: 'https://images.unsplash.com/photo-1625014618427-fbc980b974f5?w=80&h=80&fit=crop',
+        logo_url: 'https://www.google.com/s2/favicons?sz=128&domain=microsoft.com',
         website_url: 'https://microsoft.com',
         geo_overall_score: 86,
         geo_traits: {
-          technical_accessibility: 9.2,
-          content_snippability: 8.6,
-          semantic_relevance: 8.2,
-          topical_authority: 8.8,
-          brand_mentions: 8.2
+          technical_accessibility: 92,
+          content_snippability: 86,
+          semantic_relevance: 82,
+          topical_authority: 88,
+          brand_mentions: 82
         }
       }
     ];
