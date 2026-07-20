@@ -840,82 +840,6 @@ export default function Landing() {
         </div>
       </main>
 
-      {/* 3. Video Walkthrough & Guide (Centered) */}
-      <div className="w-full max-w-4xl space-y-4 relative z-10">
-        <div className="text-center">
-          <h2 className="text-xl font-bold text-slate-800 dark:text-slate-200">Video Walkthrough & Guide</h2>
-          <p className="text-xs text-slate-500 mt-1">Watch our comprehensive platform demonstration to get started.</p>
-        </div>
-        <div className="relative w-full aspect-video rounded-2xl overflow-hidden bg-slate-950 border border-slate-200/50 dark:border-white/10 shadow-2xl">
-          <iframe
-            src={`https://www.youtube.com/embed/${activeVideoId}`}
-            title="Enomai Video Guide"
-            frameBorder="0"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-            referrerPolicy="strict-origin-when-cross-origin"
-            allowFullScreen
-            className="w-full h-full border-0"
-          />
-        </div>
-      </div>
-
-      {/* 4. Platform Preview & Features Slideshow (Carousel) */}
-      <div className="w-full max-w-4xl space-y-4 relative z-10 mt-4">
-        <div className="text-center">
-          <h2 className="text-xl font-bold text-slate-800 dark:text-slate-200">Platform Preview & Features</h2>
-          <p className="text-xs text-slate-500 mt-1">Take a closer look at our Generative Engine Optimization interface.</p>
-        </div>
-        
-        <div className="relative w-full aspect-[4/3] sm:aspect-[16/10] rounded-2xl overflow-hidden bg-slate-900/40 border border-slate-200/50 dark:border-white/10 shadow-2xl p-4 flex flex-col justify-between group">
-          {/* macOS Style Header */}
-          <div className="flex items-center justify-between border-b border-slate-200/10 dark:border-white/5 pb-2 mb-3">
-            <div className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-rose-500/85" />
-              <span className="w-2.5 h-2.5 rounded-full bg-amber-500/85" />
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500/85" />
-            </div>
-            <span className="text-[10px] text-slate-500 font-mono">https://enomai.com/dashboard/preview</span>
-            <div className="w-10" />
-          </div>
-
-          {/* Slides Container - Containment setup to prevent cutting the edges */}
-          <div className="relative flex-1 w-full overflow-hidden rounded-xl bg-slate-950/20 flex items-center justify-center">
-            {[
-              '/slide-2.png',
-              '/slide-3.png',
-              '/slide-4.png'
-            ].map((slideSrc, idx) => (
-              <div
-                key={idx}
-                className={`absolute inset-0 transition-opacity duration-1000 ease-in-out flex items-center justify-center p-2 ${
-                  currentSlideIndex === idx ? 'opacity-100 z-10' : 'opacity-0 z-0'
-                }`}
-              >
-                <img
-                  src={slideSrc}
-                  alt={`Slideshow Screen ${idx + 2}`}
-                  className="max-w-full max-h-full object-contain rounded-lg"
-                />
-              </div>
-            ))}
-          </div>
-
-          {/* Navigation Indicators */}
-          <div className="flex items-center justify-center gap-2 mt-4">
-            {[0, 1, 2].map((idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => setCurrentSlideIndex(idx)}
-                className={`w-2 h-2 rounded-full transition-all ${
-                  currentSlideIndex === idx ? 'bg-primary w-4' : 'bg-slate-500 hover:bg-slate-400'
-                }`}
-              />
-            ))}
-        </div>
-      </div>
-    </div>
-
       {/* 5. Live Brand GEO Audits Carousel */}
       {recentAudits.length > 0 && (
         <div className="w-full max-w-4xl space-y-4 relative z-10 mt-6 animate-fade-in">
@@ -929,7 +853,7 @@ export default function Landing() {
             {/* Left: Custom SVG Radar Chart with Logo/Initials in the center */}
             <div className="relative w-[300px] h-[300px] flex items-center justify-center shrink-0 select-none">
               {/* Center Logo/Initials Wrapper */}
-              <div className="absolute w-16 h-16 rounded-full bg-white dark:bg-slate-900 border border-slate-250 dark:border-white/10 shadow-lg flex items-center justify-center overflow-hidden z-20">
+              <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-16 h-16 rounded-full bg-white dark:bg-slate-900 border border-slate-250 dark:border-white/10 shadow-lg flex items-center justify-center overflow-hidden z-20">
                 {recentAudits[currentAuditIndex].logo_url ? (
                   <img 
                     src={recentAudits[currentAuditIndex].logo_url} 
@@ -1103,6 +1027,84 @@ export default function Landing() {
           </div>
         </div>
       )}
+
+      {/* 3. Video Walkthrough & Guide (Centered) */}
+      <div className="w-full max-w-4xl space-y-4 relative z-10">
+        <div className="text-center">
+          <h2 className="text-xl font-bold text-slate-800 dark:text-slate-200">Video Walkthrough & Guide</h2>
+          <p className="text-xs text-slate-500 mt-1">Watch our comprehensive platform demonstration to get started.</p>
+        </div>
+        <div className="relative w-full aspect-video rounded-2xl overflow-hidden bg-slate-950 border border-slate-200/50 dark:border-white/10 shadow-2xl">
+          <iframe
+            src={`https://www.youtube.com/embed/${activeVideoId}`}
+            title="Enomai Video Guide"
+            frameBorder="0"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            referrerPolicy="strict-origin-when-cross-origin"
+            allowFullScreen
+            className="w-full h-full border-0"
+          />
+        </div>
+      </div>
+
+      {/* 4. Platform Preview & Features Slideshow (Carousel) */}
+      <div className="w-full max-w-4xl space-y-4 relative z-10 mt-4">
+        <div className="text-center">
+          <h2 className="text-xl font-bold text-slate-800 dark:text-slate-200">Platform Preview & Features</h2>
+          <p className="text-xs text-slate-500 mt-1">Take a closer look at our Generative Engine Optimization interface.</p>
+        </div>
+        
+        <div className="relative w-full aspect-[4/3] sm:aspect-[16/10] rounded-2xl overflow-hidden bg-slate-900/40 border border-slate-200/50 dark:border-white/10 shadow-2xl p-4 flex flex-col justify-between group">
+          {/* macOS Style Header */}
+          <div className="flex items-center justify-between border-b border-slate-200/10 dark:border-white/5 pb-2 mb-3">
+            <div className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-rose-500/85" />
+              <span className="w-2.5 h-2.5 rounded-full bg-amber-500/85" />
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500/85" />
+            </div>
+            <span className="text-[10px] text-slate-500 font-mono">https://enomai.com/dashboard/preview</span>
+            <div className="w-10" />
+          </div>
+
+          {/* Slides Container - Containment setup to prevent cutting the edges */}
+          <div className="relative flex-1 w-full overflow-hidden rounded-xl bg-slate-950/20 flex items-center justify-center">
+            {[
+              '/slide-2.png',
+              '/slide-3.png',
+              '/slide-4.png'
+            ].map((slideSrc, idx) => (
+              <div
+                key={idx}
+                className={`absolute inset-0 transition-opacity duration-1000 ease-in-out flex items-center justify-center p-2 ${
+                  currentSlideIndex === idx ? 'opacity-100 z-10' : 'opacity-0 z-0'
+                }`}
+              >
+                <img
+                  src={slideSrc}
+                  alt={`Slideshow Screen ${idx + 2}`}
+                  className="max-w-full max-h-full object-contain rounded-lg"
+                />
+              </div>
+            ))}
+          </div>
+
+          {/* Navigation Indicators */}
+          <div className="flex items-center justify-center gap-2 mt-4">
+            {[0, 1, 2].map((idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => setCurrentSlideIndex(idx)}
+                className={`w-2 h-2 rounded-full transition-all ${
+                  currentSlideIndex === idx ? 'bg-primary w-4' : 'bg-slate-500 hover:bg-slate-400'
+                }`}
+              />
+            ))}
+        </div>
+      </div>
+    </div>
+
+      {/* Carousel moved above walkthrough */}
 
       {/* Closing div for container */}
       </div>
