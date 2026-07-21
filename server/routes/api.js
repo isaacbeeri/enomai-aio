@@ -500,7 +500,8 @@ router.get('/public/recent-audits', async (req, res) => {
       
       // Fallback logo URL generation from the domain name
       let logoUrl = r.logo_url;
-      if (!logoUrl && r.website_url) {
+      const isAbsolute = logoUrl && (logoUrl.startsWith('http://') || logoUrl.startsWith('https://'));
+      if (!isAbsolute && r.website_url) {
         logoUrl = `https://www.google.com/s2/favicons?sz=128&domain=${domain}`;
       }
 

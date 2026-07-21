@@ -853,7 +853,10 @@ export default function Landing() {
             {/* Left: Custom SVG Radar Chart with Logo/Initials in the center */}
             <div className="relative w-[300px] h-[300px] flex items-center justify-center shrink-0 select-none">
               {/* Center Logo/Initials Wrapper */}
-              <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-16 h-16 rounded-full bg-white dark:bg-slate-900 border border-slate-250 dark:border-white/10 shadow-lg flex items-center justify-center overflow-hidden z-20">
+              <div 
+                key={currentAuditIndex}
+                className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-16 h-16 rounded-full bg-white dark:bg-slate-900 border border-slate-250 dark:border-white/10 shadow-lg flex items-center justify-center overflow-hidden z-20"
+              >
                 {recentAudits[currentAuditIndex].logo_url ? (
                   <img 
                     src={recentAudits[currentAuditIndex].logo_url} 
