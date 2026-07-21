@@ -108,15 +108,18 @@ export async function scrapeWebsiteMeta(url) {
     return result;
   }
 
+  if (response.status === 403) {
+    result.crawling_issues.push('Website blocked crawling (403 Forbidden)');
+  } else if (response.status === 429) {
+    result.crawling_issues.push('Rate limited (429)');
+  } else if (response.status >= 400 && response.status !== 404) {
+    result.crawling_issues.push(`Website returned HTTP status ${response.status}`);
+  }
+
   if (response.status === 404) {
     result.is_unreachable = true;
     result.unreachable_reason = 'non_existent';
     result.unreachable_message = `The website at "${hostname}" returned a 404 Not Found error.`;
-    return result;
-  } else if (response.status >= 500) {
-    result.is_unreachable = true;
-    result.unreachable_reason = 'unresponsive';
-    result.unreachable_message = `The website at "${hostname}" returned a server error (HTTP ${response.status}).`;
     return result;
   }
 
