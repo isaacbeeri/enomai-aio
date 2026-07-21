@@ -16,7 +16,8 @@ import {
   Info,
   Loader2,
   Copy,
-  Download
+  Download,
+  RotateCcw
 } from 'lucide-react';
 import { 
   Radar, 
@@ -533,6 +534,13 @@ export default function GEOJourney() {
     }
   };
 
+  const handleRestart = () => {
+    setError('');
+    setUrl('');
+    setResult(null);
+    setLogoUrl('');
+  };
+
   const handleGenerateSolution = async (item, index) => {
     setGeneratingId(index);
     try {
@@ -626,8 +634,24 @@ export default function GEOJourney() {
           </button>
         </form>
         {error && (
-          <div className="mt-4 p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-xs text-red-400">
-            {error}
+          <div className="mt-4 p-5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 animate-fade-in flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="p-2 rounded-lg bg-amber-500/20 text-amber-400 shrink-0 mt-0.5 sm:mt-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h4 className="font-semibold text-sm text-amber-300">Audit Stopped</h4>
+                <p className="text-xs text-amber-200/80 mt-1 leading-relaxed">{error}</p>
+              </div>
+            </div>
+            <button
+              onClick={handleRestart}
+              type="button"
+              className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs transition-all shadow-lg shadow-amber-500/20 shrink-0 flex items-center gap-2"
+            >
+              <RotateCcw className="w-4 h-4" />
+              Restart with Another Website
+            </button>
           </div>
         )}
       </div>

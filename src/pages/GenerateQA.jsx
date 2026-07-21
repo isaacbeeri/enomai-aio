@@ -32,6 +32,8 @@ import {
   Edit2, 
   Save, 
   AlertCircle,
+  AlertTriangle,
+  RotateCcw,
   FileCode,
   FileText
 } from 'lucide-react';
@@ -616,8 +618,22 @@ export default function GenerateQA() {
               </button>
 
               {error && (
-                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-xs text-rose-500 dark:text-rose-400 mt-4 leading-relaxed">
-                  {error}
+                <div className="mt-4 p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 animate-fade-in flex flex-col gap-3">
+                  <div className="flex items-start gap-2.5">
+                    <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+                    <div>
+                      <h4 className="font-semibold text-xs text-amber-300">Generation Stopped</h4>
+                      <p className="text-xs text-amber-200/80 mt-0.5 leading-relaxed">{error}</p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => { setError(''); setUrl(''); }}
+                    type="button"
+                    className="w-full py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs transition-all shadow-sm flex items-center justify-center gap-1.5"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Restart with Another Website
+                  </button>
                 </div>
               )}
             </form>

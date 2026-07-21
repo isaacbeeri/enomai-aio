@@ -447,6 +447,14 @@ router.post('/journey/preview', async (req, res) => {
 
   try {
     const meta = await scrapeWebsiteMeta(url);
+    if (meta.is_unreachable) {
+      return res.status(400).json({
+        error: meta.unreachable_message,
+        is_unreachable: true,
+        reason: meta.unreachable_reason,
+        message: meta.unreachable_message
+      });
+    }
     res.json(meta);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -531,6 +539,14 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
   try {
     // 1. Scrape & Crawl Site HTML
     const meta = await scrapeWebsiteMeta(url);
+    if (meta.is_unreachable) {
+      return res.status(400).json({
+        error: meta.unreachable_message,
+        is_unreachable: true,
+        reason: meta.unreachable_reason,
+        message: meta.unreachable_message
+      });
+    }
     
     // 2. Perform all audits concurrently to minimize response latency and bypass mobile timeouts
     const [geminiAudit, googleAudit, openaiAudit, claudeAudit, copilotAudit] = await Promise.all([

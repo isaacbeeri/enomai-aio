@@ -20,6 +20,26 @@ function cleanTitleToName(title, hostname) {
 // Simple CSS Hex Color Regex
 const HEX_COLOR_REGEX = /#(?:[0-9a-fA-F]{3,4}){1,2}\b/g;
 
+// Common Parked Domain & Domain-For-Sale keywords
+const PARKED_DOMAIN_KEYWORDS = [
+  'domain for sale',
+  'buy this domain',
+  'this domain is for sale',
+  'domain is parked',
+  'parked domain',
+  'domain available for purchase',
+  'inquire about this domain',
+  'hugedomains',
+  'sedo.com',
+  'afternic',
+  'dan.com',
+  'domainmarket',
+  'domainfind',
+  'domain is available',
+  'buy domain',
+  'godaddy.com/domain-parking'
+];
+
 export async function scrapeWebsiteMeta(url) {
   let normalizedUrl = String(url).trim();
   if (!/^https?:\/\//i.test(normalizedUrl)) {
@@ -31,7 +51,13 @@ export async function scrapeWebsiteMeta(url) {
   try {
     hostname = new URL(normalizedUrl).hostname;
   } catch (err) {
-    throw new Error('Invalid URL format');
+    return {
+      hostname: '',
+      company_name: 'Invalid Domain',
+      is_unreachable: true,
+      unreachable_reason: 'invalid_url',
+      unreachable_message: `The URL "${url}" is not a valid web address.`
+    };
   }
 
   const result = {
@@ -41,14 +67,18 @@ export async function scrapeWebsiteMeta(url) {
     primary_color: '#0f172a', // Default Slate-900
     description: '',
     title: '',
-    crawling_issues: []
+    crawling_issues: [],
+    is_unreachable: false,
+    unreachable_reason: null,
+    unreachable_message: null
   };
 
+  let response;
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 10000);
     
-    const response = await fetch(normalizedUrl, {
+    response = await fetch(normalizedUrl, {
       signal: controller.signal,
       headers: {
         'User-Agent': 'Mozilla/5.0 (compatible; GEO-OptiQA-Analyzer/1.0; +http://localhost:5173)'
@@ -57,28 +87,64 @@ export async function scrapeWebsiteMeta(url) {
     });
     
     clearTimeout(timeoutId);
+  } catch (err) {
+    let reason = 'unresponsive';
+    let msg = `The website at "${hostname}" is unresponsive or down.`;
 
-    if (response.status === 403) {
-      result.crawling_issues.push('Website blocked crawling (403 Forbidden)');
-    } else if (response.status === 429) {
-      result.crawling_issues.push('Rate limited (429)');
-    } else if (response.status >= 400) {
-      result.crawling_issues.push(`Website returned HTTP error ${response.status}`);
+    if (err.name === 'AbortError') {
+      reason = 'timeout';
+      msg = `The website at "${hostname}" timed out after 10 seconds.`;
+    } else if (err.code === 'ENOTFOUND' || err.message?.includes('ENOTFOUND') || err.message?.includes('getaddrinfo')) {
+      reason = 'non_existent';
+      msg = `The domain "${hostname}" does not exist or has no DNS records.`;
+    } else if (err.code === 'ECONNREFUSED' || err.message?.includes('ECONNREFUSED')) {
+      reason = 'unresponsive';
+      msg = `The server at "${hostname}" refused the connection.`;
     }
 
-    if (!response.ok) {
-      return result; // return favicon fallbacks
-    }
+    result.is_unreachable = true;
+    result.unreachable_reason = reason;
+    result.unreachable_message = msg;
+    return result;
+  }
 
+  if (response.status === 404) {
+    result.is_unreachable = true;
+    result.unreachable_reason = 'non_existent';
+    result.unreachable_message = `The website at "${hostname}" returned a 404 Not Found error.`;
+    return result;
+  } else if (response.status >= 500) {
+    result.is_unreachable = true;
+    result.unreachable_reason = 'unresponsive';
+    result.unreachable_message = `The website at "${hostname}" returned a server error (HTTP ${response.status}).`;
+    return result;
+  }
+
+  try {
     const html = await response.text();
     const $ = cheerio.load(html);
 
-    // Extract Title
+    // Extract Title & Description
     result.title = $('title').text().trim();
-
-    // Extract Meta Description
     result.description = $('meta[name="description"]').attr('content') || 
                          $('meta[property="og:description"]').attr('content') || '';
+
+    // Check for Parked Domain / Domain for Sale
+    const combinedContent = (
+      result.title + ' ' + 
+      result.description + ' ' + 
+      $('h1').text() + ' ' + 
+      $('body').text().slice(0, 3000)
+    ).toLowerCase();
+
+    const isParked = PARKED_DOMAIN_KEYWORDS.some(kw => combinedContent.includes(kw));
+
+    if (isParked) {
+      result.is_unreachable = true;
+      result.unreachable_reason = 'domain_for_sale';
+      result.unreachable_message = `The domain "${hostname}" appears to be a parked domain or is currently listed for sale.`;
+      return result;
+    }
 
     // Extract Brand Name
     const ogSiteName = $('meta[property="og:site_name"]').attr('content');
@@ -130,15 +196,11 @@ export async function scrapeWebsiteMeta(url) {
     result.logo_url = logoCandidates.find(Boolean) || result.logo_url;
 
     // --- BRAND COLOR EXTRACTION ---
-    // 1. Check meta theme-color
     const themeColor = $('meta[name="theme-color"]').attr('content');
     if (themeColor && themeColor.trim().startsWith('#')) {
       result.primary_color = themeColor.trim();
     } else {
-      // 2. Scan inline styles and internal style sheets for common colors
       const colorCounts = {};
-      
-      // Extract color codes from style tags
       $('style').each((_, style) => {
         const cssText = $(style).html() || '';
         const matches = cssText.match(HEX_COLOR_REGEX) || [];
@@ -150,7 +212,6 @@ export async function scrapeWebsiteMeta(url) {
         });
       });
 
-      // Find the most frequent color
       let topColor = null;
       let maxCount = 0;
       for (const [color, count] of Object.entries(colorCounts)) {
@@ -172,7 +233,9 @@ export async function scrapeWebsiteMeta(url) {
     return result;
 
   } catch (err) {
-    result.crawling_issues.push(err.name === 'AbortError' ? 'Website timeout' : `Connection error: ${err.message}`);
+    result.is_unreachable = true;
+    result.unreachable_reason = 'unresponsive';
+    result.unreachable_message = `The website at "${hostname}" is unreachable: ${err.message}`;
     return result;
   }
 }
