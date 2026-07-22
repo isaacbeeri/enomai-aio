@@ -18,7 +18,9 @@ import {
   Check,
   ArrowUpDown,
   UserPlus,
-  Mail
+  Mail,
+  Share2,
+  Plug
 } from 'lucide-react';
 
 export default function AdminPage() {
@@ -55,6 +57,13 @@ export default function AdminPage() {
   const [resettingUser, setResettingUser] = useState(null);
   const [resetPasswordInput, setResetPasswordInput] = useState('');
   const [resetMessage, setResetMessage] = useState('');
+
+  // LinkedIn Integration States
+  const [linkedinStatus, setLinkedinStatus] = useState({ linked: false });
+  const [testMessage, setTestMessage] = useState('Testing Enomai automated posting!');
+  const [testUrl, setTestUrl] = useState('https://enomai.com');
+  const [publishingTest, setPublishingTest] = useState(false);
+  const [testPublishResult, setTestPublishResult] = useState('');
 
   const handleSort = (field) => {
     if (userSortField === field) {
@@ -137,7 +146,66 @@ export default function AdminPage() {
     fetchLogs();
     fetchStats();
     fetchReports();
+    fetchLinkedinStatus();
+
+    // Check URL parameters for OAuth success/error callbacks
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('linkedin_success')) {
+      alert('Successfully authenticated and linked the Enomai LinkedIn Company Page!');
+      window.history.replaceState({}, document.title, window.location.pathname);
+    } else if (params.get('linkedin_error')) {
+      alert(`LinkedIn Connection Failed: ${params.get('linkedin_error')}`);
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
   }, []);
+
+  const fetchLinkedinStatus = async () => {
+    try {
+      const token = localStorage.getItem('geo_token');
+      const res = await fetch('/api/auth/linkedin/status', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setLinkedinStatus(data);
+      }
+    } catch (err) {
+      console.error('Failed to retrieve LinkedIn status:', err.message);
+    }
+  };
+
+  const handleTestPublish = async (e) => {
+    e.preventDefault();
+    setPublishingTest(true);
+    setTestPublishResult('');
+    try {
+      const token = localStorage.getItem('geo_token');
+      const res = await fetch('/api/auth/linkedin/test-publish', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          message: testMessage,
+          url: testUrl,
+          title: 'Enomai AIO Verification',
+          description: 'Verified automated posting integration'
+        })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setTestPublishResult('Success! Test post has been published to your LinkedIn Company Page.');
+        fetchLinkedinStatus();
+      } else {
+        setTestPublishResult(`Error: ${data.error || 'Failed to post'}`);
+      }
+    } catch (err) {
+      setTestPublishResult(`Error: ${err.message}`);
+    } finally {
+      setPublishingTest(false);
+    }
+  };
 
   const fetchStats = async () => {
     try {
@@ -410,6 +478,17 @@ export default function AdminPage() {
           >
             <Sparkles className="w-4 h-4" />
             <span>GEO Research Agent ({reports.length})</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('integrations')}
+            className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg transition-all shrink-0 ${
+              activeTab === 'integrations' 
+                ? 'bg-white dark:bg-slate-800 text-primary shadow-sm' 
+                : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-300'
+            }`}
+          >
+            <Plug className="w-4 h-4" />
+            <span>Integrations</span>
           </button>
         </div>
       </div>
@@ -846,7 +925,7 @@ export default function AdminPage() {
             </div>
           )}
         </div>
-      ) : (
+      ) : activeTab === 'research' ? (
         /* GEO Research Tab */
         <div className="space-y-6 animate-fade-in">
           {/* Agent Trigger Toolbar */}
@@ -956,6 +1035,103 @@ export default function AdminPage() {
                     )}
                   </tbody>
                 </table>
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* Integrations Tab */
+        <div className="space-y-6 animate-fade-in text-left">
+          <div className="glass-panel p-6 rounded-2xl border border-slate-200 dark:border-white/5 bg-white dark:bg-slate-900/60 shadow-lg space-y-6">
+            <div className="flex items-center gap-3 border-b border-slate-100 dark:border-white/5 pb-4">
+              <div className="p-2.5 bg-blue-500/10 rounded-xl border border-blue-500/20 text-blue-500">
+                <Share2 className="w-6 h-6" />
+              </div>
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white uppercase tracking-wider">LinkedIn Company Page Automation</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Configure automatic page publishing triggers for Enomai search optimization guides.</p>
+              </div>
+            </div>
+
+            {/* Connection Status Panel */}
+            <div className="grid md:grid-cols-2 gap-6">
+              <div className="space-y-4">
+                <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Connection Status</h4>
+                <div className="p-5 rounded-2xl border border-slate-250/60 dark:border-white/5 bg-slate-50 dark:bg-slate-950/30 flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className={`w-3.5 h-3.5 rounded-full ${linkedinStatus.linked ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`} />
+                    <div>
+                      <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">
+                        {linkedinStatus.linked ? 'Linked' : 'Not Connected'}
+                      </span>
+                      {linkedinStatus.linked && (
+                        <span className="text-[10px] font-semibold text-slate-400 block font-mono">
+                          {linkedinStatus.organization_urn}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <button
+                    onClick={() => window.location.href = '/api/auth/linkedin'}
+                    className={`px-4 py-2 text-xs font-bold rounded-xl transition-all shadow-md ${
+                      linkedinStatus.linked 
+                        ? 'border border-slate-250 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 text-slate-650 dark:text-slate-350' 
+                        : 'bg-blue-600 hover:bg-blue-500 text-white shadow-blue-500/20'
+                    }`}
+                  >
+                    {linkedinStatus.linked ? 'Reconnect Page' : 'Connect Enomai Page'}
+                  </button>
+                </div>
+
+                {linkedinStatus.linked && (
+                  <p className="text-[10px] font-semibold text-slate-400 leading-relaxed">
+                    Last Authenticated: {new Date(linkedinStatus.updated_at).toLocaleString()}
+                  </p>
+                )}
+              </div>
+
+              {/* Test Publishing Channel */}
+              <div className="space-y-4">
+                <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Test Publishing Channel</h4>
+                <form onSubmit={handleTestPublish} className="space-y-3">
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Commentary text</label>
+                    <input
+                      type="text"
+                      value={testMessage}
+                      onChange={(e) => setTestMessage(e.target.value)}
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-white/10 rounded-xl py-2.5 px-3 text-xs text-slate-900 dark:text-slate-100 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Article URL attachment (Optional)</label>
+                    <input
+                      type="text"
+                      value={testUrl}
+                      onChange={(e) => setTestUrl(e.target.value)}
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-white/10 rounded-xl py-2.5 px-3 text-xs text-slate-900 dark:text-slate-100 focus:outline-none"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={!linkedinStatus.linked || publishingTest}
+                    className="w-full px-4 py-2.5 bg-primary hover:bg-primary/95 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold rounded-xl transition-all shadow-md"
+                  >
+                    {publishingTest ? 'Publishing Post...' : 'Send Test Publication'}
+                  </button>
+
+                  {testPublishResult && (
+                    <div className={`p-3 rounded-xl text-[11px] leading-relaxed border ${
+                      testPublishResult.startsWith('Success') 
+                        ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400' 
+                        : 'bg-rose-500/10 border-rose-500/20 text-rose-500'
+                    }`}>
+                      {testPublishResult}
+                    </div>
+                  )}
+                </form>
               </div>
             </div>
           </div>

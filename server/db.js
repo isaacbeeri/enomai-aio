@@ -256,6 +256,19 @@ export const initDb = async () => {
     )
   `);
 
+  // 9. Integration Credentials table
+  await dbRun(`
+    CREATE TABLE IF NOT EXISTS integration_credentials (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      provider TEXT UNIQUE,
+      encrypted_token TEXT NOT NULL,
+      iv TEXT NOT NULL,
+      auth_tag TEXT NOT NULL,
+      organization_urn TEXT,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
   console.log('Database tables verified/created successfully.');
 };
 
