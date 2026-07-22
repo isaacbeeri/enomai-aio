@@ -1451,16 +1451,18 @@ Our findings demonstrate a direct correlation between **"proof density"** (the c
 // Redirect to LinkedIn OAuth page
 router.get('/auth/linkedin', (req, res) => {
   const clientId = process.env.LINKEDIN_CLIENT_ID;
-  const redirectUri = encodeURIComponent(process.env.LINKEDIN_REDIRECT_URI);
-  const scope = 'w_member_social,w_organization_social,r_liteprofile';
+  const redirectUri = process.env.LINKEDIN_REDIRECT_URI;
+  console.log('[LINKEDIN AUTH] Initiating redirect. Client ID:', clientId, 'Redirect URI:', redirectUri);
+  const scope = 'w_member_social,w_organization_social';
   const state = Math.random().toString(36).substring(2, 15);
-  const authUrl = `https://www.linkedin.com/oauth/v2/authorization?response_type=code&client_id=${clientId}&redirect_uri=${redirectUri}&state=${state}&scope=${scope}`;
+  const authUrl = `https://www.linkedin.com/oauth/v2/authorization?response_type=code&client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&state=${state}&scope=${scope}`;
   res.redirect(authUrl);
 });
 
 // OAuth Callback handler
 router.get('/auth/linkedin/callback', async (req, res) => {
   const { code, error, error_description } = req.query;
+  console.log('[LINKEDIN CALLBACK] Received request. Code present:', !!code, 'Error:', error, 'Description:', error_description);
   if (error) {
     return res.redirect(`/admin?linkedin_error=${encodeURIComponent(error_description || error)}`);
   }
@@ -1550,6 +1552,46 @@ router.post('/auth/linkedin/test-publish', authenticateUser, async (req, res) =>
   try {
     const response = await publishToLinkedIn(message || 'Test post from Enomai AIO', url, title, description);
     res.json({ success: true, response });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Generate suggested post commentary based on active research report
+router.post('/auth/linkedin/suggest-post', authenticateUser, async (req, res) => {
+  if (req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Access denied: Admin role required.' });
+  }
+
+  try {
+    const report = await dbGet("SELECT * FROM research_reports WHERE status = 'active' ORDER BY id DESC LIMIT 1");
+    if (!report) {
+      return res.status(404).json({ error: 'No active research report found to base suggestion on.' });
+    }
+
+    const sources = JSON.parse(report.source_links || '[]');
+    const linkToShare = sources.length > 0 ? sources[0] : 'https://enomai.com';
+
+    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+    const model = genAI.getGenerativeModel({ model: 'gemini-1.5-pro' });
+    
+    const prompt = `You are a professional social media manager for Enomai.
+Write a compelling, professional LinkedIn post based on the following research report content.
+The post should highlight key insights, be highly engaging for a professional audience, use 2-3 relevant hashtags, and invite users to read the report or learn more.
+
+Report Title: ${report.title}
+Report Summary: ${report.summary}
+Report Content (excerpt): ${report.content.substring(0, 3000)}
+
+Generate ONLY the text for the post commentary. Do not include any intro, outro, markdown block wrappers, or explanation.`;
+
+    const result = await model.generateContent(prompt);
+    const suggestion = result.response.text().trim();
+
+    res.json({
+      suggestion,
+      suggestedUrl: linkToShare
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
