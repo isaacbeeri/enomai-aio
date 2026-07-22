@@ -59,12 +59,13 @@ export default function AdminPage() {
   const [resetMessage, setResetMessage] = useState('');
 
   // LinkedIn Integration States
-  const [linkedinStatus, setLinkedinStatus] = useState({ linked: false });
+  const [linkedinStatus, setLinkedinStatus] = useState({ personal: { linked: false }, company: { linked: false } });
   const [testMessage, setTestMessage] = useState('Testing Enomai automated posting!');
   const [testUrl, setTestUrl] = useState('https://enomai.com');
   const [publishingTest, setPublishingTest] = useState(false);
   const [testPublishResult, setTestPublishResult] = useState('');
   const [generatingSuggestion, setGeneratingSuggestion] = useState(false);
+  const [selectedProvider, setSelectedProvider] = useState('linkedin_personal');
 
   const handleSort = (field) => {
     if (userSortField === field) {
@@ -1075,47 +1076,75 @@ export default function AdminPage() {
                 <Share2 className="w-6 h-6" />
               </div>
               <div>
-                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white uppercase tracking-wider">LinkedIn Company Page Automation</h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">Configure automatic page publishing triggers for Enomai search optimization guides.</p>
+                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white uppercase tracking-wider">LinkedIn Integration Channels</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Configure page publishing triggers for Enomai search optimization guides to either your Company page or Personal profile.</p>
               </div>
             </div>
 
             {/* Connection Status Panel */}
             <div className="grid md:grid-cols-2 gap-6">
-              <div className="space-y-4">
+              <div className="space-y-5">
                 <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Connection Status</h4>
-                <div className="p-5 rounded-2xl border border-slate-250/60 dark:border-white/5 bg-slate-50 dark:bg-slate-950/30 flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className={`w-3.5 h-3.5 rounded-full ${linkedinStatus.linked ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`} />
-                    <div>
-                      <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block">
-                        {linkedinStatus.linked ? 'Linked' : 'Not Connected'}
+                
+                {/* Personal Profile Connection */}
+                <div className="p-4 rounded-xl border border-slate-200 dark:border-white/5 bg-slate-50 dark:bg-slate-950/20 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Personal Profile</span>
+                    <div className={`w-2.5 h-2.5 rounded-full ${linkedinStatus.personal?.linked ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`} />
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block truncate">
+                        {linkedinStatus.personal?.linked ? 'Connected' : 'Not Connected'}
                       </span>
-                      {linkedinStatus.linked && (
-                        <span className="text-[10px] font-semibold text-slate-400 block font-mono">
-                          {linkedinStatus.organization_urn}
+                      {linkedinStatus.personal?.linked && (
+                        <span className="text-[9px] font-semibold text-slate-400 block font-mono truncate">
+                          {linkedinStatus.personal.urn}
                         </span>
                       )}
                     </div>
+                    <button
+                      onClick={() => window.location.href = '/api/auth/linkedin?type=personal'}
+                      className={`px-3 py-1.5 text-[11px] font-bold rounded-lg transition-all ${
+                        linkedinStatus.personal?.linked 
+                          ? 'border border-slate-250 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 text-slate-650 dark:text-slate-350' 
+                          : 'bg-primary hover:bg-primary/90 text-white shadow-md shadow-primary/10'
+                      }`}
+                    >
+                      {linkedinStatus.personal?.linked ? 'Reconnect' : 'Connect Profile'}
+                    </button>
                   </div>
-
-                  <button
-                    onClick={() => window.location.href = '/api/auth/linkedin'}
-                    className={`px-4 py-2 text-xs font-bold rounded-xl transition-all shadow-md ${
-                      linkedinStatus.linked 
-                        ? 'border border-slate-250 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 text-slate-650 dark:text-slate-350' 
-                        : 'bg-blue-600 hover:bg-blue-500 text-white shadow-blue-500/20'
-                    }`}
-                  >
-                    {linkedinStatus.linked ? 'Reconnect Page' : 'Connect Enomai Page'}
-                  </button>
                 </div>
 
-                {linkedinStatus.linked && (
-                  <p className="text-[10px] font-semibold text-slate-400 leading-relaxed">
-                    Last Authenticated: {new Date(linkedinStatus.updated_at).toLocaleString()}
-                  </p>
-                )}
+                {/* Company Page Connection */}
+                <div className="p-4 rounded-xl border border-slate-200 dark:border-white/5 bg-slate-50 dark:bg-slate-950/20 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Company Page</span>
+                    <div className={`w-2.5 h-2.5 rounded-full ${linkedinStatus.company?.linked ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`} />
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block truncate">
+                        {linkedinStatus.company?.linked ? 'Connected' : 'Not Connected'}
+                      </span>
+                      {linkedinStatus.company?.linked && (
+                        <span className="text-[9px] font-semibold text-slate-400 block font-mono truncate">
+                          {linkedinStatus.company.urn}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      onClick={() => window.location.href = '/api/auth/linkedin?type=company'}
+                      className={`px-3 py-1.5 text-[11px] font-bold rounded-lg transition-all ${
+                        linkedinStatus.company?.linked 
+                          ? 'border border-slate-250 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 text-slate-650 dark:text-slate-350' 
+                          : 'bg-blue-650 hover:bg-blue-600 text-white shadow-md shadow-blue-500/10'
+                      }`}
+                    >
+                      {linkedinStatus.company?.linked ? 'Reconnect' : 'Connect Page'}
+                    </button>
+                  </div>
+                </div>
               </div>
 
               {/* Test Publishing Channel */}
@@ -1133,12 +1162,28 @@ export default function AdminPage() {
                 </div>
                 <form onSubmit={handleTestPublish} className="space-y-3">
                   <div>
+                    <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Posting Destination</label>
+                    <select
+                      value={selectedProvider}
+                      onChange={(e) => setSelectedProvider(e.target.value)}
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-white/10 rounded-xl py-2 px-3 text-xs text-slate-900 dark:text-slate-100 focus:outline-none"
+                    >
+                      <option value="linkedin_personal" disabled={!linkedinStatus.personal?.linked}>
+                        LinkedIn Personal Profile {linkedinStatus.personal?.linked ? '(Connected)' : '(Not Connected)'}
+                      </option>
+                      <option value="linkedin_company" disabled={!linkedinStatus.company?.linked}>
+                        LinkedIn Company Page {linkedinStatus.company?.linked ? '(Connected)' : '(Not Connected)'}
+                      </option>
+                    </select>
+                  </div>
+
+                  <div>
                     <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Commentary text</label>
                     <input
                       type="text"
                       value={testMessage}
                       onChange={(e) => setTestMessage(e.target.value)}
-                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-white/10 rounded-xl py-2.5 px-3 text-xs text-slate-900 dark:text-slate-100 focus:outline-none"
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-white/10 rounded-xl py-2 px-3 text-xs text-slate-900 dark:text-slate-100 focus:outline-none"
                     />
                   </div>
 
@@ -1148,13 +1193,13 @@ export default function AdminPage() {
                       type="text"
                       value={testUrl}
                       onChange={(e) => setTestUrl(e.target.value)}
-                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-white/10 rounded-xl py-2.5 px-3 text-xs text-slate-900 dark:text-slate-100 focus:outline-none"
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-white/10 rounded-xl py-2 px-3 text-xs text-slate-900 dark:text-slate-100 focus:outline-none"
                     />
                   </div>
 
                   <button
                     type="submit"
-                    disabled={!linkedinStatus.linked || publishingTest}
+                    disabled={(!linkedinStatus.personal?.linked && !linkedinStatus.company?.linked) || publishingTest}
                     className="w-full px-4 py-2.5 bg-primary hover:bg-primary/95 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold rounded-xl transition-all shadow-md"
                   >
                     {publishingTest ? 'Publishing Post...' : 'Send Test Publication'}
