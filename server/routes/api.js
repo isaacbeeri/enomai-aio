@@ -1582,10 +1582,7 @@ router.get('/auth/linkedin/status', authenticateUser, async (req, res) => {
 });
 
 // Trigger admin test publication
-router.post('/auth/linkedin/test-publish', authenticateUser, async (req, res) => {
-  if (req.user.role !== 'admin') {
-    return res.status(403).json({ error: 'Access denied: Admin role required.' });
-  }
+router.post('/auth/linkedin/test-publish', authenticateUser, verifyAdmin, async (req, res) => {
 
   const { provider, message, url, title, description } = req.body;
   try {
@@ -1597,10 +1594,7 @@ router.post('/auth/linkedin/test-publish', authenticateUser, async (req, res) =>
 });
 
 // Generate suggested post commentary based on active research report
-router.post('/auth/linkedin/suggest-post', authenticateUser, async (req, res) => {
-  if (req.user.role !== 'admin') {
-    return res.status(403).json({ error: 'Access denied: Admin role required.' });
-  }
+router.post('/auth/linkedin/suggest-post', authenticateUser, verifyAdmin, async (req, res) => {
 
   try {
     const report = await dbGet("SELECT * FROM research_reports WHERE status = 'active' ORDER BY id DESC LIMIT 1");
