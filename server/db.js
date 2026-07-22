@@ -5,10 +5,10 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const dbPath = process.env.DATABASE_PATH || path.resolve(__dirname, 'enomai_aio.db');
+let dbPath = process.env.DATABASE_PATH || path.resolve(__dirname, 'enomai_aio.db');
 console.log(`Initializing SQLite database at: ${dbPath}`);
 
-const db = new sqlite3.Database(dbPath, (err) => {
+let db = new sqlite3.Database(dbPath, (err) => {
   if (err) {
     console.error('Error opening database:', err.message);
   } else {
@@ -25,34 +25,66 @@ const db = new sqlite3.Database(dbPath, (err) => {
   }
 });
 
-// Helper to run query inside Promise
-export const dbRun = (sql, params = []) => {
+// Helper to recreate database connection when stale file handle/IO error is encountered
+function recreateDbConnection() {
+  console.log('[DB] Recreating database connection due to stale file handle / disk I/O error.');
+  try {
+    db.close();
+  } catch (e) {}
+  
+  db = new sqlite3.Database(dbPath, (err) => {
+    if (err) {
+      console.error('Error reopening database:', err.message);
+    } else {
+      console.log('Reopened database connection successfully.');
+      db.run('PRAGMA busy_timeout = 30000;');
+      db.run('PRAGMA journal_mode = MEMORY;');
+      db.run('PRAGMA locking_mode = NORMAL;');
+    }
+  });
+}
+
+// Wrapper query runner with automatic retry on stale GCS handles
+function runQueryWithRetry(method, sql, params, attempt = 1) {
   return new Promise((resolve, reject) => {
-    db.run(sql, params, function (err) {
-      if (err) reject(err);
-      else resolve(this);
+    db[method](sql, params, function (err, result) {
+      if (err) {
+        const errMsg = err.message.toLowerCase();
+        if ((errMsg.includes('ioerr') || errMsg.includes('stale') || errMsg.includes('disk i/o')) && attempt < 3) {
+          console.warn(`[DB WARNING] Query failed with IO/Stale handle error: "${err.message}". Reopening DB connection (Attempt ${attempt})...`);
+          recreateDbConnection();
+          setTimeout(() => {
+            runQueryWithRetry(method, sql, params, attempt + 1)
+              .then(resolve)
+              .catch(reject);
+          }, 250);
+        } else {
+          reject(err);
+        }
+      } else {
+        if (method === 'run') {
+          resolve(this);
+        } else {
+          resolve(result);
+        }
+      }
     });
   });
+}
+
+// Helper to run query inside Promise
+export const dbRun = (sql, params = []) => {
+  return runQueryWithRetry('run', sql, params);
 };
 
 // Helper to query all inside Promise
 export const dbAll = (sql, params = []) => {
-  return new Promise((resolve, reject) => {
-    db.all(sql, params, (err, rows) => {
-      if (err) reject(err);
-      else resolve(rows);
-    });
-  });
+  return runQueryWithRetry('all', sql, params);
 };
 
 // Helper to query single row inside Promise
 export const dbGet = (sql, params = []) => {
-  return new Promise((resolve, reject) => {
-    db.get(sql, params, (err, row) => {
-      if (err) reject(err);
-      else resolve(row);
-    });
-  });
+  return runQueryWithRetry('get', sql, params);
 };
 
 // Initialize Schemas
