@@ -1573,7 +1573,7 @@ router.post('/auth/linkedin/suggest-post', authenticateUser, async (req, res) =>
     const linkToShare = sources.length > 0 ? sources[0] : 'https://enomai.com';
 
     const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-    const model = genAI.getGenerativeModel({ model: 'gemini-1.5-pro' });
+    const model = genAI.getGenerativeModel({ model: 'gemini-3.5-flash' });
     
     const prompt = `You are a professional social media manager for Enomai.
 Write a compelling, professional LinkedIn post based on the following research report content.
