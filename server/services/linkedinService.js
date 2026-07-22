@@ -78,9 +78,9 @@ export async function publishToLinkedIn(provider, commentary, articleUrl = null,
     throw new Error('Invalid integration provider specified.');
   }
 
-  const row = await dbGet(SELECT encrypted_token, iv, auth_tag, organization_urn FROM integration_credentials WHERE provider = ?, [provider]);
+  const row = await dbGet('SELECT encrypted_token, iv, auth_tag, organization_urn FROM integration_credentials WHERE provider = ?', [provider]);
   if (!row) {
-    throw new Error(LinkedIn () is not authenticated or connected.);
+    throw new Error('LinkedIn is not authenticated or connected.');
   }
 
   const accessToken = decryptToken(row.encrypted_token, row.iv, row.auth_tag);
