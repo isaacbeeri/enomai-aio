@@ -64,6 +64,7 @@ export default function AdminPage() {
   const [testUrl, setTestUrl] = useState('https://enomai.com');
   const [publishingTest, setPublishingTest] = useState(false);
   const [testPublishResult, setTestPublishResult] = useState('');
+  const [generatingSuggestion, setGeneratingSuggestion] = useState(false);
 
   const handleSort = (field) => {
     if (userSortField === field) {
@@ -204,6 +205,32 @@ export default function AdminPage() {
       setTestPublishResult(`Error: ${err.message}`);
     } finally {
       setPublishingTest(false);
+    }
+  };
+
+  const handleGenerateSuggestion = async () => {
+    setGeneratingSuggestion(true);
+    setTestPublishResult('');
+    try {
+      const token = localStorage.getItem('geo_token');
+      const res = await fetch('/api/auth/linkedin/suggest-post', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        }
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setTestMessage(data.suggestion);
+        setTestUrl(data.suggestedUrl);
+      } else {
+        alert(data.error || 'Failed to generate post suggestion.');
+      }
+    } catch (err) {
+      alert(`Error generating suggestion: ${err.message}`);
+    } finally {
+      setGeneratingSuggestion(false);
     }
   };
 
@@ -1093,7 +1120,17 @@ export default function AdminPage() {
 
               {/* Test Publishing Channel */}
               <div className="space-y-4">
-                <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Test Publishing Channel</h4>
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Test Publishing Channel</h4>
+                  <button
+                    type="button"
+                    onClick={handleGenerateSuggestion}
+                    disabled={generatingSuggestion}
+                    className="text-[10px] font-bold text-primary hover:text-primary/80 disabled:opacity-40 transition-colors uppercase tracking-wide flex items-center gap-1"
+                  >
+                    <span>{generatingSuggestion ? 'Generating...' : '⚡ Generate Suggested Draft'}</span>
+                  </button>
+                </div>
                 <form onSubmit={handleTestPublish} className="space-y-3">
                   <div>
                     <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Commentary text</label>
