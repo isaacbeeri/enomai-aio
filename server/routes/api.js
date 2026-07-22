@@ -1582,11 +1582,33 @@ router.get('/auth/linkedin/status', authenticateUser, async (req, res) => {
 });
 
 // Trigger admin test publication
+// Trigger admin test publication
 router.post('/auth/linkedin/test-publish', authenticateUser, verifyAdmin, async (req, res) => {
-
   const { provider, message, url, title, description } = req.body;
+  
+  let finalTitle = title || 'Enomai AIO Insights';
+  let finalDesc = description || 'Generative Engine Optimization (GEO)';
+
+  if (url) {
+    try {
+      console.log('[LINKEDIN] Scraping metadata for rich URL preview:', url);
+      const meta = await scrapeWebsiteMeta(url);
+      if (meta.title) finalTitle = meta.title;
+      if (meta.description) finalDesc = meta.description;
+      console.log('[LINKEDIN] Scraped Metadata - Title:', finalTitle);
+    } catch (e) {
+      console.warn('[LINKEDIN WARNING] Failed to scrape website metadata, using fallbacks:', e.message);
+    }
+  }
+
   try {
-    const response = await publishToLinkedIn(provider || 'linkedin_personal', message || 'Test post from Enomai AIO', url, title, description);
+    const response = await publishToLinkedIn(
+      provider || 'linkedin_personal', 
+      message || 'Test post from Enomai AIO', 
+      url, 
+      finalTitle, 
+      finalDesc
+    );
     res.json({ success: true, response });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -1617,18 +1639,19 @@ router.post('/auth/linkedin/suggest-post', authenticateUser, verifyAdmin, async 
     const model = genAI.getGenerativeModel({ model: 'gemini-3.5-flash' });
     
     const prompt = `You are a professional social media manager for Enomai.
-Write a compelling, professional, and highly engaging LinkedIn post tailored to promote this link: ${linkToShare}.
+Write a compelling, concise, and highly engaging LinkedIn post tailored to promote this link: ${linkToShare}.
 
 The context of this post is based on the following research report title and summary:
 Report Title: ${report.title}
 Report Summary: ${report.summary}
 
 Your task:
-1. Generate an appealing, scroll-stopping hook that makes users want to click the link.
-2. Highlight a key insight or statistic from the report relevant to the link.
-3. Keep the tone professional but highly engaging, use 2-3 relevant hashtags, and include a clear call-to-action.
+1. Write a short, scroll-stopping hook (1-2 sentences max) that makes users want to click the link.
+2. Focus on the single most interesting issue, statistic, or insight from the report relevant to the link.
+3. Keep the text brief and concise (maximum 60-80 words) to ensure high readability.
 4. Do NOT output the URL inside the text commentary itself (the link is attached separately).
-5. Generate ONLY the commentary text. Do not include intros, outros, markdown block wrappers, or explanation.`;
+5. Enforce that the hashtags "#GEO #AImaster" are appended at the very end of the post, along with 1 other relevant hashtag.
+6. Generate ONLY the commentary text. Do not include intros, outros, markdown block wrappers, or explanation.`;
 
     const result = await model.generateContent(prompt);
     const suggestion = result.response.text().trim();
