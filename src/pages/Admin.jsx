@@ -176,7 +176,7 @@ export default function AdminPage() {
     }
   };
 
-  const handleTestPublish = async (e) => {
+    const handleTestPublish = async (e) => {
     e.preventDefault();
     setPublishingTest(true);
     setTestPublishResult('');
@@ -189,6 +189,7 @@ export default function AdminPage() {
           'Authorization': `Bearer ${token}`
         },
         body: JSON.stringify({
+          provider: selectedProvider,
           message: testMessage,
           url: testUrl,
           title: 'Enomai AIO Verification',
@@ -197,7 +198,7 @@ export default function AdminPage() {
       });
       const data = await res.json();
       if (res.ok) {
-        setTestPublishResult('Success! Test post has been published to your LinkedIn Company Page.');
+        setTestPublishResult(`Success! Test post has been published to your LinkedIn ${selectedProvider === 'linkedin_personal' ? 'Personal Profile' : 'Company Page'}.`);
         fetchLinkedinStatus();
       } else {
         setTestPublishResult(`Error: ${data.error || 'Failed to post'}`);
