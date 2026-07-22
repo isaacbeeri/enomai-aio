@@ -11,6 +11,7 @@ import { fetchSearchSnippet, simulateEngineSearch } from '../services/searchServ
 import { logUserAction } from '../services/auditService.js';
 import { generateMfaSecret, verifyTotp } from '../services/mfaService.js';
 import { runResearchAgent } from '../services/researchAgent.js';
+import { saveLinkedInCredentials, getLinkedInStatus, publishToLinkedIn } from '../services/linkedinService.js';
 
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'geo-optiqa-secret-key-1337';
@@ -1440,6 +1441,113 @@ Our findings demonstrate a direct correlation between **"proof density"** (the c
       sources: JSON.parse(latest.source_links || '[]'),
       created_at: latest.created_at
     });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+// --- LINKEDIN INTEGRATION ROUTES ---
+
+// Redirect to LinkedIn OAuth page
+router.get('/auth/linkedin', (req, res) => {
+  const clientId = process.env.LINKEDIN_CLIENT_ID;
+  const redirectUri = encodeURIComponent(process.env.LINKEDIN_REDIRECT_URI);
+  const scope = 'w_member_social,w_organization_social,r_liteprofile';
+  const state = Math.random().toString(36).substring(2, 15);
+  const authUrl = `https://www.linkedin.com/oauth/v2/authorization?response_type=code&client_id=${clientId}&redirect_uri=${redirectUri}&state=${state}&scope=${scope}`;
+  res.redirect(authUrl);
+});
+
+// OAuth Callback handler
+router.get('/auth/linkedin/callback', async (req, res) => {
+  const { code, error, error_description } = req.query;
+  if (error) {
+    return res.redirect(`/admin?linkedin_error=${encodeURIComponent(error_description || error)}`);
+  }
+  if (!code) {
+    return res.redirect('/admin?linkedin_error=No authorization code provided');
+  }
+
+  try {
+    const clientId = process.env.LINKEDIN_CLIENT_ID;
+    const clientSecret = process.env.LINKEDIN_CLIENT_SECRET;
+    const redirectUri = process.env.LINKEDIN_REDIRECT_URI;
+
+    // Exchange code for Access Token
+    const tokenRes = await fetch('https://www.linkedin.com/oauth/v2/accessToken', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: redirectUri,
+        client_id: clientId,
+        client_secret: clientSecret
+      })
+    });
+
+    if (!tokenRes.ok) {
+      const tokenErr = await tokenRes.text();
+      throw new Error(`Token exchange failed: ${tokenRes.status} - ${tokenErr}`);
+    }
+
+    const tokenData = await tokenRes.json();
+    const accessToken = tokenData.access_token;
+
+    // Try to retrieve managed organization URN
+    const orgRes = await fetch('https://api.linkedin.com/v2/organizationalEntityAcls?q=roleAssignee', {
+      headers: {
+        'Authorization': `Bearer ${accessToken}`,
+        'X-Restli-Protocol-Version': '2.0.0'
+      }
+    });
+
+    let orgUrn = null;
+    if (orgRes.ok) {
+      const orgData = await orgRes.ok ? await orgRes.json() : {};
+      const elements = orgData.elements || [];
+      if (elements.length > 0) {
+        orgUrn = elements[0].organizationalTarget;
+      }
+    }
+
+    // Fallback to environment organization URN if not found dynamically
+    if (!orgUrn && process.env.LINKEDIN_ORG_URN) {
+      orgUrn = process.env.LINKEDIN_ORG_URN;
+    }
+
+    if (!orgUrn) {
+      throw new Error('No linked LinkedIn company page/organization found. Please link a company page in developer portal.');
+    }
+
+    // Save encrypted credentials to database
+    await saveLinkedInCredentials(accessToken, orgUrn);
+
+    res.redirect('/admin?linkedin_success=true');
+  } catch (err) {
+    console.error('LinkedIn OAuth Callback failed:', err.message);
+    res.redirect(`/admin?linkedin_error=${encodeURIComponent(err.message)}`);
+  }
+});
+
+// Check LinkedIn Connection Status
+router.get('/auth/linkedin/status', authenticateUser, async (req, res) => {
+  try {
+    const status = await getLinkedInStatus();
+    res.json(status);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Trigger admin test publication
+router.post('/auth/linkedin/test-publish', authenticateUser, async (req, res) => {
+  if (req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Access denied: Admin role required.' });
+  }
+
+  const { message, url, title, description } = req.body;
+  try {
+    const response = await publishToLinkedIn(message || 'Test post from Enomai AIO', url, title, description);
+    res.json({ success: true, response });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
