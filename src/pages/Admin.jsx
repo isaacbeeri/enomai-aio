@@ -1200,10 +1200,10 @@ export default function AdminPage() {
 
                   <button
                     type="submit"
-                    disabled={(!linkedinStatus.personal?.linked && !linkedinStatus.company?.linked) || publishingTest}
+                    disabled={(!linkedinStatus.personal?.linked && !linkedinStatus.company?.linked) || publishingTest || !testMessage || !testMessage.trim()}
                     className="w-full px-4 py-2.5 bg-primary hover:bg-primary/95 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold rounded-xl transition-all shadow-md"
                   >
-                    {publishingTest ? 'Publishing Post...' : 'Send Test Publication'}
+                    {publishingTest ? 'Publishing Post...' : 'Send Publication'}
                   </button>
 
                   {testPublishResult && (
