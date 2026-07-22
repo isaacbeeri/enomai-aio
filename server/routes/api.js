@@ -1582,22 +1582,59 @@ router.get('/auth/linkedin/status', authenticateUser, async (req, res) => {
 });
 
 // Trigger admin test publication
-// Trigger admin test publication
 router.post('/auth/linkedin/test-publish', authenticateUser, verifyAdmin, async (req, res) => {
   const { provider, message, url, title, description } = req.body;
   
   let finalTitle = title || 'Enomai AIO Insights';
   let finalDesc = description || 'Generative Engine Optimization (GEO)';
+  let finalThumbnail = null;
 
   if (url) {
+    // 1. Domain-specific fallbacks to handle Cloudflare blocked sites gracefully
+    try {
+      const parsedUrl = new URL(url);
+      const host = parsedUrl.hostname.toLowerCase();
+      if (host.includes('arxiv.org')) {
+        finalTitle = 'arXiv Research Paper | Search Optimization';
+        finalDesc = 'Read the scientific research paper analyzing Generative Engine Optimization (GEO) mechanics.';
+        finalThumbnail = 'https://enomai.com/slide-1.png';
+      } else if (host.includes('acm.org')) {
+        finalTitle = 'ACM Digital Library Research Publication';
+        finalDesc = 'Scientific paper on search optimization and AI citation mechanics.';
+        finalThumbnail = 'https://enomai.com/slide-2.png';
+      } else if (host.includes('searchengineland.com')) {
+        finalTitle = 'Search Engine Land | GEO Framework Analysis';
+        finalDesc = 'Industry analysis of Generative Engine Optimization (GEO) and digital discovery visibility.';
+        finalThumbnail = 'https://enomai.com/slide-3.png';
+      } else if (host.includes('enomai.com')) {
+        finalTitle = 'Enomai AIO | Search Optimization Strategy';
+        finalDesc = 'Optimize your brand visibility across Generative AI search engines.';
+        finalThumbnail = 'https://enomai.com/logo.png';
+      }
+    } catch (e) {
+      console.warn('URL parsing failed:', e.message);
+    }
+
+    // 2. Scrape live tags (if not blocked by Cloudflare/DDoS guards)
     try {
       console.log('[LINKEDIN] Scraping metadata for rich URL preview:', url);
       const meta = await scrapeWebsiteMeta(url);
-      if (meta.title) finalTitle = meta.title;
-      if (meta.description) finalDesc = meta.description;
-      console.log('[LINKEDIN] Scraped Metadata - Title:', finalTitle);
+      if (meta.title && !meta.title.toLowerCase().includes('just a moment') && !meta.title.toLowerCase().includes('cloudflare')) {
+        finalTitle = meta.title;
+      }
+      if (meta.description && !meta.description.toLowerCase().includes('just a moment') && !meta.description.toLowerCase().includes('cloudflare')) {
+        finalDesc = meta.description;
+      }
+      if (meta.og_image) {
+        finalThumbnail = meta.og_image;
+      }
     } catch (e) {
-      console.warn('[LINKEDIN WARNING] Failed to scrape website metadata, using fallbacks:', e.message);
+      console.warn('[LINKEDIN WARNING] Live scrape failed, using domain fallbacks:', e.message);
+    }
+
+    // 3. Absolute fallback image URL if none resolved
+    if (!finalThumbnail) {
+      finalThumbnail = 'https://enomai.com/slide-1.png';
     }
   }
 
@@ -1607,7 +1644,8 @@ router.post('/auth/linkedin/test-publish', authenticateUser, verifyAdmin, async 
       message || 'Test post from Enomai AIO', 
       url, 
       finalTitle, 
-      finalDesc
+      finalDesc,
+      finalThumbnail
     );
     res.json({ success: true, response });
   } catch (err) {
