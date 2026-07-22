@@ -1038,7 +1038,8 @@ export default function AdminPage() {
             </div>
           </div>
         </div>
-      ) : (
+      </div>
+    ) : (
         /* Integrations Tab */
         <div className="space-y-6 animate-fade-in text-left">
           <div className="glass-panel p-6 rounded-2xl border border-slate-200 dark:border-white/5 bg-white dark:bg-slate-900/60 shadow-lg space-y-6">
