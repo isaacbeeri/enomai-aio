@@ -1653,6 +1653,9 @@ router.post('/auth/linkedin/test-publish', authenticateUser, verifyAdmin, async 
   }
 });
 
+// Global memory array to track recently suggested URLs and avoid duplicates
+const suggestedUrlsHistory = [];
+
 // Generate suggested post commentary based on active research report
 router.post('/auth/linkedin/suggest-post', authenticateUser, verifyAdmin, async (req, res) => {
   try {
@@ -1662,18 +1665,37 @@ router.post('/auth/linkedin/suggest-post', authenticateUser, verifyAdmin, async 
     }
 
     const sources = JSON.parse(report.source_links || '[]');
-    const enomaiUrls = [
-      'https://enomai.com',
-      'https://enomai.com/journey',
-      'https://enomai.com/research/state-of-geo-2024'
-    ];
-    // Combine and deduplicate
-    const urlPool = [...new Set([...sources, ...enomaiUrls])];
     
-    // Select a random URL from the pool
-    const linkToShare = urlPool[Math.floor(Math.random() * urlPool.length)];
+    // 1. Remove all enomai.com URLs completely
+    const filteredSources = sources.filter(url => !url.toLowerCase().includes('enomai.com'));
+    
+    // 2. Filter out already suggested URLs from the pool
+    let eligibleUrls = filteredSources.filter(url => !suggestedUrlsHistory.includes(url));
+    
+    // 3. If all URLs have been used, clear them from history to allow reuse
+    if (eligibleUrls.length === 0) {
+      eligibleUrls = filteredSources;
+      filteredSources.forEach(url => {
+        const idx = suggestedUrlsHistory.indexOf(url);
+        if (idx > -1) suggestedUrlsHistory.splice(idx, 1);
+      });
+    }
+
+    // 4. Resolve the URL to share (with high-quality fallback if pool is empty)
+    const linkToShare = eligibleUrls.length > 0 
+      ? eligibleUrls[Math.floor(Math.random() * eligibleUrls.length)]
+      : 'https://searchengineland.com/generative-engine-optimization-framework-introduced-research-paper-435855';
+
+    // Record suggested URL in history
+    if (eligibleUrls.length > 0) {
+      suggestedUrlsHistory.push(linkToShare);
+      if (suggestedUrlsHistory.length > 50) {
+        suggestedUrlsHistory.shift();
+      }
+    }
 
     const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+    const model = genAI.getGenerativeModel({ model: 'gemini-3.5-flash' });
     const model = genAI.getGenerativeModel({ model: 'gemini-3.5-flash' });
     
     const prompt = `You are a professional social media manager for Enomai.
