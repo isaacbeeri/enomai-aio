@@ -1595,7 +1595,6 @@ router.post('/auth/linkedin/test-publish', authenticateUser, verifyAdmin, async 
 
 // Generate suggested post commentary based on active research report
 router.post('/auth/linkedin/suggest-post', authenticateUser, verifyAdmin, async (req, res) => {
-
   try {
     const report = await dbGet("SELECT * FROM research_reports WHERE status = 'active' ORDER BY id DESC LIMIT 1");
     if (!report) {
@@ -1603,20 +1602,33 @@ router.post('/auth/linkedin/suggest-post', authenticateUser, verifyAdmin, async 
     }
 
     const sources = JSON.parse(report.source_links || '[]');
-    const linkToShare = sources.length > 0 ? sources[0] : 'https://enomai.com';
+    const enomaiUrls = [
+      'https://enomai.com',
+      'https://enomai.com/journey',
+      'https://enomai.com/research/state-of-geo-2024'
+    ];
+    // Combine and deduplicate
+    const urlPool = [...new Set([...sources, ...enomaiUrls])];
+    
+    // Select a random URL from the pool
+    const linkToShare = urlPool[Math.floor(Math.random() * urlPool.length)];
 
     const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
     const model = genAI.getGenerativeModel({ model: 'gemini-3.5-flash' });
     
     const prompt = `You are a professional social media manager for Enomai.
-Write a compelling, professional LinkedIn post based on the following research report content.
-The post should highlight key insights, be highly engaging for a professional audience, use 2-3 relevant hashtags, and invite users to read the report or learn more.
+Write a compelling, professional, and highly engaging LinkedIn post tailored to promote this link: ${linkToShare}.
 
+The context of this post is based on the following research report title and summary:
 Report Title: ${report.title}
 Report Summary: ${report.summary}
-Report Content (excerpt): ${report.content.substring(0, 3000)}
 
-Generate ONLY the text for the post commentary. Do not include any intro, outro, markdown block wrappers, or explanation.`;
+Your task:
+1. Generate an appealing, scroll-stopping hook that makes users want to click the link.
+2. Highlight a key insight or statistic from the report relevant to the link.
+3. Keep the tone professional but highly engaging, use 2-3 relevant hashtags, and include a clear call-to-action.
+4. Do NOT output the URL inside the text commentary itself (the link is attached separately).
+5. Generate ONLY the commentary text. Do not include intros, outros, markdown block wrappers, or explanation.`;
 
     const result = await model.generateContent(prompt);
     const suggestion = result.response.text().trim();
