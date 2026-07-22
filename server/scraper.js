@@ -195,6 +195,7 @@ export async function scrapeWebsiteMeta(url) {
       }
     };
 
+    result.og_image = resolveUrl(ogImage);
     const logoCandidates = [jsonLdLogo, ogImage, iconHref].filter(Boolean).map(resolveUrl);
     result.logo_url = logoCandidates.find(Boolean) || result.logo_url;
 
@@ -242,3 +243,4 @@ export async function scrapeWebsiteMeta(url) {
     return result;
   }
 }
+

@@ -73,14 +73,14 @@ export async function getLinkedInStatus() {
 }
 
 // Publish to LinkedIn UGC Post API
-export async function publishToLinkedIn(provider, commentary, articleUrl = null, articleTitle = null, articleDesc = null) {
+export async function publishToLinkedIn(provider, commentary, articleUrl = null, articleTitle = null, articleDesc = null, thumbnailUrl = null) {
   if (provider !== 'linkedin_personal' && provider !== 'linkedin_company') {
     throw new Error('Invalid integration provider specified.');
   }
 
-  const row = await dbGet(`SELECT encrypted_token, iv, auth_tag, organization_urn FROM integration_credentials WHERE provider = ?`, [provider]);
+  const row = await dbGet(SELECT encrypted_token, iv, auth_tag, organization_urn FROM integration_credentials WHERE provider = ?, [provider]);
   if (!row) {
-    throw new Error(`LinkedIn (${provider === 'linkedin_personal' ? 'Personal' : 'Company'}) is not authenticated or connected.`);
+    throw new Error(LinkedIn () is not authenticated or connected.);
   }
 
   const accessToken = decryptToken(row.encrypted_token, row.iv, row.auth_tag);
@@ -107,18 +107,26 @@ export async function publishToLinkedIn(provider, commentary, articleUrl = null,
   };
 
   if (articleUrl) {
-    payload.specificContent['com.linkedin.ugc.ShareContent'].media = [
-      {
-        status: 'READY',
-        originalUrl: articleUrl,
-        title: {
-          text: articleTitle || 'Enomai AIO Analysis'
-        },
-        description: {
-          text: articleDesc || 'Generative Engine Optimization Insights'
-        }
+    const mediaObject = {
+      status: 'READY',
+      originalUrl: articleUrl,
+      title: {
+        text: articleTitle || 'Enomai AIO Analysis'
+      },
+      description: {
+        text: articleDesc || 'Generative Engine Optimization Insights'
       }
-    ];
+    };
+
+    if (thumbnailUrl) {
+      mediaObject.thumbnails = [
+        {
+          resolvedUrl: thumbnailUrl
+        }
+      ];
+    }
+
+    payload.specificContent['com.linkedin.ugc.ShareContent'].media = [mediaObject];
   }
 
   const res = await fetch('https://api.linkedin.com/v2/ugcPosts', {
