@@ -1444,6 +1444,8 @@ Our findings demonstrate a direct correlation between **"proof density"** (the c
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
+});
+
 // --- LINKEDIN INTEGRATION ROUTES ---
 
 // Redirect to LinkedIn OAuth page
