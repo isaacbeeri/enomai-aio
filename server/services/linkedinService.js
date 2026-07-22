@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { dbGet, dbRun } from '../db.js';
+import { dbGet, dbRun, dbAll } from '../db.js';
 
 const ALGORITHM = 'aes-256-gcm';
 
@@ -37,48 +37,61 @@ export function decryptToken(encryptedData, ivHex, authTagHex) {
 }
 
 // Save or Update LinkedIn Credentials
-export async function saveLinkedInCredentials(accessToken, organizationUrn) {
+export async function saveLinkedInCredentials(provider, accessToken, targetUrn) {
   const { encryptedData, iv, authTag } = encryptToken(accessToken);
   await dbRun(
     `INSERT INTO integration_credentials (provider, encrypted_token, iv, auth_tag, organization_urn, updated_at)
-     VALUES ('linkedin', ?, ?, ?, ?, CURRENT_TIMESTAMP)
+     VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
      ON CONFLICT(provider) DO UPDATE SET
        encrypted_token = excluded.encrypted_token,
        iv = excluded.iv,
        auth_tag = excluded.auth_tag,
        organization_urn = excluded.organization_urn,
        updated_at = CURRENT_TIMESTAMP`,
-    [encryptedData, iv, authTag, organizationUrn]
+    [provider, encryptedData, iv, authTag, targetUrn]
   );
 }
 
-// Get LinkedIn Connection Status
+// Get LinkedIn Connection Status for both Personal and Company channels
 export async function getLinkedInStatus() {
-  const row = await dbGet(`SELECT organization_urn, updated_at FROM integration_credentials WHERE provider = 'linkedin'`);
-  if (!row) return { linked: false };
-  return { 
-    linked: true, 
-    organization_urn: row.organization_urn,
-    updated_at: row.updated_at
+  const rows = await dbAll(`SELECT provider, organization_urn, updated_at FROM integration_credentials WHERE provider IN ('linkedin_personal', 'linkedin_company')`);
+  
+  const status = {
+    personal: { linked: false },
+    company: { linked: false }
   };
+  
+  rows.forEach(row => {
+    if (row.provider === 'linkedin_personal') {
+      status.personal = { linked: true, urn: row.organization_urn, updated_at: row.updated_at };
+    } else if (row.provider === 'linkedin_company') {
+      status.company = { linked: true, urn: row.organization_urn, updated_at: row.updated_at };
+    }
+  });
+  
+  return status;
 }
 
 // Publish to LinkedIn UGC Post API
-export async function publishToLinkedIn(commentary, articleUrl = null, articleTitle = null, articleDesc = null) {
-  const row = await dbGet(`SELECT encrypted_token, iv, auth_tag, organization_urn FROM integration_credentials WHERE provider = 'linkedin'`);
+export async function publishToLinkedIn(provider, commentary, articleUrl = null, articleTitle = null, articleDesc = null) {
+  if (provider !== 'linkedin_personal' && provider !== 'linkedin_company') {
+    throw new Error('Invalid integration provider specified.');
+  }
+
+  const row = await dbGet(`SELECT encrypted_token, iv, auth_tag, organization_urn FROM integration_credentials WHERE provider = ?`, [provider]);
   if (!row) {
-    throw new Error('LinkedIn is not authenticated or connected.');
+    throw new Error(`LinkedIn (${provider === 'linkedin_personal' ? 'Personal' : 'Company'}) is not authenticated or connected.`);
   }
 
   const accessToken = decryptToken(row.encrypted_token, row.iv, row.auth_tag);
-  const orgUrn = row.organization_urn;
+  const targetUrn = row.organization_urn;
 
-  if (!orgUrn) {
-    throw new Error('Missing LinkedIn Organization URN.');
+  if (!targetUrn) {
+    throw new Error('Missing LinkedIn target URN.');
   }
 
   const payload = {
-    author: orgUrn,
+    author: targetUrn,
     lifecycleState: 'PUBLISHED',
     specificContent: {
       'com.linkedin.ugc.ShareContent': {
@@ -120,7 +133,7 @@ export async function publishToLinkedIn(commentary, articleUrl = null, articleTi
 
   if (!res.ok) {
     const errorText = await res.text();
-    throw new Error(`LinkedIn publishing failed: ${res.status} - ${errorText}`);
+    throw new Error(`LinkedIn publishing failed for ${provider === 'linkedin_personal' ? 'Personal' : 'Company'}: ${res.status} - ${errorText}`);
   }
 
   const data = await res.json();
