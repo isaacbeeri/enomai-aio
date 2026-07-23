@@ -861,7 +861,7 @@ export default function Landing() {
                   <img 
                     src={recentAudits[currentAuditIndex].logo_url} 
                     alt={recentAudits[currentAuditIndex].company_name} 
-                    className="w-12 h-12 object-contain"
+                    className="w-12 h-12 object-contain animate-spin" style={{ animationDuration: '8s' }}
                     onError={(e) => {
                       e.target.style.display = 'none';
                       const initialsDiv = e.target.nextSibling;
@@ -870,8 +870,8 @@ export default function Landing() {
                   />
                 ) : null}
                 <div 
-                  className="w-12 h-12 rounded-full bg-gradient-to-br from-primary to-indigo-500 text-white font-extrabold text-lg flex items-center justify-center shadow-inner"
-                  style={{ display: recentAudits[currentAuditIndex].logo_url ? 'none' : 'flex' }}
+                  className="w-12 h-12 rounded-full bg-gradient-to-br from-primary to-indigo-500 text-white font-extrabold text-lg flex items-center justify-center shadow-inner animate-spin"
+                  style={{ display: recentAudits[currentAuditIndex].logo_url ? 'none' : 'flex', animationDuration: '8s' }}
                 >
                   {(recentAudits[currentAuditIndex].company_name || 'E')[0].toUpperCase()}
                 </div>
