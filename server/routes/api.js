@@ -12,6 +12,7 @@ import { logUserAction } from '../services/auditService.js';
 import { generateMfaSecret, verifyTotp } from '../services/mfaService.js';
 import { runResearchAgent } from '../services/researchAgent.js';
 import { saveLinkedInCredentials, getLinkedInStatus, publishToLinkedIn } from '../services/linkedinService.js';
+import { sendInvitationEmail } from '../services/emailService.js';
 
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'geo-optiqa-secret-key-1337';
@@ -1133,13 +1134,9 @@ router.post('/admin/users/invite', authenticateUser, verifyAdmin, async (req, re
       [usernamePrefix, email, currentMonthStr, mfaSecret]
     );
 
-    // Send invitation email (logged in console / mock)
-    const invitationLink = `https://enomai.com/`;
-    console.log(`\n==================================================`);
-    console.log(`[INVITATION SENT] To: ${email}`);
-    console.log(`Link: ${invitationLink}`);
-    console.log(`Temporary Username: ${usernamePrefix}`);
-    console.log(`==================================================\n`);
+    // Send casual invitation email note
+    await sendInvitationEmail(email);
+
 
     await logUserAction(req.user.id, req.user.email, 'ADMIN_USER_INVITE', {
       invited_user_id: result.lastID,
