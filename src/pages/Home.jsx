@@ -92,7 +92,7 @@ export default function Home() {
             );
           })}
         </div>
-      </div>
+      </section>
 
       {/* Support Section */}
       <div className="grid md:grid-cols-2 gap-6 pt-4">
@@ -173,3 +173,4 @@ export default function Home() {
     </div>
   );
 }
+
