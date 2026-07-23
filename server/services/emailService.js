@@ -1,6 +1,11 @@
+import nodemailer from 'nodemailer';
+
 export async function sendInvitationEmail(toEmail) {
   const inviteUrl = 'https://enomai.com/';
-  
+  const fromEmail = process.env.EMAIL_FROM || process.env.SMTP_USER || 'isaac.beeri@gmail.com';
+  const smtpUser = process.env.SMTP_USER || 'isaac.beeri@gmail.com';
+  const smtpPass = process.env.GMAIL_APP_PASSWORD || process.env.SMTP_PASS;
+
   const htmlContent = `
 <!DOCTYPE html>
 <html>
@@ -24,7 +29,7 @@ export async function sendInvitationEmail(toEmail) {
     <p>You have been invited to access the <strong>Enomai AIO</strong> Generative Engine Optimization platform. Your account is pre-provisioned and ready with complimentary tokens to audit and boost your brand visibility across ChatGPT, Gemini, and Perplexity.</p>
     <p>Click below to claim your account and get started:</p>
     <a href="${inviteUrl}" class="btn" target="_blank">Accept Invitation & Get Started &rarr;</a>
-    <p>If you have any questions, feel free to reply directly to this email or reach out at <a href="mailto:isaacb@teddybear.today">isaacb@teddybear.today</a>.</p>
+    <p>If you have any questions, feel free to reply directly to this email or reach out to Isaac at <a href="mailto:isaac.beeri@gmail.com">isaac.beeri@gmail.com</a>.</p>
     <div class="footer">
       &copy; 2026 Enomai AIO. All rights reserved.
     </div>
@@ -35,7 +40,36 @@ export async function sendInvitationEmail(toEmail) {
 
   const textContent = `You're invited to join Enomai AIO!\n\nHi there,\nYou have been invited to access the Enomai AIO platform. Click the link below to claim your account and get started:\n${inviteUrl}\n\nEnomai AIO Team`;
 
-  // 1. Resend API Dispatch (if RESEND_API_KEY present)
+  // 1. Gmail / Custom SMTP Dispatch
+  if (smtpPass) {
+    try {
+      console.log(`[EMAIL] Dispatching SMTP invitation from ${fromEmail} to ${toEmail}...`);
+      const transporter = nodemailer.createTransport({
+        host: process.env.SMTP_HOST || 'smtp.gmail.com',
+        port: parseInt(process.env.SMTP_PORT || '465'),
+        secure: true,
+        auth: {
+          user: smtpUser,
+          pass: smtpPass
+        }
+      });
+
+      const info = await transporter.sendMail({
+        from: `Isaac Beeri (Enomai AIO) <${fromEmail}>`,
+        to: toEmail,
+        subject: "You're invited to join Enomai AIO 👋",
+        text: textContent,
+        html: htmlContent
+      });
+
+      console.log('[EMAIL SUCCESS] Gmail SMTP sent messageId:', info.messageId);
+      return { success: true, provider: 'smtp', messageId: info.messageId };
+    } catch (err) {
+      console.error('[EMAIL ERROR] SMTP dispatch failed:', err.message);
+    }
+  }
+
+  // 2. Resend API Dispatch (if RESEND_API_KEY present)
   if (process.env.RESEND_API_KEY) {
     try {
       console.log(`[EMAIL] Dispatching Resend email to ${toEmail}...`);
@@ -46,7 +80,7 @@ export async function sendInvitationEmail(toEmail) {
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          from: process.env.EMAIL_FROM || 'Enomai AIO <invites@enomai.com>',
+          from: process.env.EMAIL_FROM || 'Isaac Beeri <isaac.beeri@gmail.com>',
           to: [toEmail],
           subject: "You're invited to join Enomai AIO 👋",
           html: htmlContent,
@@ -61,7 +95,7 @@ export async function sendInvitationEmail(toEmail) {
     }
   }
 
-  // 2. Brevo API Dispatch (if BREVO_API_KEY present)
+  // 3. Brevo API Dispatch (if BREVO_API_KEY present)
   if (process.env.BREVO_API_KEY) {
     try {
       console.log(`[EMAIL] Dispatching Brevo email to ${toEmail}...`);
@@ -72,7 +106,7 @@ export async function sendInvitationEmail(toEmail) {
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          sender: { name: 'Enomai AIO', email: process.env.EMAIL_FROM || 'isaacb@teddybear.today' },
+          sender: { name: 'Isaac Beeri (Enomai AIO)', email: fromEmail },
           to: [{ email: toEmail }],
           subject: "You're invited to join Enomai AIO 👋",
           htmlContent: htmlContent
@@ -86,9 +120,10 @@ export async function sendInvitationEmail(toEmail) {
     }
   }
 
-  // 3. Fallback: Log email details cleanly in server output
+  // 4. Fallback: Log email details cleanly in server output
   console.log(`\n==================================================`);
   console.log(`[CASUAL INVITATION EMAIL GENERATED]`);
+  console.log(`From: Isaac Beeri <${fromEmail}>`);
   console.log(`To: ${toEmail}`);
   console.log(`Subject: You're invited to join Enomai AIO 👋`);
   console.log(`Link: ${inviteUrl}`);
