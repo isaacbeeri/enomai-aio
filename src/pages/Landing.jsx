@@ -381,7 +381,7 @@ export default function Landing() {
             <Sparkles className="w-3.5 h-3.5" />
             Empowering Generative Engine Optimization
           </div>
-          <h1 className="text-3xl md:text-5xl font-extrabold tracking-tight leading-tight bg-gradient-to-r from-slate-900 via-slate-700 to-slate-500 dark:from-white dark:via-slate-100 dark:to-slate-400 bg-clip-text text-transparent">
+          <h1 id="hero-heading" className="text-3xl md:text-5xl font-extrabold tracking-tight leading-tight bg-gradient-to-r from-slate-900 via-slate-700 to-slate-500 dark:from-white dark:via-slate-100 dark:to-slate-400 bg-clip-text text-transparent">
             Build authority for the <span className="bg-gradient-to-r from-primary to-indigo-400 bg-clip-text text-transparent animate-pulse">AI Search era.</span>
           </h1>
         </div>
@@ -416,7 +416,7 @@ export default function Landing() {
                 <Compass className="w-5 h-5 text-primary" />
               </div>
               <div>
-                <h4 className="text-sm font-semibold text-slate-900 dark:text-white">5-Trait GEO Auditing</h4>
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">5-Trait GEO Auditing</h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Validate Accessibility, Citability, and Authority.</p>
               </div>
             </div>
@@ -426,7 +426,7 @@ export default function Landing() {
                 <BrainCircuit className="w-5 h-5 text-primary" />
               </div>
               <div>
-                <h4 className="text-sm font-semibold text-slate-900 dark:text-white">Fact-Checked Q&A</h4>
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Fact-Checked Q&A</h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Automated generation with multi-model validation.</p>
               </div>
             </div>

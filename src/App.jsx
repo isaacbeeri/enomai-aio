@@ -122,7 +122,7 @@ function AuthenticatedLayout({ children }) {
       )}
 
       {/* Sidebar Navigation */}
-      <aside className={`fixed inset-y-0 left-0 w-64 bg-white/95 dark:bg-slate-900/95 lg:bg-white/60 lg:dark:bg-slate-900/60 border-r border-slate-200/80 dark:border-white/5 backdrop-blur-xl flex flex-col z-40 lg:relative lg:translate-x-0 transition-transform duration-300 ease-in-out ${
+      <aside role="complementary" aria-label="Sidebar Navigation" className={`fixed inset-y-0 left-0 w-64 bg-white/95 dark:bg-slate-900/95 lg:bg-white/60 lg:dark:bg-slate-900/60 border-r border-slate-200/80 dark:border-white/5 backdrop-blur-xl flex flex-col z-40 lg:relative lg:translate-x-0 transition-transform duration-300 ease-in-out ${
         sidebarOpen ? 'translate-x-0' : '-translate-x-full'
       }`}>
         <div className="h-16 flex items-center justify-between px-6 border-b border-slate-200/80 dark:border-white/5 w-full">
@@ -183,7 +183,7 @@ function AuthenticatedLayout({ children }) {
           </div>
         </div>
 
-        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+        <nav role="navigation" aria-label="Main Navigation" className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
           {menuItems.map((item) => {
             const Icon = item.icon;
             const isActive = currentPath === item.path;
@@ -267,9 +267,9 @@ function AuthenticatedLayout({ children }) {
         </div>
       </aside>
 
-      <main className="flex-1 flex flex-col relative overflow-y-auto min-w-0">
+      <main id="main-content" role="main" className="flex-1 flex flex-col relative overflow-y-auto min-w-0">
         {/* Mobile Header Bar */}
-        <header className="h-16 border-b border-slate-200/80 dark:border-white/5 bg-white/60 dark:bg-slate-900/60 backdrop-blur-xl flex items-center justify-between px-6 z-20 lg:hidden shrink-0">
+        <header role="banner" className="h-16 border-b border-slate-200/80 dark:border-white/5 bg-white/60 dark:bg-slate-900/60 backdrop-blur-xl flex items-center justify-between px-6 z-20 lg:hidden shrink-0">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setSidebarOpen(true)}
