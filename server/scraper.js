@@ -60,9 +60,12 @@ export async function scrapeWebsiteMeta(url) {
     };
   }
 
+  const rawBrand = hostname.replace(/^www\./, '').split('.')[0];
+  const formattedBrand = rawBrand.charAt(0).toUpperCase() + rawBrand.slice(1);
+
   const result = {
     hostname,
-    company_name: hostname.replace(/^www\./, ''),
+    company_name: formattedBrand,
     logo_url: `https://www.google.com/s2/favicons?domain=${hostname}&sz=128`,
     primary_color: '#0f172a', // Default Slate-900
     description: '',
@@ -73,38 +76,59 @@ export async function scrapeWebsiteMeta(url) {
     unreachable_message: null
   };
 
-  let response;
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 10000);
-    
-    response = await fetch(normalizedUrl, {
-      signal: controller.signal,
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; GEO-OptiQA-Analyzer/1.0; +http://localhost:5173)'
-      },
-      redirect: 'follow'
-    });
-    
-    clearTimeout(timeoutId);
-  } catch (err) {
-    let reason = 'unresponsive';
-    let msg = `The website at "${hostname}" is unresponsive or down.`;
+  const headers = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+    'Accept-Language': 'en-US,en;q=0.9'
+  };
 
-    if (err.name === 'AbortError') {
-      reason = 'timeout';
-      msg = `The website at "${hostname}" timed out after 10 seconds.`;
-    } else if (err.code === 'ENOTFOUND' || err.message?.includes('ENOTFOUND') || err.message?.includes('getaddrinfo')) {
-      reason = 'non_existent';
-      msg = `The domain "${hostname}" does not exist or has no DNS records.`;
-    } else if (err.code === 'ECONNREFUSED' || err.message?.includes('ECONNREFUSED')) {
-      reason = 'unresponsive';
-      msg = `The server at "${hostname}" refused the connection.`;
+  const tryUrls = [
+    normalizedUrl,
+    !hostname.startsWith('www.') ? `https://www.${hostname}` : null,
+    `https://${hostname}/us-en`,
+    `https://${hostname}/en`
+  ].filter(Boolean);
+
+  let response = null;
+  let html = null;
+
+  for (const targetUrl of tryUrls) {
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 8000);
+      
+      const res = await fetch(targetUrl, {
+        signal: controller.signal,
+        headers,
+        redirect: 'follow'
+      });
+      
+      clearTimeout(timeoutId);
+
+      if (res.status === 200) {
+        response = res;
+        html = await res.text();
+        break;
+      } else if (res.status >= 400 && !response) {
+        response = res; // Save last response if 200 not found
+      }
+    } catch (err) {
+      if (err.code === 'ENOTFOUND' || err.message?.includes('ENOTFOUND') || err.message?.includes('getaddrinfo')) {
+        result.is_unreachable = true;
+        result.unreachable_reason = 'non_existent';
+        result.unreachable_message = `The domain "${hostname}" does not exist or has no DNS records.`;
+        return result;
+      }
     }
+  }
 
-    result.is_unreachable = true;
-    result.unreachable_reason = reason;
-    result.unreachable_message = msg;
+  // If no HTML could be fetched or status is non-200, log crawling issue but do not block audit
+  if (!response || !html) {
+    if (response) {
+      result.crawling_issues.push(`Website returned HTTP status ${response.status}`);
+    } else {
+      result.crawling_issues.push('Website blocked direct HTML scraping');
+    }
     return result;
   }
 
@@ -112,19 +136,11 @@ export async function scrapeWebsiteMeta(url) {
     result.crawling_issues.push('Website blocked crawling (403 Forbidden)');
   } else if (response.status === 429) {
     result.crawling_issues.push('Rate limited (429)');
-  } else if (response.status >= 400 && response.status !== 404) {
+  } else if (response.status >= 400) {
     result.crawling_issues.push(`Website returned HTTP status ${response.status}`);
   }
 
-  if (response.status === 404) {
-    result.is_unreachable = true;
-    result.unreachable_reason = 'non_existent';
-    result.unreachable_message = `The website at "${hostname}" returned a 404 Not Found error.`;
-    return result;
-  }
-
   try {
-    const html = await response.text();
     const $ = cheerio.load(html);
 
     // Extract Title & Description
@@ -237,10 +253,6 @@ export async function scrapeWebsiteMeta(url) {
     return result;
 
   } catch (err) {
-    result.is_unreachable = true;
-    result.unreachable_reason = 'unresponsive';
-    result.unreachable_message = `The website at "${hostname}" is unreachable: ${err.message}`;
     return result;
   }
 }
-
