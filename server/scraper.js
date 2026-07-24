@@ -212,7 +212,7 @@ export async function scrapeWebsiteMeta(url) {
     };
 
     result.og_image = resolveUrl(ogImage);
-    const logoCandidates = [jsonLdLogo, ogImage, iconHref].filter(Boolean).map(resolveUrl);
+    const logoCandidates = [jsonLdLogo, iconHref].filter(Boolean).map(resolveUrl);
     result.logo_url = logoCandidates.find(Boolean) || result.logo_url;
 
     // --- BRAND COLOR EXTRACTION ---
