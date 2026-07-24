@@ -1653,72 +1653,90 @@ router.post('/auth/linkedin/test-publish', authenticateUser, verifyAdmin, async 
 // Global memory array to track recently suggested URLs and avoid duplicates
 const suggestedUrlsHistory = [];
 
-// Generate suggested post commentary based on active research report
+// Generate suggested post commentary based on active research report or live Serper search with filters
 router.post('/auth/linkedin/suggest-post', authenticateUser, verifyAdmin, async (req, res) => {
   try {
-    const report = await dbGet("SELECT * FROM research_reports WHERE status = 'active' ORDER BY id DESC LIMIT 1");
-    if (!report) {
-      return res.status(404).json({ error: 'No active research report found to base suggestion on.' });
+    const { customPrompt, category, requireFullStory = true } = req.body || {};
+
+    const baseTopic = customPrompt?.trim() || 'Generative Engine Optimization AI search visibility LLM citation optimization';
+    let searchQuery = baseTopic;
+    if (category === 'research') {
+      searchQuery += ' (research paper OR study OR framework OR analysis)';
+    } else if (category === 'news') {
+      searchQuery += ' (news OR article OR tech news)';
+    } else if (category === 'websites') {
+      searchQuery += ' (blog OR case study OR insights OR guide)';
     }
 
-    const sources = JSON.parse(report.source_links || '[]');
-    
-    // 1. Remove all enomai.com URLs completely
-    const filteredSources = sources.filter(url => !url.toLowerCase().includes('enomai.com'));
-    
-    // 2. Filter out already suggested URLs from the pool
-    let eligibleUrls = filteredSources.filter(url => !suggestedUrlsHistory.includes(url));
-    
-    // 3. If all URLs have been used, clear them from history to allow reuse
-    if (eligibleUrls.length === 0) {
-      eligibleUrls = filteredSources;
-      filteredSources.forEach(url => {
-        const idx = suggestedUrlsHistory.indexOf(url);
-        if (idx > -1) suggestedUrlsHistory.splice(idx, 1);
-      });
-    }
+    // 1. Fetch fresh search results via Serper API
+    let candidates = await fetchSearchSnippet(searchQuery);
 
-    // 4. Resolve the URL to share (with high-quality fallback if pool is empty)
-    const linkToShare = eligibleUrls.length > 0 
-      ? eligibleUrls[Math.floor(Math.random() * eligibleUrls.length)]
-      : 'https://searchengineland.com/generative-engine-optimization-framework-introduced-research-paper-435855';
-
-    // Record suggested URL in history
-    if (eligibleUrls.length > 0) {
-      suggestedUrlsHistory.push(linkToShare);
-      if (suggestedUrlsHistory.length > 50) {
-        suggestedUrlsHistory.shift();
+    const isAbstractOrPaywall = (url) => {
+      if (!url) return true;
+      const u = url.toLowerCase();
+      if (u.includes('enomai.com')) return true;
+      if (requireFullStory) {
+        if (u.includes('arxiv.org/abs/')) return true;
+        if (u.includes('ieee.org/abstract')) return true;
+        if (u.includes('sciencedirect.com/science/article/pii')) return true;
+        if (u.includes('wsj.com') || u.includes('ft.com') || u.includes('bloomberg.com/news')) return true;
       }
+      return false;
+    };
+
+    let eligibleCandidates = (candidates || []).filter(item => item && item.link && !isAbstractOrPaywall(item.link) && !suggestedUrlsHistory.includes(item.link));
+
+    // 2. Fallback to active research report sources if Serper returned no eligible candidates
+    if (eligibleCandidates.length === 0) {
+      const report = await dbGet("SELECT * FROM research_reports WHERE status = 'active' ORDER BY id DESC LIMIT 1");
+      const sources = JSON.parse(report?.source_links || '[]');
+      const fallbackUrls = sources.filter(url => !isAbstractOrPaywall(url));
+      eligibleCandidates = fallbackUrls.map(url => ({ link: url, title: report?.title || 'GEO Research', snippet: report?.summary || '' }));
     }
+
+    // 3. Fallback reset if all candidates were previously suggested
+    if (eligibleCandidates.length === 0 && candidates && candidates.length > 0) {
+      eligibleCandidates = candidates.filter(item => item && item.link && !isAbstractOrPaywall(item.link));
+    }
+
+    const chosen = eligibleCandidates.length > 0
+      ? eligibleCandidates[Math.floor(Math.random() * eligibleCandidates.length)]
+      : null;
+
+    const linkToShare = chosen?.link || 'https://searchengineland.com/generative-engine-optimization-framework-introduced-research-paper-435855';
+
+    // Record in history
+    suggestedUrlsHistory.push(linkToShare);
+    if (suggestedUrlsHistory.length > 50) suggestedUrlsHistory.shift();
 
     const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
     const model = genAI.getGenerativeModel({ model: 'gemini-3.5-flash' });
-    
-    const prompt = `You are a professional social media manager for Enomai.
-Write a compelling, concise, and highly engaging LinkedIn post tailored to promote this link: ${linkToShare}.
 
-The context of this post is based on the following research report title and summary:
-Report Title: ${report.title}
-Report Summary: ${report.summary}
+    const systemPrompt = `You are a professional social media manager for Enomai.
+Write a compelling, concise, and highly engaging LinkedIn post tailored to promote this link: ${linkToShare}.
+${customPrompt ? `Specific Admin Instructions / Focus: "${customPrompt}"` : ''}
+
+Article / Source Context:
+Title: ${chosen?.title || 'Generative Engine Optimization Insights'}
+Snippet / Summary: ${chosen?.snippet || 'Latest research on AI search visibility and LLM citation mechanics.'}
 
 Your task:
 1. Write a short, scroll-stopping hook (1-2 sentences max) that makes users want to click the link.
-2. Focus on the single most interesting issue, statistic, or insight from the report relevant to the link.
+2. Incorporate the admin's custom focus instructions if provided.
 3. Keep the text brief and concise (maximum 60-80 words) to ensure high readability.
 4. Do NOT output the URL inside the text commentary itself (the link is attached separately).
 5. Enforce that the hashtags "#GEO #AImaster" are appended at the very end of the post, along with 1 other relevant hashtag.
 6. Generate ONLY the commentary text. Do not include intros, outros, markdown block wrappers, or explanation.`;
 
-    const result = await model.generateContent(prompt);
+    const result = await model.generateContent(systemPrompt);
     const suggestion = result.response.text().trim();
 
     res.json({
       suggestion,
-      suggestedUrl: linkToShare
+      suggestedUrl: linkToShare,
+      category: category || 'all'
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
-
-export default router;

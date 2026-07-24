@@ -66,6 +66,9 @@ export default function AdminPage() {
   const [testPublishResult, setTestPublishResult] = useState('');
   const [generatingSuggestion, setGeneratingSuggestion] = useState(false);
   const [selectedProvider, setSelectedProvider] = useState('linkedin_personal');
+  const [customDraftPrompt, setCustomDraftPrompt] = useState('');
+  const [draftCategory, setDraftCategory] = useState('all');
+  const [fullStoryOnly, setFullStoryOnly] = useState(true);
 
   const handleSort = (field) => {
     if (userSortField === field) {
@@ -1151,16 +1154,78 @@ export default function AdminPage() {
               {/* Test Publishing Channel */}
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Test Publishing Channel</h4>
+                  <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">LinkedIn Integration Channel</h4>
+                </div>
+
+                {/* Suggested Draft Prompt & Filter Options Panel */}
+                <div className="p-4 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-slate-950/40 space-y-3 shadow-inner">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-primary" />
+                      <span>Suggested Draft Generator Options</span>
+                    </span>
+                    <label className="flex items-center gap-1.5 cursor-pointer text-[10px] font-semibold text-slate-600 dark:text-slate-400 select-none">
+                      <input
+                        type="checkbox"
+                        checked={fullStoryOnly}
+                        onChange={(e) => setFullStoryOnly(e.target.checked)}
+                        className="rounded border-slate-300 dark:border-slate-700 text-primary focus:ring-primary h-3.5 w-3.5"
+                      />
+                      <span>Full Story Only (No Abstracts/Paywalls)</span>
+                    </label>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1">
+                      Admin Search Instructions / Topic Focus (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={customDraftPrompt}
+                      onChange={(e) => setCustomDraftPrompt(e.target.value)}
+                      placeholder="e.g. Focus on latest AI search visibility research & e-commerce trends..."
+                      className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-xl py-2 px-3 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:border-primary shadow-sm"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1.5">
+                      Content Source Category
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        { id: 'all', label: '🌐 All Categories' },
+                        { id: 'research', label: '🔬 Research' },
+                        { id: 'news', label: '📰 News' },
+                        { id: 'websites', label: '💻 Websites' }
+                      ].map((cat) => (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() => setDraftCategory(cat.id)}
+                          className={`px-3 py-1 text-[10px] font-bold rounded-lg transition-all ${
+                            draftCategory === cat.id
+                              ? 'bg-primary text-white shadow-sm'
+                              : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5'
+                          }`}
+                        >
+                          {cat.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
                   <button
                     type="button"
                     onClick={handleGenerateSuggestion}
                     disabled={generatingSuggestion}
-                    className="text-[10px] font-bold text-primary hover:text-primary/80 disabled:opacity-40 transition-colors uppercase tracking-wide flex items-center gap-1"
+                    className="w-full py-2.5 px-3 bg-gradient-to-r from-primary to-indigo-600 hover:from-primary/90 hover:to-indigo-500 text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-1.5 disabled:opacity-50"
                   >
-                    <span>{generatingSuggestion ? 'Generating...' : '⚡ Generate Suggested Draft'}</span>
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>{generatingSuggestion ? 'Discovering & Drafting...' : '⚡ Generate Suggested Draft'}</span>
                   </button>
                 </div>
+
                 <form onSubmit={handleTestPublish} className="space-y-3">
                   <div>
                     <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Posting Destination</label>
