@@ -223,7 +223,12 @@ export default function AdminPage() {
         headers: {
           'Authorization': `Bearer ${token}`,
           'Content-Type': 'application/json'
-        }
+        },
+        body: JSON.stringify({
+          customPrompt: customDraftPrompt,
+          category: draftCategory,
+          requireFullStory: fullStoryOnly
+        })
       });
       const data = await res.json();
       if (res.ok) {
