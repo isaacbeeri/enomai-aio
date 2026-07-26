@@ -1087,8 +1087,8 @@ export default function AdminPage() {
                 <Share2 className="w-6 h-6" />
               </div>
               <div>
-                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white uppercase tracking-wider">LinkedIn Integration Channels</h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">Configure page publishing triggers for Enomai search optimization guides to either your Company page or Personal profile.</p>
+                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white uppercase tracking-wider">Social Media Publishing Channels</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Configure automated social media publishing triggers for Enomai search optimization guides across LinkedIn and Facebook Pages.</p>
               </div>
             </div>
 
@@ -1192,7 +1192,7 @@ export default function AdminPage() {
               {/* Test Publishing Channel */}
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">LinkedIn Integration Channel</h4>
+                  <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Publishing & Drafting Channel</h4>
                 </div>
 
                 {/* Suggested Draft Prompt & Filter Options Panel */}
@@ -1277,6 +1277,9 @@ export default function AdminPage() {
                       </option>
                       <option value="linkedin_company" disabled={!linkedinStatus.company?.linked}>
                         LinkedIn Company Page {linkedinStatus.company?.linked ? '(Connected)' : '(Not Connected)'}
+                      </option>
+                      <option value="facebook_page" disabled={!facebookStatus.linked}>
+                        Facebook Page {facebookStatus.linked ? `(${facebookStatus.pageName || 'Connected'})` : '(Not Connected)'}
                       </option>
                     </select>
                   </div>
