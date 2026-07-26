@@ -11,6 +11,7 @@ import { fetchSearchSnippet, simulateEngineSearch } from '../services/searchServ
 import { logUserAction } from '../services/auditService.js';
 import { generateMfaSecret, verifyTotp } from '../services/mfaService.js';
 import { runResearchAgent } from '../services/researchAgent.js';
+import { getFacebookAuthUrl, exchangeCodeForFacebookPageTokens, saveFacebookCredentials, getFacebookStatus, publishToFacebook } from '../services/facebookService.js';
 import { saveLinkedInCredentials, getLinkedInStatus, publishToLinkedIn } from '../services/linkedinService.js';
 import { sendInvitationEmail } from '../services/emailService.js';
 
@@ -1603,8 +1604,57 @@ router.get('/auth/linkedin/status', authenticateUser, async (req, res) => {
 });
 
 // Trigger admin test publication
+// Facebook OAuth: Redirect to Meta Auth Dialog
+router.get('/auth/facebook', authenticateUser, verifyAdmin, (req, res) => {
+  try {
+    const url = getFacebookAuthUrl();
+    res.redirect(url);
+  } catch (err) {
+    res.redirect(`/admin?facebook_error=${encodeURIComponent(err.message)}`);
+  }
+});
+
+// Facebook OAuth Callback
+router.get('/auth/facebook/callback', async (req, res) => {
+  const { code, error } = req.query;
+  if (error || !code) {
+    return res.redirect(`/admin?facebook_error=${encodeURIComponent(error || 'Authorization denied')}`);
+  }
+  try {
+    const { pages } = await exchangeCodeForFacebookPageTokens(code);
+    if (!pages || pages.length === 0) {
+      return res.redirect(`/admin?facebook_error=${encodeURIComponent('No Facebook Pages found managed by your account.')}`);
+    }
+    const primaryPage = pages[0];
+    await saveFacebookCredentials(primaryPage.id, primaryPage.name, primaryPage.accessToken);
+    res.redirect(`/admin?facebook_success=true`);
+  } catch (err) {
+    console.error('Facebook OAuth Callback failed:', err.message);
+    res.redirect(`/admin?facebook_error=${encodeURIComponent(err.message)}`);
+  }
+});
+
+// Check Facebook Connection Status
+router.get('/auth/facebook/status', authenticateUser, async (req, res) => {
+  try {
+    const status = await getFacebookStatus();
+    res.json(status);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 router.post('/auth/linkedin/test-publish', authenticateUser, verifyAdmin, async (req, res) => {
   const { provider, message, url, title, description } = req.body;
+
+  if (provider === 'facebook_page') {
+    try {
+      const fbRes = await publishToFacebook(message, url);
+      return res.json({ success: true, response: fbRes });
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  }
   
   let finalTitle = title || 'Enomai AIO Insights';
   let finalDesc = description || 'Generative Engine Optimization (GEO)';
