@@ -1690,18 +1690,24 @@ router.post('/auth/linkedin/suggest-post', authenticateUser, verifyAdmin, async 
   try {
     const { customPrompt, category, requireFullStory = true } = req.body || {};
 
-    const baseTopic = customPrompt?.trim() || 'Generative Engine Optimization AI search visibility LLM citation optimization';
-    let searchQuery = baseTopic;
-    if (category === 'research') {
-      searchQuery += ' (research paper OR study OR framework OR analysis)';
-    } else if (category === 'news') {
-      searchQuery += ' (news OR article OR tech news)';
-    } else if (category === 'websites') {
-      searchQuery += ' (blog OR case study OR insights OR guide)';
-    }
+    const hasCustomPrompt = Boolean(customPrompt && customPrompt.trim().length > 0);
+    const userTopic = hasCustomPrompt ? customPrompt.trim() : 'Generative Engine Optimization AI search visibility LLM citation optimization';
 
-    // 1. Fetch fresh search results via Serper API
+    // 1. Build initial targeted query
+    let categoryKeyword = '';
+    if (category === 'research') categoryKeyword = 'research paper study';
+    else if (category === 'news') categoryKeyword = 'news article';
+    else if (category === 'websites') categoryKeyword = 'insights blog';
+
+    let searchQuery = `${userTopic} ${categoryKeyword}`.trim();
+
+    // Fetch search results via Serper
     let candidates = await fetchSearchSnippet(searchQuery);
+
+    // If query with category returned no candidates, retry with raw userTopic
+    if ((!candidates || candidates.length === 0) && categoryKeyword) {
+      candidates = await fetchSearchSnippet(userTopic);
+    }
 
     const isAbstractOrPaywall = (url) => {
       if (!url) return true;
@@ -1718,47 +1724,51 @@ router.post('/auth/linkedin/suggest-post', authenticateUser, verifyAdmin, async 
 
     let eligibleCandidates = (candidates || []).filter(item => item && item.link && !isAbstractOrPaywall(item.link) && !suggestedUrlsHistory.includes(item.link));
 
-    // 2. Fallback to active research report sources if Serper returned no eligible candidates
-    if (eligibleCandidates.length === 0) {
+    if (eligibleCandidates.length === 0 && candidates && candidates.length > 0) {
+      eligibleCandidates = candidates.filter(item => item && item.link && !isAbstractOrPaywall(item.link));
+    }
+
+    // ONLY fallback to research_reports IF no custom prompt was provided by the admin!
+    if (eligibleCandidates.length === 0 && !hasCustomPrompt) {
       const report = await dbGet("SELECT * FROM research_reports WHERE status = 'active' ORDER BY id DESC LIMIT 1");
       const sources = JSON.parse(report?.source_links || '[]');
       const fallbackUrls = sources.filter(url => !isAbstractOrPaywall(url));
       eligibleCandidates = fallbackUrls.map(url => ({ link: url, title: report?.title || 'GEO Research', snippet: report?.summary || '' }));
     }
 
-    // 3. Fallback reset if all candidates were previously suggested
-    if (eligibleCandidates.length === 0 && candidates && candidates.length > 0) {
-      eligibleCandidates = candidates.filter(item => item && item.link && !isAbstractOrPaywall(item.link));
-    }
-
     const chosen = eligibleCandidates.length > 0
       ? eligibleCandidates[Math.floor(Math.random() * eligibleCandidates.length)]
       : null;
 
-    const linkToShare = chosen?.link || 'https://searchengineland.com/generative-engine-optimization-framework-introduced-research-paper-435855';
+    const linkToShare = chosen?.link || (hasCustomPrompt ? `https://www.google.com/search?q=${encodeURIComponent(userTopic)}` : 'https://searchengineland.com/generative-engine-optimization-framework-introduced-research-paper-435855');
 
     // Record in history
-    suggestedUrlsHistory.push(linkToShare);
-    if (suggestedUrlsHistory.length > 50) suggestedUrlsHistory.shift();
+    if (linkToShare && !linkToShare.includes('google.com/search')) {
+      suggestedUrlsHistory.push(linkToShare);
+      if (suggestedUrlsHistory.length > 50) suggestedUrlsHistory.shift();
+    }
 
     const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
     const model = genAI.getGenerativeModel({ model: 'gemini-3.5-flash' });
 
-    const systemPrompt = `You are a professional social media manager for Enomai.
-Write a compelling, concise, and highly engaging LinkedIn post tailored to promote this link: ${linkToShare}.
-${customPrompt ? `Specific Admin Instructions / Focus: "${customPrompt}"` : ''}
+    const systemPrompt = `You are a professional social media manager.
+Your mandate is to write a compelling, scroll-stopping LinkedIn post strictly focused on the following topic:
 
-Article / Source Context:
-Title: ${chosen?.title || 'Generative Engine Optimization Insights'}
-Snippet / Summary: ${chosen?.snippet || 'Latest research on AI search visibility and LLM citation mechanics.'}
+TOPIC / ADMIN INSTRUCTIONS:
+"${userTopic}"
+
+${chosen ? `Source Article to Feature & Link:
+Title: ${chosen.title}
+Link: ${linkToShare}
+Snippet / Summary: ${chosen.snippet}` : `Feature Link: ${linkToShare}`}
 
 Your task:
-1. Write a short, scroll-stopping hook (1-2 sentences max) that makes users want to click the link.
-2. Incorporate the admin's custom focus instructions if provided.
+1. The commentary MUST be 100% focused on the topic: "${userTopic}". Do NOT write about unrelated topics (such as GEO or SEO) unless the topic specifically mentions them.
+2. Write a short, scroll-stopping hook (1-2 sentences max) that introduces the key outcome or insight.
 3. Keep the text brief and concise (maximum 60-80 words) to ensure high readability.
 4. Do NOT output the URL inside the text commentary itself (the link is attached separately).
-5. Enforce that the hashtags "#GEO #AImaster" are appended at the very end of the post, along with 1 other relevant hashtag.
-6. Generate ONLY the commentary text. Do not include intros, outros, markdown block wrappers, or explanation.`;
+5. Append relevant hashtags at the very end of the post.
+6. Output ONLY the commentary text. Do not include intros, outros, markdown block wrappers, or explanation.`;
 
     const result = await model.generateContent(systemPrompt);
     const suggestion = result.response.text().trim();
