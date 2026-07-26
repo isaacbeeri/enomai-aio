@@ -157,10 +157,16 @@ export default function AdminPage() {
     // Check URL parameters for OAuth success/error callbacks
     const params = new URLSearchParams(window.location.search);
     if (params.get('linkedin_success')) {
-      alert('Successfully authenticated and linked the Enomai LinkedIn Company Page!');
+      alert('Successfully authenticated and linked LinkedIn channel!');
       window.history.replaceState({}, document.title, window.location.pathname);
     } else if (params.get('linkedin_error')) {
       alert(`LinkedIn Connection Failed: ${params.get('linkedin_error')}`);
+      window.history.replaceState({}, document.title, window.location.pathname);
+    } else if (params.get('facebook_success')) {
+      alert('Successfully connected Facebook Page to Enomai!');
+      window.history.replaceState({}, document.title, window.location.pathname);
+    } else if (params.get('facebook_error')) {
+      alert(`Facebook Connection Failed: ${params.get('facebook_error')}`);
       window.history.replaceState({}, document.title, window.location.pathname);
     }
   }, []);
