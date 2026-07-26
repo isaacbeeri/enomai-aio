@@ -13,7 +13,7 @@ export function getFacebookAuthUrl() {
     throw new Error('FACEBOOK_APP_ID is not configured in GCP Secret Manager.');
   }
 
-  const scope = 'public_profile,pages_show_list,pages_read_engagement,pages_manage_posts';
+  const scope = 'public_profile,pages_show_list,pages_manage_posts';
   const cleanRedirectUri = redirectUri.trim();
 
   return `https://www.facebook.com/${GRAPH_API_VERSION}/dialog/oauth?client_id=${appId}&redirect_uri=${encodeURIComponent(cleanRedirectUri)}&scope=${encodeURIComponent(scope)}&response_type=code&state=fb_connect_admin`;
