@@ -168,7 +168,7 @@ export default function AdminPage() {
   const fetchLinkedinStatus = async () => {
     try {
       const token = localStorage.getItem('geo_token');
-      fetch('/api/auth/facebook/status', { headers: { 'Authorization': Bearer ${token} } }).then(r => r.json()).then(d => setFacebookStatus(d)).catch(console.error);
+      fetch('/api/auth/facebook/status', { headers: { 'Authorization': `Bearer ${token}` } }).then(r => r.json()).then(d => setFacebookStatus(d)).catch(console.error);
       const res = await fetch('/api/auth/linkedin/status', {
         headers: { 'Authorization': `Bearer ${token}` }
       });
