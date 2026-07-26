@@ -623,7 +623,7 @@ export default function GenerateQA() {
                     <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
                     <div>
                       <h4 className="font-semibold text-xs text-amber-300">Generation Stopped</h4>
-                      <p className="text-xs text-amber-200/80 mt-0.5 leading-relaxed">{error}</p>
+                      <p className="text-xs text-amber-200/80 mt-0.5 leading-relaxed">{String(error).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()}</p>
                     </div>
                   </div>
                   <button

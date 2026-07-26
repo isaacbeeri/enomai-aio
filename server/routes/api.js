@@ -448,7 +448,15 @@ router.post('/journey/preview', async (req, res) => {
   if (!url) return res.status(400).json({ error: 'URL is required' });
 
   try {
-    const meta = await scrapeWebsiteMeta(url);
+    let meta;
+    try {
+      meta = await scrapeWebsiteMeta(url);
+    } catch (e) {
+      meta = { is_unreachable: true, company_name: extractDomain(url) };
+    }
+    if (meta.is_unreachable && !meta.company_name) {
+      meta.company_name = extractDomain(url);
+    }
     if (meta.is_unreachable) {
       return res.status(400).json({
         error: meta.unreachable_message,
@@ -541,7 +549,15 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
 
   try {
     // 1. Scrape & Crawl Site HTML
-    const meta = await scrapeWebsiteMeta(url);
+    let meta;
+    try {
+      meta = await scrapeWebsiteMeta(url);
+    } catch (e) {
+      meta = { is_unreachable: true, company_name: extractDomain(url) };
+    }
+    if (meta.is_unreachable && !meta.company_name) {
+      meta.company_name = extractDomain(url);
+    }
     if (meta.is_unreachable) {
       return res.status(400).json({
         error: meta.unreachable_message,
@@ -744,7 +760,15 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
   if (!url) return res.status(400).json({ error: 'URL is required' });
 
   try {
-    const meta = await scrapeWebsiteMeta(url);
+    let meta;
+    try {
+      meta = await scrapeWebsiteMeta(url);
+    } catch (e) {
+      meta = { is_unreachable: true, company_name: extractDomain(url) };
+    }
+    if (meta.is_unreachable && !meta.company_name) {
+      meta.company_name = extractDomain(url);
+    }
     const isPremium = req.user.is_premium === 1;
     const maxQuestions = isPremium ? 50 : 10;
     const finalNumQuestions = Math.min(maxQuestions, Math.max(1, parseInt(num_questions) || 3));
@@ -1615,7 +1639,15 @@ router.post('/auth/linkedin/test-publish', authenticateUser, verifyAdmin, async 
     // 2. Scrape live tags (if not blocked by Cloudflare/DDoS guards)
     try {
       console.log('[LINKEDIN] Scraping metadata for rich URL preview:', url);
-      const meta = await scrapeWebsiteMeta(url);
+      let meta;
+    try {
+      meta = await scrapeWebsiteMeta(url);
+    } catch (e) {
+      meta = { is_unreachable: true, company_name: extractDomain(url) };
+    }
+    if (meta.is_unreachable && !meta.company_name) {
+      meta.company_name = extractDomain(url);
+    }
       if (meta.title && !meta.title.toLowerCase().includes('just a moment') && !meta.title.toLowerCase().includes('cloudflare')) {
         finalTitle = meta.title;
       }
