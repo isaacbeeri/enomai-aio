@@ -1608,28 +1608,37 @@ router.get('/auth/linkedin/status', authenticateUser, async (req, res) => {
 router.get('/auth/facebook', (req, res) => {
   try {
     const url = getFacebookAuthUrl();
+    console.log('[FACEBOOK AUTH] Redirecting to Meta Auth URL:', url);
     res.redirect(url);
   } catch (err) {
+    console.error('[FACEBOOK AUTH ERROR]:', err.message);
     res.redirect(`/admin?facebook_error=${encodeURIComponent(err.message)}`);
   }
 });
 
 // Facebook OAuth Callback
 router.get('/auth/facebook/callback', async (req, res) => {
-  const { code, error } = req.query;
-  if (error || !code) {
-    return res.redirect(`/admin?facebook_error=${encodeURIComponent(error || 'Authorization denied')}`);
+  console.log('[FACEBOOK CALLBACK] Query params received:', JSON.stringify(req.query));
+  const { code, error, error_reason, error_description } = req.query;
+  
+  if (error || error_reason || !code) {
+    const detail = error_description || error_reason || error || 'Authorization denied';
+    console.error('[FACEBOOK CALLBACK REJECTED]:', detail);
+    return res.redirect(`/admin?facebook_error=${encodeURIComponent(detail)}`);
   }
+
   try {
     const { pages } = await exchangeCodeForFacebookPageTokens(code);
+    console.log('[FACEBOOK CALLBACK] Pages found:', pages.length);
     if (!pages || pages.length === 0) {
       return res.redirect(`/admin?facebook_error=${encodeURIComponent('No Facebook Pages found managed by your account.')}`);
     }
     const primaryPage = pages[0];
+    console.log('[FACEBOOK CALLBACK] Selected Primary Page:', primaryPage.name, primaryPage.id);
     await saveFacebookCredentials(primaryPage.id, primaryPage.name, primaryPage.accessToken);
     res.redirect(`/admin?facebook_success=true`);
   } catch (err) {
-    console.error('Facebook OAuth Callback failed:', err.message);
+    console.error('[FACEBOOK CALLBACK EXCEPTION]:', err.message);
     res.redirect(`/admin?facebook_error=${encodeURIComponent(err.message)}`);
   }
 });
