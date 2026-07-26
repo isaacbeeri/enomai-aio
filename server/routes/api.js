@@ -1605,7 +1605,7 @@ router.get('/auth/linkedin/status', authenticateUser, async (req, res) => {
 
 // Trigger admin test publication
 // Facebook OAuth: Redirect to Meta Auth Dialog
-router.get('/auth/facebook', authenticateUser, verifyAdmin, (req, res) => {
+router.get('/auth/facebook', (req, res) => {
   try {
     const url = getFacebookAuthUrl();
     res.redirect(url);
