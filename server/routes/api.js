@@ -1647,7 +1647,14 @@ router.get('/auth/facebook/callback', async (req, res) => {
 });
 
 // Check Facebook Connection Status
-
+router.get('/auth/facebook/status', authenticateUser, async (req, res) => {
+  try {
+    const status = await getFacebookStatus();
+    res.json(status);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
 
 // Facebook Personal Profile OAuth: Redirect to Meta Auth Dialog
 router.get('/auth/facebook-personal', (req, res) => {
