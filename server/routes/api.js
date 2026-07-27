@@ -1604,8 +1604,11 @@ router.get('/auth/linkedin/status', authenticateUser, async (req, res) => {
 });
 
 // Trigger admin test publication
-// Facebook OAuth: Redirect to Meta Auth Dialog
+// Facebook OAuth: Redirect to Meta Auth Dialog (no-cache headers to prevent browser 302 caching)
 router.get('/auth/facebook', (req, res) => {
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
   try {
     const url = getFacebookAuthUrl();
     console.log('[FACEBOOK AUTH] Redirecting to Meta Auth URL:', url);

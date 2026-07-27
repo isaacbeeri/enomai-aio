@@ -15,8 +15,9 @@ export function getFacebookAuthUrl() {
 
   const scope = 'public_profile,pages_show_list,pages_manage_posts';
   const cleanRedirectUri = redirectUri.trim();
+  const timestamp = Date.now();
 
-  return `https://www.facebook.com/${GRAPH_API_VERSION}/dialog/oauth?client_id=${appId}&redirect_uri=${encodeURIComponent(cleanRedirectUri)}&scope=${encodeURIComponent(scope)}&response_type=code&state=fb_connect_admin`;
+  return `https://www.facebook.com/${GRAPH_API_VERSION}/dialog/oauth?client_id=${appId}&redirect_uri=${encodeURIComponent(cleanRedirectUri)}&scope=${encodeURIComponent(scope)}&response_type=code&state=fb_${timestamp}`;
 }
 
 export async function exchangeCodeForFacebookPageTokens(code) {
