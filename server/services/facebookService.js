@@ -14,7 +14,7 @@ export function getFacebookAuthUrl() {
     throw new Error('FACEBOOK_APP_ID is not configured in GCP Secret Manager.');
   }
 
-  const scope = 'public_profile,pages_show_list';
+  const scope = 'public_profile,pages_show_list,pages_manage_posts';
   const cleanRedirectUri = redirectUri.trim();
   const timestamp = Date.now();
 
