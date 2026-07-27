@@ -21,13 +21,15 @@ export function getFacebookAuthUrl() {
 }
 
 export async function exchangeCodeForFacebookPageTokens(code) {
-  const appId = process.env.FACEBOOK_APP_ID;
-  const appSecret = process.env.FACEBOOK_APP_SECRET;
-  const redirectUri = process.env.FACEBOOK_REDIRECT_URI || 'https://enomai.com/api/auth/facebook/callback';
+  const appId = (process.env.FACEBOOK_APP_ID || '').trim();
+  const appSecret = (process.env.FACEBOOK_APP_SECRET || '').trim();
+  const redirectUri = (process.env.FACEBOOK_REDIRECT_URI || 'https://enomai.com/api/auth/facebook/callback').trim();
 
   if (!appId || !appSecret) {
     throw new Error('FACEBOOK_APP_ID or FACEBOOK_APP_SECRET missing.');
   }
+
+  console.log('[FB EXCHANGE] App ID:', appId, 'Secret Length:', appSecret.length, 'Redirect URI:', redirectUri);
 
   // 1. Exchange auth code for Short-Lived User Access Token
   const tokenUrl = `https://graph.facebook.com/${GRAPH_API_VERSION}/oauth/access_token?` + new URLSearchParams({
@@ -41,6 +43,7 @@ export async function exchangeCodeForFacebookPageTokens(code) {
   const tokenData = await tokenRes.json();
 
   if (tokenData.error) {
+    console.error('[FB TOKEN EXCHANGE ERROR RESPONSE]:', JSON.stringify(tokenData.error));
     throw new Error(tokenData.error.message || 'Failed to exchange Facebook OAuth code.');
   }
 
@@ -64,6 +67,7 @@ export async function exchangeCodeForFacebookPageTokens(code) {
   const pagesData = await pagesRes.json();
 
   if (pagesData.error) {
+    console.error('[FB PAGES FETCH ERROR RESPONSE]:', JSON.stringify(pagesData.error));
     throw new Error(pagesData.error.message || 'Failed to fetch user Facebook Pages.');
   }
 
