@@ -1265,6 +1265,61 @@ export default function AdminPage() {
                     </div>
                   </div>
 
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 mb-1.5">
+                      Time Frame Filter
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        { id: 'any', label: '🌐 Any Time' },
+                        { id: '24h', label: '⚡ Last 24 Hours' },
+                        { id: '7d', label: '📅 Last 7 Days' },
+                        { id: '1m', label: '📆 Last Month' },
+                        { id: 'custom', label: '🗓️ Custom Range' }
+                      ].map((tf) => (
+                        <button
+                          key={tf.id}
+                          type="button"
+                          onClick={() => setDraftTimeframe(tf.id)}
+                          className={`px-3 py-1 text-[10px] font-bold rounded-lg transition-all ${
+                            draftTimeframe === tf.id
+                              ? 'bg-primary text-white shadow-sm'
+                              : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5'
+                          }`}
+                        >
+                          {tf.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {draftTimeframe === 'custom' && (
+                    <div className="grid grid-cols-2 gap-3 pt-1">
+                      <div>
+                        <label className="block text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-1">
+                          Start Date
+                        </label>
+                        <input
+                          type="date"
+                          value={customStartDate}
+                          onChange={(e) => setCustomStartDate(e.target.value)}
+                          className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-xl py-1.5 px-2.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-primary shadow-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-1">
+                          End Date
+                        </label>
+                        <input
+                          type="date"
+                          value={customEndDate}
+                          onChange={(e) => setCustomEndDate(e.target.value)}
+                          className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-xl py-1.5 px-2.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-primary shadow-sm"
+                        />
+                      </div>
+                    </div>
+                  )}
+
                   <button
                     type="button"
                     onClick={handleGenerateSuggestion}
