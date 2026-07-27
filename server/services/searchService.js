@@ -6,7 +6,7 @@ import OpenAI from 'openai';
 
 const getSerperKey = () => process.env.SERPER_API_KEY;
 
-export async function fetchSearchSnippet(query) {
+export async function fetchSearchSnippet(query, tbsParam = null) {
   const apiKey = getSerperKey();
   if (!apiKey) {
     console.warn('SERPER_API_KEY is not configured. Returning dummy search results.');
@@ -17,13 +17,18 @@ export async function fetchSearchSnippet(query) {
   }
 
   try {
+    const payload = { q: query, num: 10 };
+    if (tbsParam) {
+      payload.tbs = tbsParam;
+    }
+
     const response = await fetch('https://google.serper.dev/search', {
       method: 'POST',
       headers: {
         'X-API-KEY': apiKey,
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify({ q: query, num: 8 })
+      body: JSON.stringify(payload)
     });
     
     if (!response.ok) {
