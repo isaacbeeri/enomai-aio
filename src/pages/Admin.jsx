@@ -214,7 +214,11 @@ export default function AdminPage() {
       });
       const data = await res.json();
       if (res.ok) {
-        setTestPublishResult(`Success! Test post has been published to your LinkedIn ${selectedProvider === 'linkedin_personal' ? 'Personal Profile' : 'Company Page'}.`);
+        let destLabel = 'LinkedIn Personal Profile';
+        if (selectedProvider === 'linkedin_company') destLabel = 'LinkedIn Company Page';
+        else if (selectedProvider === 'facebook_page') destLabel = 'Facebook Page';
+        else if (selectedProvider === 'facebook_personal') destLabel = 'Facebook Personal Profile';
+        setTestPublishResult(`Success! Post has been published to your ${destLabel}.`);
         fetchLinkedinStatus();
       } else {
         setTestPublishResult(`Error: ${data.error || 'Failed to post'}`);
