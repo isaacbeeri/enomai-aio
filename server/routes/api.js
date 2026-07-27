@@ -1750,7 +1750,7 @@ const suggestedUrlsHistory = [];
 // Generate suggested post commentary based on active research report or live Serper search with filters
 router.post('/auth/linkedin/suggest-post', authenticateUser, verifyAdmin, async (req, res) => {
   try {
-    const { customPrompt, category, requireFullStory = true } = req.body || {};
+    const { customPrompt, category, timeframe, startDate, endDate, requireFullStory = true } = req.body || {};
 
     const hasCustomPrompt = Boolean(customPrompt && customPrompt.trim().length > 0);
     const userTopic = hasCustomPrompt ? customPrompt.trim() : 'Generative Engine Optimization AI search visibility LLM citation optimization';
@@ -1763,12 +1763,31 @@ router.post('/auth/linkedin/suggest-post', authenticateUser, verifyAdmin, async 
 
     let searchQuery = `${userTopic} ${categoryKeyword}`.trim();
 
-    // Fetch search results via Serper
-    let candidates = await fetchSearchSnippet(searchQuery);
+    // Determine Serper tbs parameter for timeframe
+    let tbsParam = null;
+    if (timeframe === '24h') tbsParam = 'qdr:d';
+    else if (timeframe === '7d') tbsParam = 'qdr:w';
+    else if (timeframe === '1m') tbsParam = 'qdr:m';
+    else if (timeframe === 'custom' && (startDate || endDate)) {
+      const formatSerperDate = (dStr) => {
+        if (!dStr) return '';
+        const parts = dStr.split('-');
+        if (parts.length !== 3) return '';
+        return `${parseInt(parts[1], 10)}/${parseInt(parts[2], 10)}/${parts[0]}`;
+      };
+      const minDate = formatSerperDate(startDate);
+      const maxDate = formatSerperDate(endDate);
+      tbsParam = `cdr:1${minDate ? `,cd_min:${minDate}` : ''}${maxDate ? `,cd_max:${maxDate}` : ''}`;
+    }
 
-    // If query with category returned no candidates, retry with raw userTopic
+    console.log(`[SUGGEST DRAFT] Query: "${searchQuery}", Timeframe: "${timeframe || 'any'}", TBS: "${tbsParam || 'none'}"`);
+
+    // Fetch search results via Serper with tbs filter
+    let candidates = await fetchSearchSnippet(searchQuery, tbsParam);
+
+    // If query with category returned no candidates, retry with raw userTopic & tbs
     if ((!candidates || candidates.length === 0) && categoryKeyword) {
-      candidates = await fetchSearchSnippet(userTopic);
+      candidates = await fetchSearchSnippet(userTopic, tbsParam);
     }
 
     const isAbstractOrPaywall = (url) => {

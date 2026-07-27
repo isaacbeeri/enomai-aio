@@ -69,6 +69,9 @@ export default function AdminPage() {
   const [selectedProvider, setSelectedProvider] = useState('linkedin_personal');
   const [customDraftPrompt, setCustomDraftPrompt] = useState('');
   const [draftCategory, setDraftCategory] = useState('all');
+  const [draftTimeframe, setDraftTimeframe] = useState('any');
+  const [customStartDate, setCustomStartDate] = useState('');
+  const [customEndDate, setCustomEndDate] = useState('');
   const [fullStoryOnly, setFullStoryOnly] = useState(true);
 
   const handleSort = (field) => {
@@ -235,6 +238,9 @@ export default function AdminPage() {
         body: JSON.stringify({
           customPrompt: customDraftPrompt,
           category: draftCategory,
+          timeframe: draftTimeframe,
+          startDate: customStartDate,
+          endDate: customEndDate,
           requireFullStory: fullStoryOnly
         })
       });
