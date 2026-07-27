@@ -1850,6 +1850,7 @@ router.post('/auth/linkedin/suggest-post', authenticateUser, verifyAdmin, async 
       if (!url) return true;
       const u = url.toLowerCase();
       if (u.includes('enomai.com')) return true;
+      if (u.includes('instagram.com') || u.includes('tiktok.com') || u.includes('youtube.com/shorts') || u.includes('facebook.com') || u.includes('x.com') || u.includes('twitter.com')) return true;
       if (requireFullStory) {
         if (u.includes('arxiv.org/abs/')) return true;
         if (u.includes('ieee.org/abstract')) return true;
