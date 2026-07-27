@@ -3,6 +3,7 @@ dotenv.config();
 import { dbGet, dbRun, dbAll } from '../db.js';
 import { encryptToken, decryptToken } from './linkedinService.js';
 
+// Meta Facebook Page Integration Service (Updated Secret Version 3)
 const GRAPH_API_VERSION = 'v19.0';
 
 export function getFacebookAuthUrl() {
