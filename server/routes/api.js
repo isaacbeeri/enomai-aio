@@ -11,7 +11,7 @@ import { fetchSearchSnippet, simulateEngineSearch } from '../services/searchServ
 import { logUserAction } from '../services/auditService.js';
 import { generateMfaSecret, verifyTotp } from '../services/mfaService.js';
 import { runResearchAgent } from '../services/researchAgent.js';
-import { getFacebookAuthUrl, exchangeCodeForFacebookPageTokens, saveFacebookCredentials, getFacebookStatus, publishToFacebook } from '../services/facebookService.js';
+import { getFacebookAuthUrl, exchangeCodeForFacebookPageTokens, saveFacebookCredentials, getFacebookStatus, publishToFacebook, getFacebookPersonalAuthUrl, exchangeCodeForFacebookPersonalToken, saveFacebookPersonalCredentials, getFacebookPersonalStatus, publishToFacebookPersonal } from '../services/facebookService.js';
 import { saveLinkedInCredentials, getLinkedInStatus, publishToLinkedIn } from '../services/linkedinService.js';
 import { sendInvitationEmail } from '../services/emailService.js';
 
@@ -1647,9 +1647,49 @@ router.get('/auth/facebook/callback', async (req, res) => {
 });
 
 // Check Facebook Connection Status
-router.get('/auth/facebook/status', authenticateUser, async (req, res) => {
+
+
+// Facebook Personal Profile OAuth: Redirect to Meta Auth Dialog
+router.get('/auth/facebook-personal', (req, res) => {
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
   try {
-    const status = await getFacebookStatus();
+    const url = getFacebookPersonalAuthUrl();
+    console.log('[FB PERSONAL AUTH] Redirecting to Meta Auth URL:', url);
+    res.redirect(url);
+  } catch (err) {
+    console.error('[FB PERSONAL AUTH ERROR]:', err.message);
+    res.redirect(`/admin?facebook_error=${encodeURIComponent(err.message)}`);
+  }
+});
+
+// Facebook Personal Profile OAuth Callback
+router.get('/auth/facebook-personal/callback', async (req, res) => {
+  console.log('[FB PERSONAL CALLBACK] Query params received:', JSON.stringify(req.query));
+  const { code, error, error_reason, error_description } = req.query;
+  
+  if (error || error_reason || !code) {
+    const detail = error_description || error_reason || error || 'Authorization denied';
+    console.error('[FB PERSONAL CALLBACK REJECTED]:', detail);
+    return res.redirect(`/admin?facebook_error=${encodeURIComponent(detail)}`);
+  }
+
+  try {
+    const { userId, userName, token } = await exchangeCodeForFacebookPersonalToken(code);
+    console.log('[FB PERSONAL CALLBACK] User authenticated:', userName, userId);
+    await saveFacebookPersonalCredentials(userId, userName, token);
+    res.redirect(`/admin?facebook_success=true`);
+  } catch (err) {
+    console.error('[FB PERSONAL CALLBACK EXCEPTION]:', err.message);
+    res.redirect(`/admin?facebook_error=${encodeURIComponent(err.message)}`);
+  }
+});
+
+// Check Facebook Personal Profile Connection Status
+router.get('/auth/facebook-personal/status', authenticateUser, async (req, res) => {
+  try {
+    const status = await getFacebookPersonalStatus();
     res.json(status);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -1658,6 +1698,15 @@ router.get('/auth/facebook/status', authenticateUser, async (req, res) => {
 
 router.post('/auth/linkedin/test-publish', authenticateUser, verifyAdmin, async (req, res) => {
   const { provider, message, url, title, description } = req.body;
+
+  if (provider === 'facebook_personal') {
+    try {
+      const fbRes = await publishToFacebookPersonal(message, url);
+      return res.json({ success: true, response: fbRes });
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  }
 
   if (provider === 'facebook_page') {
     try {

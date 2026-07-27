@@ -61,6 +61,7 @@ export default function AdminPage() {
   // LinkedIn Integration States
   const [linkedinStatus, setLinkedinStatus] = useState({ personal: { linked: false }, company: { linked: false } });
   const [facebookStatus, setFacebookStatus] = useState({ linked: false, pageName: '' });
+  const [facebookPersonalStatus, setFacebookPersonalStatus] = useState({ linked: false, userName: '' });
   const [testMessage, setTestMessage] = useState('Testing Enomai automated posting!');
   const [testUrl, setTestUrl] = useState('https://enomai.com');
   const [publishingTest, setPublishingTest] = useState(false);
@@ -178,6 +179,7 @@ export default function AdminPage() {
     try {
       const token = localStorage.getItem('geo_token');
       fetch('/api/auth/facebook/status', { headers: { 'Authorization': `Bearer ${token}` } }).then(r => r.json()).then(d => setFacebookStatus(d)).catch(console.error);
+      fetch('/api/auth/facebook-personal/status', { headers: { 'Authorization': `Bearer ${token}` } }).then(r => r.json()).then(d => setFacebookPersonalStatus(d)).catch(console.error);
       const res = await fetch('/api/auth/linkedin/status', {
         headers: { 'Authorization': `Bearer ${token}` }
       });
@@ -1196,6 +1198,37 @@ export default function AdminPage() {
                       }`}
                     >
                       {facebookStatus.linked ? 'Reconnect' : 'Connect Facebook'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Facebook Personal Profile Connection */}
+                <div className="p-4 rounded-xl border border-slate-200 dark:border-white/5 bg-slate-50 dark:bg-slate-950/20 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Facebook Profile</span>
+                    <div className={`w-2.5 h-2.5 rounded-full ${facebookPersonalStatus.linked ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`} />
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <span className="text-xs font-bold text-slate-800 dark:text-slate-200 block truncate">
+                        {facebookPersonalStatus.linked ? (facebookPersonalStatus.userName || 'Connected Profile') : 'Not Connected'}
+                      </span>
+                      {facebookPersonalStatus.linked && facebookPersonalStatus.userId && (
+                        <span className="text-[9px] font-semibold text-slate-400 block font-mono truncate">
+                          ID: {facebookPersonalStatus.userId}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => window.location.href = '/api/auth/facebook-personal'}
+                      className={`px-3 py-1.5 text-[11px] font-bold rounded-lg transition-all ${
+                        facebookPersonalStatus.linked 
+                          ? 'border border-slate-250 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 text-slate-650 dark:text-slate-350' 
+                          : 'bg-blue-600 hover:bg-blue-500 text-white shadow-md shadow-blue-500/10'
+                      }`}
+                    >
+                      {facebookPersonalStatus.linked ? 'Reconnect' : 'Connect Facebook Profile'}
                     </button>
                   </div>
                 </div>
