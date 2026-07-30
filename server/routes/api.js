@@ -1706,24 +1706,6 @@ router.get('/auth/facebook-personal/status', authenticateUser, async (req, res) 
 router.post('/auth/linkedin/test-publish', authenticateUser, verifyAdmin, async (req, res) => {
   const { provider, message, url, title, description } = req.body;
 
-  if (provider === 'facebook_personal') {
-    try {
-      const fbRes = await publishToFacebookPersonal(message, url);
-      return res.json({ success: true, response: fbRes });
-    } catch (err) {
-      return res.status(500).json({ error: err.message });
-    }
-  }
-
-  if (provider === 'facebook_page') {
-    try {
-      const fbRes = await publishToFacebook(message, url);
-      return res.json({ success: true, response: fbRes });
-    } catch (err) {
-      return res.status(500).json({ error: err.message });
-    }
-  }
-  
   let finalTitle = title || 'Enomai AIO Insights';
   let finalDesc = description || 'Generative Engine Optimization (GEO)';
   let finalThumbnail = null;
@@ -1756,16 +1738,13 @@ router.post('/auth/linkedin/test-publish', authenticateUser, verifyAdmin, async 
 
     // 2. Scrape live tags (if not blocked by Cloudflare/DDoS guards)
     try {
-      console.log('[LINKEDIN] Scraping metadata for rich URL preview:', url);
+      console.log('[PUBLISH] Scraping metadata for rich website teaser image preview:', url);
       let meta;
-    try {
-      meta = await scrapeWebsiteMeta(url);
-    } catch (e) {
-      meta = { is_unreachable: true, company_name: extractDomain(url) };
-    }
-    if (meta.is_unreachable && !meta.company_name) {
-      meta.company_name = extractDomain(url);
-    }
+      try {
+        meta = await scrapeWebsiteMeta(url);
+      } catch (e) {
+        meta = { is_unreachable: true, company_name: extractDomain(url) };
+      }
       if (meta.title && !meta.title.toLowerCase().includes('just a moment') && !meta.title.toLowerCase().includes('cloudflare')) {
         finalTitle = meta.title;
       }
@@ -1776,12 +1755,30 @@ router.post('/auth/linkedin/test-publish', authenticateUser, verifyAdmin, async 
         finalThumbnail = meta.og_image;
       }
     } catch (e) {
-      console.warn('[LINKEDIN WARNING] Live scrape failed, using domain fallbacks:', e.message);
+      console.warn('[PUBLISH WARNING] Live scrape failed, using domain fallbacks:', e.message);
     }
 
     // 3. Absolute fallback image URL if none resolved
     if (!finalThumbnail) {
       finalThumbnail = 'https://enomai.com/slide-1.png';
+    }
+  }
+
+  if (provider === 'facebook_personal') {
+    try {
+      const fbRes = await publishToFacebookPersonal(message, url, finalThumbnail);
+      return res.json({ success: true, response: fbRes });
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  }
+
+  if (provider === 'facebook_page') {
+    try {
+      const fbRes = await publishToFacebook(message, url, finalThumbnail);
+      return res.json({ success: true, response: fbRes });
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
     }
   }
 
