@@ -1408,6 +1408,19 @@ export default function AdminPage() {
                     />
                   </div>
 
+                  {testUrl && testUrl.trim().length > 0 && (
+                    <div className="p-3 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-900/60 flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-lg bg-blue-500/10 dark:bg-blue-500/20 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0 border border-blue-500/20">
+                        <span className="text-base">🌐</span>
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <span className="text-[10px] font-bold text-primary tracking-wider uppercase block">Website Teaser Preview</span>
+                        <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 block truncate">{testUrl}</span>
+                        <span className="text-[9px] font-medium text-slate-400 block truncate">Teaser image & metadata will be dynamically attached to Facebook & LinkedIn posts</span>
+                      </div>
+                    </div>
+                  )}
+
                   <button
                     type="submit"
                     disabled={(!linkedinStatus.personal?.linked && !linkedinStatus.company?.linked) || publishingTest || !testMessage || !testMessage.trim()}
