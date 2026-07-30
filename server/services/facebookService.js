@@ -112,7 +112,7 @@ export async function getFacebookStatus() {
   };
 }
 
-export async function publishToFacebook(message, link, pictureUrl = null) {
+export async function publishToFacebook(message, link) {
   const row = await dbGet(`SELECT encrypted_token, iv, auth_tag, organization_urn FROM integration_credentials WHERE provider = 'facebook_page'`);
   if (!row) {
     throw new Error('Facebook Page is not connected.');
@@ -134,10 +134,6 @@ export async function publishToFacebook(message, link, pictureUrl = null) {
 
   if (link && link.startsWith('http')) {
     bodyParams.link = link;
-  }
-
-  if (pictureUrl && pictureUrl.startsWith('http')) {
-    bodyParams.picture = pictureUrl;
   }
 
   const res = await fetch(publishUrl, {
@@ -257,7 +253,7 @@ export async function getFacebookPersonalStatus() {
   };
 }
 
-export async function publishToFacebookPersonal(message, link, pictureUrl = null) {
+export async function publishToFacebookPersonal(message, link) {
   const row = await dbGet(`SELECT encrypted_token, iv, auth_tag, organization_urn FROM integration_credentials WHERE provider = 'facebook_personal'`);
   if (!row) {
     throw new Error('Facebook Personal Profile is not connected.');
@@ -276,10 +272,6 @@ export async function publishToFacebookPersonal(message, link, pictureUrl = null
 
   if (link && link.startsWith('http')) {
     bodyParams.link = link;
-  }
-
-  if (pictureUrl && pictureUrl.startsWith('http')) {
-    bodyParams.picture = pictureUrl;
   }
 
   const res = await fetch(publishUrl, {

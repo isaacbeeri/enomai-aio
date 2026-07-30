@@ -1706,12 +1706,29 @@ router.get('/auth/facebook-personal/status', authenticateUser, async (req, res) 
 router.post('/auth/linkedin/test-publish', authenticateUser, verifyAdmin, async (req, res) => {
   const { provider, message, url, title, description } = req.body;
 
+  if (provider === 'facebook_personal') {
+    try {
+      const fbRes = await publishToFacebookPersonal(message, url);
+      return res.json({ success: true, response: fbRes });
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  }
+
+  if (provider === 'facebook_page') {
+    try {
+      const fbRes = await publishToFacebook(message, url);
+      return res.json({ success: true, response: fbRes });
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  }
+
   let finalTitle = title || 'Enomai AIO Insights';
   let finalDesc = description || 'Generative Engine Optimization (GEO)';
   let finalThumbnail = null;
 
   if (url) {
-    // 1. Domain-specific fallbacks to handle Cloudflare blocked sites gracefully
     try {
       const parsedUrl = new URL(url);
       const host = parsedUrl.hostname.toLowerCase();
@@ -1736,9 +1753,8 @@ router.post('/auth/linkedin/test-publish', authenticateUser, verifyAdmin, async 
       console.warn('URL parsing failed:', e.message);
     }
 
-    // 2. Scrape live tags (if not blocked by Cloudflare/DDoS guards)
     try {
-      console.log('[PUBLISH] Scraping metadata for rich website teaser image preview:', url);
+      console.log('[PUBLISH LINKEDIN] Scraping metadata for rich URL preview:', url);
       let meta;
       try {
         meta = await scrapeWebsiteMeta(url);
@@ -1755,30 +1771,11 @@ router.post('/auth/linkedin/test-publish', authenticateUser, verifyAdmin, async 
         finalThumbnail = meta.og_image;
       }
     } catch (e) {
-      console.warn('[PUBLISH WARNING] Live scrape failed, using domain fallbacks:', e.message);
+      console.warn('[LINKEDIN WARNING] Live scrape failed, using domain fallbacks:', e.message);
     }
 
-    // 3. Absolute fallback image URL if none resolved
     if (!finalThumbnail) {
       finalThumbnail = 'https://enomai.com/slide-1.png';
-    }
-  }
-
-  if (provider === 'facebook_personal') {
-    try {
-      const fbRes = await publishToFacebookPersonal(message, url, finalThumbnail);
-      return res.json({ success: true, response: fbRes });
-    } catch (err) {
-      return res.status(500).json({ error: err.message });
-    }
-  }
-
-  if (provider === 'facebook_page') {
-    try {
-      const fbRes = await publishToFacebook(message, url, finalThumbnail);
-      return res.json({ success: true, response: fbRes });
-    } catch (err) {
-      return res.status(500).json({ error: err.message });
     }
   }
 
