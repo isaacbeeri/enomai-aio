@@ -1753,7 +1753,7 @@ router.post('/auth/linkedin/test-publish', authenticateUser, verifyAdmin, async 
       console.warn('URL parsing failed:', e.message);
     }
 
-    try {
+        try {
       console.log('[PUBLISH LINKEDIN] Scraping metadata for rich URL preview:', url);
       let meta;
       try {
@@ -1762,12 +1762,15 @@ router.post('/auth/linkedin/test-publish', authenticateUser, verifyAdmin, async 
         meta = { is_unreachable: true, company_name: extractDomain(url) };
       }
       if (meta.title && !meta.title.toLowerCase().includes('just a moment') && !meta.title.toLowerCase().includes('cloudflare')) {
-        finalTitle = meta.title;
+        let t = meta.title.replace(/(Facebook|YouTube|Twitter|Pinterest|WhatsApp|RSS){2,}/gi, '').trim();
+        if (t.includes(' | ')) t = t.split(' | ')[0].trim();
+        finalTitle = t;
       }
       if (meta.description && !meta.description.toLowerCase().includes('just a moment') && !meta.description.toLowerCase().includes('cloudflare')) {
-        finalDesc = meta.description;
+        let d = meta.description.replace(/(Facebook|YouTube|Twitter|Pinterest|WhatsApp|RSS){2,}/gi, '').trim();
+        finalDesc = d;
       }
-      if (meta.og_image) {
+      if (meta.og_image && meta.og_image.startsWith('http')) {
         finalThumbnail = meta.og_image;
       }
     } catch (e) {

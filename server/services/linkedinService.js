@@ -74,6 +74,7 @@ export async function getLinkedInStatus() {
 
 // Publish to LinkedIn UGC Post API
 // Publish to LinkedIn UGC Post API
+// Publish to LinkedIn UGC Post API
 export async function publishToLinkedIn(provider, commentary, articleUrl = null, articleTitle = null, articleDesc = null, thumbnailUrl = null) {
   if (provider !== 'linkedin_personal' && provider !== 'linkedin_company') {
     throw new Error('Invalid integration provider specified.');
@@ -111,6 +112,11 @@ export async function publishToLinkedIn(provider, commentary, articleUrl = null,
     const cleanTitle = (articleTitle || 'Enomai AIO Insights').replace(/[\r\n]+/g, ' ').trim().substring(0, 190);
     const cleanDesc = (articleDesc || 'Generative Engine Optimization (GEO) Strategy').replace(/[\r\n]+/g, ' ').trim().substring(0, 240);
 
+    let imageToUse = thumbnailUrl;
+    if (!imageToUse || !imageToUse.startsWith('http')) {
+      imageToUse = 'https://enomai.com/slide-1.png';
+    }
+
     const mediaObject = {
       status: 'READY',
       originalUrl: articleUrl.trim(),
@@ -119,16 +125,13 @@ export async function publishToLinkedIn(provider, commentary, articleUrl = null,
       },
       description: {
         text: cleanDesc
-      }
-    };
-
-    if (thumbnailUrl && thumbnailUrl.startsWith('http')) {
-      mediaObject.thumbnails = [
+      },
+      thumbnails: [
         {
-          resolvedUrl: thumbnailUrl.trim()
+          resolvedUrl: imageToUse.trim()
         }
-      ];
-    }
+      ]
+    };
 
     payload.specificContent['com.linkedin.ugc.ShareContent'].media = [mediaObject];
   }
