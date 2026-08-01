@@ -73,6 +73,7 @@ export async function getLinkedInStatus() {
 }
 
 // Publish to LinkedIn UGC Post API
+// Publish to LinkedIn UGC Post API
 export async function publishToLinkedIn(provider, commentary, articleUrl = null, articleTitle = null, articleDesc = null, thumbnailUrl = null) {
   if (provider !== 'linkedin_personal' && provider !== 'linkedin_company') {
     throw new Error('Invalid integration provider specified.');
@@ -96,7 +97,7 @@ export async function publishToLinkedIn(provider, commentary, articleUrl = null,
     specificContent: {
       'com.linkedin.ugc.ShareContent': {
         shareCommentary: {
-          text: commentary
+          text: commentary || ''
         },
         shareMediaCategory: articleUrl ? 'ARTICLE' : 'NONE'
       }
@@ -106,28 +107,33 @@ export async function publishToLinkedIn(provider, commentary, articleUrl = null,
     }
   };
 
-  if (articleUrl) {
+  if (articleUrl && articleUrl.startsWith('http')) {
+    const cleanTitle = (articleTitle || 'Enomai AIO Insights').replace(/[\r\n]+/g, ' ').trim().substring(0, 190);
+    const cleanDesc = (articleDesc || 'Generative Engine Optimization (GEO) Strategy').replace(/[\r\n]+/g, ' ').trim().substring(0, 240);
+
     const mediaObject = {
       status: 'READY',
-      originalUrl: articleUrl,
+      originalUrl: articleUrl.trim(),
       title: {
-        text: articleTitle || 'Enomai AIO Analysis'
+        text: cleanTitle
       },
       description: {
-        text: articleDesc || 'Generative Engine Optimization Insights'
+        text: cleanDesc
       }
     };
 
-    if (thumbnailUrl) {
+    if (thumbnailUrl && thumbnailUrl.startsWith('http')) {
       mediaObject.thumbnails = [
         {
-          resolvedUrl: thumbnailUrl
+          resolvedUrl: thumbnailUrl.trim()
         }
       ];
     }
 
     payload.specificContent['com.linkedin.ugc.ShareContent'].media = [mediaObject];
   }
+
+  console.log(`[LINKEDIN PUBLISH] Target: ${provider}, Author: ${targetUrn}, HasArticle: ${Boolean(articleUrl)}`);
 
   const res = await fetch('https://api.linkedin.com/v2/ugcPosts', {
     method: 'POST',
@@ -141,6 +147,7 @@ export async function publishToLinkedIn(provider, commentary, articleUrl = null,
 
   if (!res.ok) {
     const errorText = await res.text();
+    console.error(`[LINKEDIN PUBLISH ERROR]: ${res.status} - ${errorText}`);
     throw new Error(`LinkedIn publishing failed for ${provider === 'linkedin_personal' ? 'Personal' : 'Company'}: ${res.status} - ${errorText}`);
   }
 
