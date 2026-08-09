@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+﻿import React, { useState, useEffect } from 'react';
 import { useAuth } from '../App';
 import { Link } from 'react-router-dom';
 import { 
@@ -87,6 +87,7 @@ export default function Landing() {
   const [showcaseFavicon, setShowcaseFavicon] = useState('/logo.png');
   const [showcaseResult, setShowcaseResult] = useState(null);
   const [showcaseError, setShowcaseError] = useState('');
+  const usernameInputRef = React.useRef(null);
 
   useEffect(() => {
     const fetchRecentAudits = async () => {
@@ -419,7 +420,7 @@ export default function Landing() {
                         required
                         value={username}
                         onChange={(e) => setUsername(e.target.value)}
-                        placeholder="Choose username"
+                        ref={usernameInputRef} placeholder="Choose username"
                         className="w-full bg-slate-950 border border-white/10 rounded-xl py-2 px-3 text-xs text-white placeholder-slate-500"
                       />
                     </div>
@@ -699,10 +700,15 @@ export default function Landing() {
 
                 <button
                   onClick={() => {
-                    setIsLogin(false);
-                    const regForm = document.getElementById('hero-heading') || document.querySelector('form');
-                    if (regForm) regForm.scrollIntoView({ behavior: 'smooth' });
-                  }}
+                      setIsLogin(false);
+                      const regForm = document.getElementById('hero-heading') || document.querySelector('form');
+                      if (regForm) regForm.scrollIntoView({ behavior: 'smooth' });
+                      setTimeout(() => {
+                        if (usernameInputRef.current) {
+                          usernameInputRef.current.focus();
+                        }
+                      }, 350);
+                    }}
                   className="px-5 py-2.5 bg-primary hover:bg-primary/90 text-white font-bold text-xs rounded-xl shadow-lg transition-all shrink-0 flex items-center gap-1.5"
                 >
                   <span>Create Free Account (+5 Tokens)</span>
@@ -977,3 +983,4 @@ export default function Landing() {
     </div>
   );
 }
+
