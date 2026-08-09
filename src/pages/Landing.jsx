@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../App';
 import { Link } from 'react-router-dom';
 import { 
@@ -40,7 +40,8 @@ const MicrosoftIcon = () => (
 const WALKTHROUGH_VIDEOS = [
   'oE4yEWatnXY',
   'HqrZHIeGFV4',
-  'SljkubwGT1c'
+  'SljkubwGT1c',
+  '4hD9ybp4ioU'
 ];
 
 export default function Landing() {
