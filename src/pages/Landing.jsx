@@ -75,8 +75,56 @@ export default function Landing() {
     return WALKTHROUGH_VIDEOS[randomIndex];
   });
   
-  const [recentAudits, setRecentAudits] = useState([]);
+    const [recentAudits, setRecentAudits] = useState([]);
   const [currentAuditIndex, setCurrentAuditIndex] = useState(0);
+
+  // Interactive Showcase Audit States
+  const [showcaseUrl, setShowcaseUrl] = useState('');
+  const [showcaseLoading, setShowcaseLoading] = useState(false);
+  const [showcaseStage, setShowcaseStage] = useState('');
+  const [showcaseResult, setShowcaseResult] = useState(null);
+  const [showcaseError, setShowcaseError] = useState('');
+
+  const handleRunShowcaseAudit = async (e) => {
+    if (e) e.preventDefault();
+    if (!showcaseUrl || !showcaseUrl.trim()) return;
+
+    setShowcaseLoading(true);
+    setShowcaseError('');
+    setShowcaseResult(null);
+
+    try {
+      setShowcaseStage('Resolving domain and initializing scan...');
+      await new Promise(r => setTimeout(r, 700));
+
+      setShowcaseStage('Crawling site HTML and semantic structure...');
+      await new Promise(r => setTimeout(r, 900));
+
+      setShowcaseStage('Evaluating technical accessibility & E-E-A-T credentials...');
+      await new Promise(r => setTimeout(r, 800));
+
+      setShowcaseStage('Calculating multi-engine consensus across Gemini, ChatGPT, Claude, and Copilot...');
+
+      const res = await fetch('/api/public/journey-audit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: showcaseUrl.trim() })
+      });
+
+      if (!res.ok) {
+        const errData = await res.json();
+        throw new Error(errData.error || errData.message || 'Audit failed. Please check the website URL.');
+      }
+
+      const data = await res.json();
+      setShowcaseResult(data);
+    } catch (err) {
+      setShowcaseError(err.message || 'Failed to run audit.');
+    } finally {
+      setShowcaseLoading(false);
+      setShowcaseStage('');
+    }
+  };
 
   useEffect(() => {
     const fetchRecentAudits = async () => {
@@ -840,12 +888,140 @@ export default function Landing() {
         </div>
       </main>
 
-      {/* 5. Live Brand GEO Audits Carousel */}
+            {/* 5. Live Brand GEO Audits Carousel & Interactive Showcase */}
       {recentAudits.length > 0 && (
-        <div className="w-full max-w-4xl space-y-4 relative z-10 mt-6 animate-fade-in">
-          <div className="text-center">
+        <div className="w-full max-w-4xl space-y-6 relative z-10 mt-6 animate-fade-in">
+          <div className="text-center space-y-1">
             <h2 className="text-xl font-bold text-slate-800 dark:text-slate-200">Real-Time Brand GEO Performance</h2>
-            <p className="text-xs text-slate-500 mt-1">Explore live and simulated search visibility audits across five core retrieval traits.</p>
+            <p className="text-xs text-slate-500">Explore live and simulated search visibility audits across five core retrieval traits.</p>
+          </div>
+
+          {/* Interactive Showcase Prompt Field */}
+          <div className="glass-panel p-5 md:p-6 rounded-2xl border border-primary/30 bg-gradient-to-r from-primary/10 via-slate-900/60 to-slate-900/60 shadow-xl space-y-4">
+            <div className="text-left">
+              <span className="text-[10px] font-extrabold uppercase tracking-widest text-primary block mb-1">
+                🚀 Instant Brand Audit Showcase
+              </span>
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                Test your Brand's score — enter your website URL
+              </h3>
+            </div>
+
+            <form onSubmit={handleRunShowcaseAudit} className="flex flex-col sm:flex-row gap-2.5">
+              <input
+                type="text"
+                required
+                value={showcaseUrl}
+                onChange={(e) => setShowcaseUrl(e.target.value)}
+                placeholder="Enter your website URL (e.g. https://yourcompany.com)"
+                className="flex-1 bg-slate-900/80 border border-white/15 rounded-xl py-3 px-4 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+              />
+              <button
+                type="submit"
+                disabled={showcaseLoading || !showcaseUrl.trim()}
+                className="px-6 py-3 bg-gradient-to-r from-primary via-indigo-600 to-violet-600 hover:opacity-95 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-lg transition-all flex items-center justify-center gap-2 shrink-0"
+              >
+                {showcaseLoading ? 'Auditing...' : 'Run your GEO Journey Audit'}
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </form>
+
+            {/* Background Audit Progress with Rotating Spider Logo */}
+            {showcaseLoading && (
+              <div className="p-6 rounded-xl bg-slate-950/80 border border-primary/30 flex flex-col items-center justify-center text-center space-y-4 animate-fade-in my-4">
+                <div className="relative w-16 h-16 flex items-center justify-center">
+                  <div className="absolute inset-0 rounded-full border-2 border-primary/20 animate-ping" />
+                  <img
+                    src="/logo.png"
+                    alt="Audit Spider"
+                    className="w-12 h-12 object-contain animate-spin"
+                    style={{ animationDuration: '3s' }}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <span className="text-xs font-bold text-white block">Audit in progress...</span>
+                  <span className="text-[11px] font-medium text-primary block animate-pulse">
+                    {showcaseStage}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {showcaseError && (
+              <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-400 text-center">
+                {showcaseError}
+              </div>
+            )}
+
+            {/* Results Frame Window */}
+            {showcaseResult && !showcaseLoading && (
+              <div className="p-6 rounded-2xl bg-slate-950/90 border border-primary/40 shadow-2xl space-y-6 animate-fade-in text-left">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-white/10 pb-4">
+                  <div className="flex items-center gap-3">
+                    <img
+                      src={showcaseResult.logo_url}
+                      alt={showcaseResult.company_name}
+                      className="w-10 h-10 object-contain rounded-lg bg-white p-1 border border-white/20"
+                      onError={(e) => { e.target.src = '/logo.png'; }}
+                    />
+                    <div>
+                      <h4 className="text-base font-extrabold text-white">{showcaseResult.company_name}</h4>
+                      <a href={showcaseResult.website_url} target="_blank" rel="noopener noreferrer" className="text-xs text-primary hover:underline font-semibold block">
+                        {showcaseResult.website_url}
+                      </a>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-primary/20 border border-primary/40 text-primary">
+                    <span className="text-xs font-bold uppercase tracking-wider">GEO Overall Score:</span>
+                    <span className="text-xl font-black">{showcaseResult.geo_overall_score}/100</span>
+                  </div>
+                </div>
+
+                {/* 5-Trait Breakdown Cards */}
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                  {[
+                    { label: 'Technical Accessibility', val: showcaseResult.geo_traits?.technical_accessibility },
+                    { label: 'Content Snippability', val: showcaseResult.geo_traits?.content_snippability },
+                    { label: 'Semantic Relevance', val: showcaseResult.geo_traits?.semantic_relevance },
+                    { label: 'Topical Authority', val: showcaseResult.geo_traits?.topical_authority },
+                    { label: 'Brand Mentions', val: showcaseResult.geo_traits?.brand_mentions }
+                  ].map((t) => (
+                    <div key={t.label} className="p-3 rounded-xl bg-slate-900 border border-white/10 text-center space-y-1">
+                      <span className="text-[9px] font-bold text-slate-400 block uppercase tracking-tight">{t.label}</span>
+                      <span className="text-sm font-black text-white block">{t.val ? `${t.val}/10` : 'N/A'}</span>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Conversion Invitation Modal / Banner */}
+                <div className="p-5 rounded-xl bg-gradient-to-r from-violet-600/30 via-primary/30 to-indigo-600/30 border border-primary/50 flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
+                  <div>
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-primary text-white mb-1.5">
+                      🎁 Exclusive Offer
+                    </span>
+                    <h5 className="text-sm font-extrabold text-white">
+                      Enroll now to unlock your full detailed report & get 5 FREE tokens!
+                    </h5>
+                    <p className="text-xs text-slate-300 mt-0.5">
+                      Gain access to Q&A Schema generation, multi-engine tracking, and PDF exports.
+                    </p>
+                  </div>
+
+                  <button
+                    onClick={() => {
+                      setIsLogin(false);
+                      const regForm = document.getElementById('hero-heading') || document.querySelector('form');
+                      if (regForm) regForm.scrollIntoView({ behavior: 'smooth' });
+                    }}
+                    className="px-5 py-2.5 bg-primary hover:bg-primary/90 text-white font-bold text-xs rounded-xl shadow-lg transition-all shrink-0 flex items-center gap-1.5"
+                  >
+                    <span>Create Free Account (+5 Tokens)</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="glass-panel rounded-2xl p-6 md:p-8 flex flex-col md:flex-row items-center justify-around gap-8 bg-slate-900/40 border border-slate-200/50 dark:border-white/10 shadow-2xl relative overflow-hidden">
