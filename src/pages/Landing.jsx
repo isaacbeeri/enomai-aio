@@ -41,7 +41,8 @@ const WALKTHROUGH_VIDEOS = [
   'oE4yEWatnXY',
   'HqrZHIeGFV4',
   'SljkubwGT1c',
-  '4hD9ybp4ioU'
+  '4hD9ybp4ioU',
+  'SfZY4_qtdrg'
 ];
 
 export default function Landing() {
