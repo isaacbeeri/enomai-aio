@@ -54,21 +54,23 @@ export default function Landing() {
   const [loading, setLoading] = useState(false);
 
   // MFA Flow States
-  const [mfaStep, setMfaStep] = useState(null);
+  const [mfaStep, setMfaStep] = useState(null); // null | 'setup' | 'challenge'
   const [mfaSecret, setMfaSecret] = useState('');
   const [mfaCode, setMfaCode] = useState('');
   const [mfaUserId, setMfaUserId] = useState(null);
 
   // SSO authorization popup mock state
-  const [oauthPopup, setOauthPopup] = useState(null);
+  const [oauthPopup, setOauthPopup] = useState(null); // { provider: 'google' | 'microsoft' }
+  const [oauthEmail, setOauthEmail] = useState('');
+  const [oauthLoading, setOauthLoading] = useState(false);
 
   // Forgot / Reset Password States
-  const [forgotMode, setForgotMode] = useState(false);
+  const [forgotMode, setForgotMode] = useState(false); // false | 'request' | 'reset'
   const [resetEmail, setResetEmail] = useState('');
   const [resetCode, setResetCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [resetSuccessMessage, setResetSuccessMessage] = useState('');
-  const [oauthEmail, setOauthEmail] = useState('');
+
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
   const [activeVideoId] = useState(() => {
     const randomIndex = Math.floor(Math.random() * WALKTHROUGH_VIDEOS.length);
@@ -108,6 +110,13 @@ export default function Landing() {
     }, 4000);
     return () => clearInterval(interval);
   }, [recentAudits]);
+
+  useEffect(() => {
+    const slideInterval = setInterval(() => {
+      setCurrentSlideIndex((prev) => (prev + 1) % 3);
+    }, 5000);
+    return () => clearInterval(slideInterval);
+  }, []);
 
   const handleRunShowcaseAudit = async (e) => {
     if (e) e.preventDefault();
@@ -260,6 +269,30 @@ export default function Landing() {
     }
   };
 
+  const handleOauthSubmit = async (e) => {
+    e.preventDefault();
+    if (!oauthEmail) return;
+
+    setOauthLoading(true);
+    try {
+      const res = await fetch('/api/auth/oauth-mock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: oauthEmail, provider: oauthPopup?.provider })
+      });
+      const data = await res.json();
+
+      if (!res.ok) throw new Error(data.error || 'SSO authentication failed');
+
+      login(data.user, data.token);
+      setOauthPopup(null);
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setOauthLoading(false);
+    }
+  };
+
   return (
     <div className="min-h-screen flex flex-col items-center justify-between p-4 md:p-8 relative overflow-hidden bg-slate-950 text-slate-100">
       {/* Background Decorative Glows */}
@@ -333,6 +366,27 @@ export default function Landing() {
                   />
                   <button type="submit" disabled={loading} className="w-full bg-primary text-white font-bold py-2.5 rounded-xl">
                     Verify Setup
+                  </button>
+                </form>
+              </div>
+            ) : mfaStep === 'challenge' ? (
+              <div className="space-y-6 text-left">
+                <div className="text-center">
+                  <h3 className="text-xl font-black text-white mb-2">Two-Factor Authentication</h3>
+                  <p className="text-xs text-slate-400">Enter code from your Authenticator app.</p>
+                </div>
+                <form onSubmit={handleVerifyMfaChallenge} className="space-y-4">
+                  <input
+                    type="text"
+                    required
+                    maxLength={6}
+                    value={mfaCode}
+                    onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, ''))}
+                    placeholder="6-Digit Security Code"
+                    className="w-full text-center font-mono font-bold text-lg bg-slate-950 border border-white/10 rounded-xl py-2.5 px-4 text-white"
+                  />
+                  <button type="submit" disabled={loading} className="w-full bg-primary text-white font-bold py-2.5 rounded-xl">
+                    Verify & Log In
                   </button>
                 </form>
               </div>
@@ -412,261 +466,255 @@ export default function Landing() {
         </div>
       </main>
 
-      {/* 5. Live Brand GEO Audits Carousel & Interactive Showcase */}
-      {recentAudits.length > 0 && (
-        <div className="w-full max-w-4xl space-y-6 relative z-10 mt-6 animate-fade-in">
-          <div className="text-center space-y-1">
-            <h2 className="text-xl font-bold text-slate-800 dark:text-slate-200">Real-Time Brand GEO Performance</h2>
-            <p className="text-xs text-slate-500">Explore live and simulated search visibility audits across five core retrieval traits.</p>
+      {/* Interactive Showcase Audit & Live Brand GEO Audits Carousel */}
+      <div className="w-full max-w-4xl space-y-6 relative z-10 mt-6 animate-fade-in">
+        <div className="text-center space-y-1">
+          <h2 className="text-xl font-bold text-slate-800 dark:text-slate-200">Real-Time Brand GEO Performance</h2>
+          <p className="text-xs text-slate-500">Explore live and simulated search visibility audits across five core retrieval traits.</p>
+        </div>
+
+        {/* Interactive Showcase Prompt Field */}
+        <div className="glass-panel p-5 md:p-6 rounded-2xl border border-primary/30 bg-gradient-to-r from-primary/10 via-slate-900/60 to-slate-900/60 shadow-xl space-y-4">
+          <div className="text-left">
+            <span className="text-[10px] font-extrabold uppercase tracking-widest text-primary block mb-1">
+              ðŸš€ Instant Brand Audit Showcase
+            </span>
+            <h3 className="text-base font-bold text-slate-900 dark:text-white">
+              Test your Brand's score â€” enter your website URL
+            </h3>
           </div>
 
-          {/* Interactive Showcase Prompt Field */}
-          <div className="glass-panel p-5 md:p-6 rounded-2xl border border-primary/30 bg-gradient-to-r from-primary/10 via-slate-900/60 to-slate-900/60 shadow-xl space-y-4">
-            <div className="text-left">
-              <span className="text-[10px] font-extrabold uppercase tracking-widest text-primary block mb-1">
-                ðŸš€ Instant Brand Audit Showcase
-              </span>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                Test your Brand's score â€” enter your website URL
-              </h3>
+          <form onSubmit={handleRunShowcaseAudit} className="flex flex-col sm:flex-row gap-2.5">
+            <input
+              type="text"
+              required
+              value={showcaseUrl}
+              onChange={(e) => setShowcaseUrl(e.target.value)}
+              placeholder="Enter your website URL (e.g. https://yourcompany.com)"
+              className="flex-1 bg-slate-900/80 border border-white/15 rounded-xl py-3 px-4 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+            />
+            <button
+              type="submit"
+              disabled={showcaseLoading || !showcaseUrl.trim()}
+              className="px-6 py-3 bg-gradient-to-r from-primary via-indigo-600 to-violet-600 hover:opacity-95 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-lg transition-all flex items-center justify-center gap-2 shrink-0"
+            >
+              {showcaseLoading ? 'Auditing...' : 'Run your GEO Journey Audit'}
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </form>
+
+          {/* Background Audit Progress with Target Company's Rotating Logo */}
+          {showcaseLoading && (
+            <div className="p-8 rounded-2xl bg-slate-950/90 border border-primary/40 flex flex-col items-center justify-center text-center space-y-4 animate-fade-in my-4 shadow-2xl">
+              <div className="relative w-24 h-24 flex items-center justify-center">
+                <div className="absolute inset-0 rounded-full border-2 border-primary/40 animate-ping" />
+                <div className="w-20 h-20 rounded-full bg-white dark:bg-slate-900 border-2 border-primary shadow-xl flex items-center justify-center overflow-hidden p-2 z-10">
+                  <img
+                    src={showcaseFavicon}
+                    alt="Company Logo"
+                    className="w-14 h-14 object-contain animate-spin"
+                    style={{ animationDuration: '4s' }}
+                    onError={(e) => { e.target.src = '/logo.png'; }}
+                  />
+                </div>
+              </div>
+              <div className="space-y-1.5 max-w-md">
+                <span className="text-sm font-black text-white block">Evaluating Brand GEO Footprint...</span>
+                <span className="text-xs font-semibold text-primary block animate-pulse">
+                  {showcaseStage}
+                </span>
+              </div>
             </div>
+          )}
 
-            <form onSubmit={handleRunShowcaseAudit} className="flex flex-col sm:flex-row gap-2.5">
-              <input
-                type="text"
-                required
-                value={showcaseUrl}
-                onChange={(e) => setShowcaseUrl(e.target.value)}
-                placeholder="Enter your website URL (e.g. https://yourcompany.com)"
-                className="flex-1 bg-slate-900/80 border border-white/15 rounded-xl py-3 px-4 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary"
-              />
-              <button
-                type="submit"
-                disabled={showcaseLoading || !showcaseUrl.trim()}
-                className="px-6 py-3 bg-gradient-to-r from-primary via-indigo-600 to-violet-600 hover:opacity-95 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-lg transition-all flex items-center justify-center gap-2 shrink-0"
-              >
-                {showcaseLoading ? 'Auditing...' : 'Run your GEO Journey Audit'}
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </form>
+          {showcaseError && (
+            <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-400 text-center">
+              {showcaseError}
+            </div>
+          )}
 
-            {/* Background Audit Progress with Target Company's Rotating Logo */}
-            {showcaseLoading && (
-              <div className="p-8 rounded-2xl bg-slate-950/90 border border-primary/40 flex flex-col items-center justify-center text-center space-y-4 animate-fade-in my-4 shadow-2xl">
-                <div className="relative w-24 h-24 flex items-center justify-center">
-                  <div className="absolute inset-0 rounded-full border-2 border-primary/40 animate-ping" />
-                  <div className="w-20 h-20 rounded-full bg-white dark:bg-slate-900 border-2 border-primary shadow-xl flex items-center justify-center overflow-hidden p-2 z-10">
-                    <img
-                      src={showcaseFavicon}
-                      alt="Company Logo"
-                      className="w-14 h-14 object-contain animate-spin"
-                      style={{ animationDuration: '4s' }}
-                      onError={(e) => { e.target.src = '/logo.png'; }}
-                    />
-                  </div>
-                </div>
-                <div className="space-y-1.5 max-w-md">
-                  <span className="text-sm font-black text-white block">Evaluating Brand GEO Footprint...</span>
-                  <span className="text-xs font-semibold text-primary block animate-pulse">
-                    {showcaseStage}
-                  </span>
-                </div>
-              </div>
-            )}
-
-            {showcaseError && (
-              <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-400 text-center">
-                {showcaseError}
-              </div>
-            )}
-
-            {/* Results Frame Window with Full Spider Graph */}
-            {showcaseResult && !showcaseLoading && (
-              <div className="p-6 md:p-8 rounded-2xl bg-slate-950/95 border border-primary/40 shadow-2xl space-y-6 animate-fade-in text-left">
-                {/* Header Row */}
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-white/10 pb-4">
-                  <div className="flex items-center gap-3">
-                    <img
-                      src={showcaseResult.logo_url}
-                      alt={showcaseResult.company_name}
-                      className="w-12 h-12 object-contain rounded-xl bg-white p-1 border border-white/20 shadow-md"
-                      onError={(e) => { e.target.src = '/logo.png'; }}
-                    />
-                    <div>
-                      <h4 className="text-lg font-black text-white">{showcaseResult.company_name}</h4>
-                      <a href={showcaseResult.website_url} target="_blank" rel="noopener noreferrer" className="text-xs text-primary hover:underline font-semibold block">
-                        {showcaseResult.website_url}
-                      </a>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-3 px-5 py-2.5 rounded-xl bg-primary/20 border border-primary/40 text-primary shadow-inner">
-                    <span className="text-xs font-bold uppercase tracking-wider">GEO Overall Score:</span>
-                    <span className="text-2xl font-black">{showcaseResult.geo_overall_score}/100</span>
-                  </div>
-                </div>
-
-                {/* Main Results Grid: Left Spider Graph, Right Trait Cards */}
-                <div className="grid md:grid-cols-12 gap-6 items-center">
-                  {/* Left Column: Interactive 5-Axis Spider Radar Graph */}
-                  <div className="md:col-span-6 flex flex-col items-center justify-center p-4 bg-slate-900/60 rounded-2xl border border-white/10 relative overflow-hidden">
-                    <span className="text-[10px] font-extrabold uppercase tracking-widest text-slate-400 mb-2">5-Trait Spider Graph</span>
-                    <div className="relative w-[260px] h-[260px] flex items-center justify-center select-none">
-                      {/* Center Company Favicon */}
-                      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-12 h-12 rounded-full bg-white dark:bg-slate-900 border border-primary/40 shadow-lg flex items-center justify-center overflow-hidden p-1 z-20">
-                        <img 
-                          src={showcaseResult.logo_url} 
-                          alt={showcaseResult.company_name} 
-                          className="w-9 h-9 object-contain"
-                          onError={(e) => { e.target.src = '/logo.png'; }}
-                        />
-                      </div>
-
-                      {/* SVG Spider Pentagon */}
-                      <svg width="260" height="260" className="w-full h-full text-slate-400">
-                        {[2.5, 5, 7.5, 10].map((level) => {
-                          const points = Array.from({ length: 5 }).map((_, idx) => {
-                            const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
-                            const x = 130 + Math.cos(angle) * 85 * (level / 10);
-                            const y = 130 + Math.sin(angle) * 85 * (level / 10);
-                            return `${x},${y}`;
-                          }).join(' ');
-                          return (
-                            <polygon
-                              key={level}
-                              points={points}
-                              fill="none"
-                              stroke="currentColor"
-                              className="text-white/10"
-                              strokeWidth="1"
-                            />
-                          );
-                        })}
-
-                        {/* Axes lines */}
-                        {Array.from({ length: 5 }).map((_, idx) => {
-                          const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
-                          const x = 130 + Math.cos(angle) * 85;
-                          const y = 130 + Math.sin(angle) * 85;
-                          return (
-                            <line
-                              key={idx}
-                              x1="130"
-                              y1="130"
-                              x2={x}
-                              y2={y}
-                              stroke="currentColor"
-                              className="text-white/10"
-                              strokeWidth="1"
-                            />
-                          );
-                        })}
-
-                        {/* Company Data Polygon */}
-                        {(() => {
-                          const traitVals = [
-                            showcaseResult.geo_traits?.technical_accessibility || 7.5,
-                            showcaseResult.geo_traits?.content_snippability || 7.0,
-                            showcaseResult.geo_traits?.semantic_relevance || 8.0,
-                            showcaseResult.geo_traits?.topical_authority || 7.2,
-                            showcaseResult.geo_traits?.brand_mentions || 6.8
-                          ];
-                          const polyPoints = traitVals.map((val, idx) => {
-                            const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
-                            const norm = Math.min(10, Math.max(1, val));
-                            const x = 130 + Math.cos(angle) * 85 * (norm / 10);
-                            const y = 130 + Math.sin(angle) * 85 * (norm / 10);
-                            return `${x},${y}`;
-                          }).join(' ');
-
-                          return (
-                            <polygon
-                              points={polyPoints}
-                              fill="rgba(124, 58, 237, 0.35)"
-                              stroke="#7c3aed"
-                              strokeWidth="2.5"
-                            />
-                          );
-                        })()}
-
-                        {/* Labels */}
-                        {['Technical', 'Snippability', 'Relevance', 'Authority', 'Mentions'].map((label, idx) => {
-                          const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
-                          const x = 130 + Math.cos(angle) * 106;
-                          const y = 130 + Math.sin(angle) * 106;
-                          let textAnchor = 'middle';
-                          if (Math.cos(angle) > 0.1) textAnchor = 'start';
-                          else if (Math.cos(angle) < -0.1) textAnchor = 'end';
-                          
-                          return (
-                            <text
-                              key={idx}
-                              x={x}
-                              y={y + 3}
-                              textAnchor={textAnchor}
-                              className="text-[8.5px] font-bold fill-slate-300 uppercase font-sans"
-                            >
-                              {label}
-                            </text>
-                          );
-                        })}
-                      </svg>
-                    </div>
-                  </div>
-
-                  {/* Right Column: 5 Trait Breakdown Cards */}
-                  <div className="md:col-span-6 space-y-2.5">
-                    {[
-                      { label: 'Technical Accessibility', val: showcaseResult.geo_traits?.technical_accessibility, desc: 'Mobile responsiveness & Lighthouse index' },
-                      { label: 'Content Snippability', val: showcaseResult.geo_traits?.content_snippability, desc: 'LLM snippet extraction readiness' },
-                      { label: 'Semantic Relevance', val: showcaseResult.geo_traits?.semantic_relevance, desc: 'Entity graph alignment density' },
-                      { label: 'Topical Authority', val: showcaseResult.geo_traits?.topical_authority, desc: 'E-E-A-T credentials & citation trust' },
-                      { label: 'Brand Mentions', val: showcaseResult.geo_traits?.brand_mentions, desc: 'Cross-engine referral citation frequency' }
-                    ].map((t) => (
-                      <div key={t.label} className="p-3 rounded-xl bg-slate-900 border border-white/10 flex items-center justify-between gap-3">
-                        <div>
-                          <span className="text-xs font-bold text-white block">{t.label}</span>
-                          <span className="text-[10px] text-slate-400 block">{t.desc}</span>
-                        </div>
-                        <div className="px-2.5 py-1 rounded-lg bg-primary/20 border border-primary/30 text-primary font-black text-xs shrink-0">
-                          {t.val ? `${t.val}/10` : '7.5/10'}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Conversion Invitation Banner */}
-                <div className="p-5 rounded-xl bg-gradient-to-r from-violet-600/30 via-primary/30 to-indigo-600/30 border border-primary/50 flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
+          {/* Results Frame Window with Full Spider Graph */}
+          {showcaseResult && !showcaseLoading && (
+            <div className="p-6 md:p-8 rounded-2xl bg-slate-950/95 border border-primary/40 shadow-2xl space-y-6 animate-fade-in text-left">
+              {/* Header Row */}
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-white/10 pb-4">
+                <div className="flex items-center gap-3">
+                  <img
+                    src={showcaseResult.logo_url}
+                    alt={showcaseResult.company_name}
+                    className="w-12 h-12 object-contain rounded-xl bg-white p-1 border border-white/20 shadow-md"
+                    onError={(e) => { e.target.src = '/logo.png'; }}
+                  />
                   <div>
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-primary text-white mb-1.5">
-                      ðŸŽ Exclusive Offer
-                    </span>
-                    <h5 className="text-sm font-extrabold text-white">
-                      Enroll now to unlock your full detailed report & get 5 FREE tokens!
-                    </h5>
-                    <p className="text-xs text-slate-300 mt-0.5">
-                      Gain access to Q&A Schema generation, multi-engine tracking, and PDF exports.
-                    </p>
+                    <h4 className="text-lg font-black text-white">{showcaseResult.company_name}</h4>
+                    <a href={showcaseResult.website_url} target="_blank" rel="noopener noreferrer" className="text-xs text-primary hover:underline font-semibold block">
+                      {showcaseResult.website_url}
+                    </a>
                   </div>
+                </div>
 
-                  <button
-                    onClick={() => {
-                      setIsLogin(false);
-                      const regForm = document.getElementById('hero-heading') || document.querySelector('form');
-                      if (regForm) regForm.scrollIntoView({ behavior: 'smooth' });
-                    }}
-                    className="px-5 py-2.5 bg-primary hover:bg-primary/90 text-white font-bold text-xs rounded-xl shadow-lg transition-all shrink-0 flex items-center gap-1.5"
-                  >
-                    <span>Create Free Account (+5 Tokens)</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
+                <div className="flex items-center gap-3 px-5 py-2.5 rounded-xl bg-primary/20 border border-primary/40 text-primary shadow-inner">
+                  <span className="text-xs font-bold uppercase tracking-wider">GEO Overall Score:</span>
+                  <span className="text-2xl font-black">{showcaseResult.geo_overall_score}/100</span>
                 </div>
               </div>
-            )}
-          </div>
 
-          {/* Recent Audits Carousel */}
+              {/* Main Results Grid: Left Spider Graph, Right Trait Cards */}
+              <div className="grid md:grid-cols-12 gap-6 items-center">
+                {/* Left Column: Interactive 5-Axis Spider Radar Graph */}
+                <div className="md:col-span-6 flex flex-col items-center justify-center p-4 bg-slate-900/60 rounded-2xl border border-white/10 relative overflow-hidden">
+                  <span className="text-[10px] font-extrabold uppercase tracking-widest text-slate-400 mb-2">5-Trait Spider Graph</span>
+                  <div className="relative w-[260px] h-[260px] flex items-center justify-center select-none">
+                    <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-12 h-12 rounded-full bg-white dark:bg-slate-900 border border-primary/40 shadow-lg flex items-center justify-center overflow-hidden p-1 z-20">
+                      <img 
+                        src={showcaseResult.logo_url} 
+                        alt={showcaseResult.company_name} 
+                        className="w-9 h-9 object-contain"
+                        onError={(e) => { e.target.src = '/logo.png'; }}
+                      />
+                    </div>
+
+                    <svg width="260" height="260" className="w-full h-full text-slate-400">
+                      {[2.5, 5, 7.5, 10].map((level) => {
+                        const points = Array.from({ length: 5 }).map((_, idx) => {
+                          const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
+                          const x = 130 + Math.cos(angle) * 85 * (level / 10);
+                          const y = 130 + Math.sin(angle) * 85 * (level / 10);
+                          return `${x},${y}`;
+                        }).join(' ');
+                        return (
+                          <polygon
+                            key={level}
+                            points={points}
+                            fill="none"
+                            stroke="currentColor"
+                            className="text-white/10"
+                            strokeWidth="1"
+                          />
+                        );
+                      })}
+
+                      {Array.from({ length: 5 }).map((_, idx) => {
+                        const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
+                        const x = 130 + Math.cos(angle) * 85;
+                        const y = 130 + Math.sin(angle) * 85;
+                        return (
+                          <line
+                            key={idx}
+                            x1="130"
+                            y1="130"
+                            x2={x}
+                            y2={y}
+                            stroke="currentColor"
+                            className="text-white/10"
+                            strokeWidth="1"
+                          />
+                        );
+                      })}
+
+                      {(() => {
+                        const traitVals = [
+                          showcaseResult.geo_traits?.technical_accessibility || 7.5,
+                          showcaseResult.geo_traits?.content_snippability || 7.0,
+                          showcaseResult.geo_traits?.semantic_relevance || 8.0,
+                          showcaseResult.geo_traits?.topical_authority || 7.2,
+                          showcaseResult.geo_traits?.brand_mentions || 6.8
+                        ];
+                        const polyPoints = traitVals.map((val, idx) => {
+                          const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
+                          const norm = Math.min(10, Math.max(1, val));
+                          const x = 130 + Math.cos(angle) * 85 * (norm / 10);
+                          const y = 130 + Math.sin(angle) * 85 * (norm / 10);
+                          return `${x},${y}`;
+                        }).join(' ');
+
+                        return (
+                          <polygon
+                            points={polyPoints}
+                            fill="rgba(124, 58, 237, 0.35)"
+                            stroke="#7c3aed"
+                            strokeWidth="2.5"
+                          />
+                        );
+                      })()}
+
+                      {['Technical', 'Snippability', 'Relevance', 'Authority', 'Mentions'].map((label, idx) => {
+                        const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
+                        const x = 130 + Math.cos(angle) * 106;
+                        const y = 130 + Math.sin(angle) * 106;
+                        let textAnchor = 'middle';
+                        if (Math.cos(angle) > 0.1) textAnchor = 'start';
+                        else if (Math.cos(angle) < -0.1) textAnchor = 'end';
+                        
+                        return (
+                          <text
+                            key={idx}
+                            x={x}
+                            y={y + 3}
+                            textAnchor={textAnchor}
+                            className="text-[8.5px] font-bold fill-slate-300 uppercase font-sans"
+                          >
+                            {label}
+                          </text>
+                        );
+                      })}
+                    </svg>
+                  </div>
+                </div>
+
+                <div className="md:col-span-6 space-y-2.5">
+                  {[
+                    { label: 'Technical Accessibility', val: showcaseResult.geo_traits?.technical_accessibility, desc: 'Mobile responsiveness & Lighthouse index' },
+                    { label: 'Content Snippability', val: showcaseResult.geo_traits?.content_snippability, desc: 'LLM snippet extraction readiness' },
+                    { label: 'Semantic Relevance', val: showcaseResult.geo_traits?.semantic_relevance, desc: 'Entity graph alignment density' },
+                    { label: 'Topical Authority', val: showcaseResult.geo_traits?.topical_authority, desc: 'E-E-A-T credentials & citation trust' },
+                    { label: 'Brand Mentions', val: showcaseResult.geo_traits?.brand_mentions, desc: 'Cross-engine referral citation frequency' }
+                  ].map((t) => (
+                    <div key={t.label} className="p-3 rounded-xl bg-slate-900 border border-white/10 flex items-center justify-between gap-3">
+                      <div>
+                        <span className="text-xs font-bold text-white block">{t.label}</span>
+                        <span className="text-[10px] text-slate-400 block">{t.desc}</span>
+                      </div>
+                      <div className="px-2.5 py-1 rounded-lg bg-primary/20 border border-primary/30 text-primary font-black text-xs shrink-0">
+                        {t.val ? `${t.val}/10` : '7.5/10'}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Conversion Invitation Banner */}
+              <div className="p-5 rounded-xl bg-gradient-to-r from-violet-600/30 via-primary/30 to-indigo-600/30 border border-primary/50 flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
+                <div>
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-primary text-white mb-1.5">
+                    ðŸŽ Exclusive Offer
+                  </span>
+                  <h5 className="text-sm font-extrabold text-white">
+                    Enroll now to unlock your full detailed report & get 5 FREE tokens!
+                  </h5>
+                  <p className="text-xs text-slate-300 mt-0.5">
+                    Gain access to Q&A Schema generation, multi-engine tracking, and PDF exports.
+                  </p>
+                </div>
+
+                <button
+                  onClick={() => {
+                    setIsLogin(false);
+                    const regForm = document.getElementById('hero-heading') || document.querySelector('form');
+                    if (regForm) regForm.scrollIntoView({ behavior: 'smooth' });
+                  }}
+                  className="px-5 py-2.5 bg-primary hover:bg-primary/90 text-white font-bold text-xs rounded-xl shadow-lg transition-all shrink-0 flex items-center gap-1.5"
+                >
+                  <span>Create Free Account (+5 Tokens)</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Live Brand GEO Audits Carousel (with Purple Filled Spider Polygon drawn!) */}
+        {recentAudits.length > 0 && (
           <div className="glass-panel rounded-2xl p-6 md:p-8 flex flex-col md:flex-row items-center justify-around gap-8 bg-slate-900/40 border border-slate-200/50 dark:border-white/10 shadow-2xl relative overflow-hidden">
             <div className="relative w-[300px] h-[300px] flex items-center justify-center shrink-0 select-none">
               <div 
@@ -732,6 +780,30 @@ export default function Landing() {
                     />
                   );
                 })}
+
+                {/* Score polygon for changing demo sample! */}
+                {(() => {
+                  const traits = recentAudits[currentAuditIndex].geo_traits || {};
+                  const keys = ['technical_accessibility', 'content_snippability', 'semantic_relevance', 'topical_authority', 'brand_mentions'];
+                  const scorePoints = keys.map((key, idx) => {
+                    let val = (traits[key] || 7);
+                    if (val > 10) val = val / 10;
+                    const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
+                    const x = 150 + Math.cos(angle) * 100 * (val / 10);
+                    const y = 150 + Math.sin(angle) * 100 * (val / 10);
+                    return `${x},${y}`;
+                  }).join(' ');
+                  return (
+                    <polygon
+                      points={scorePoints}
+                      fill="rgba(124, 58, 237, 0.35)"
+                      stroke="#7c3aed"
+                      strokeWidth="2.5"
+                      className="transition-all duration-700 ease-in-out"
+                    />
+                  );
+                })()}
+
                 {['Technical', 'Snippability', 'Relevance', 'Authority', 'Mentions'].map((label, idx) => {
                   const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
                   const x = 150 + Math.cos(angle) * 122;
@@ -775,24 +847,131 @@ export default function Landing() {
               </div>
             </div>
           </div>
+        )}
+      </div>
+
+      {/* 3. Video Walkthrough & Guide */}
+      <div className="w-full max-w-4xl space-y-4 relative z-10 mt-8">
+        <div className="text-center">
+          <h2 className="text-xl font-bold text-slate-800 dark:text-slate-200">Video Walkthrough & Guide</h2>
+          <p className="text-xs text-slate-500 mt-1">Watch our comprehensive platform demonstration to get started.</p>
         </div>
-      )}
+        <div className="relative w-full aspect-video rounded-2xl overflow-hidden bg-slate-950 border border-slate-200/50 dark:border-white/10 shadow-2xl">
+          <iframe
+            src={`https://www.youtube.com/embed/${activeVideoId}`}
+            title="Enomai Video Guide"
+            frameBorder="0"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            referrerPolicy="strict-origin-when-cross-origin"
+            allowFullScreen
+            className="w-full h-full border-0"
+          />
+        </div>
+      </div>
+
+      {/* 4. Platform Preview & Features Slideshow (Carousel) */}
+      <div className="w-full max-w-4xl space-y-4 relative z-10 mt-8">
+        <div className="text-center">
+          <h2 className="text-xl font-bold text-slate-800 dark:text-slate-200">Platform Preview & Features</h2>
+          <p className="text-xs text-slate-500 mt-1">Take a closer look at our Generative Engine Optimization interface.</p>
+        </div>
+        
+        <div className="relative w-full aspect-[4/3] sm:aspect-[16/10] rounded-2xl overflow-hidden bg-slate-900/40 border border-slate-200/50 dark:border-white/10 shadow-2xl p-4 flex flex-col justify-between group">
+          <div className="flex items-center justify-between border-b border-slate-200/10 dark:border-white/5 pb-2 mb-3">
+            <div className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-rose-500/85" />
+              <span className="w-2.5 h-2.5 rounded-full bg-amber-500/85" />
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500/85" />
+            </div>
+            <span className="text-[10px] text-slate-500 font-mono">https://enomai.com/dashboard/preview</span>
+            <div className="w-10" />
+          </div>
+
+          <div className="relative flex-1 w-full overflow-hidden rounded-xl bg-slate-950/20 flex items-center justify-center">
+            {[
+              '/slide-2.png',
+              '/slide-3.png',
+              '/slide-4.png'
+            ].map((slideSrc, idx) => (
+              <div
+                key={idx}
+                className={`absolute inset-0 transition-opacity duration-1000 ease-in-out flex items-center justify-center p-2 ${
+                  currentSlideIndex === idx ? 'opacity-100 z-10' : 'opacity-0 z-0'
+                }`}
+              >
+                <img
+                  src={slideSrc}
+                  alt={`Slideshow Screen ${idx + 2}`}
+                  className="max-w-full max-h-full object-contain rounded-lg"
+                />
+              </div>
+            ))}
+          </div>
+
+          <div className="flex items-center justify-center gap-2 mt-4">
+            {[0, 1, 2].map((idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => setCurrentSlideIndex(idx)}
+                className={`w-2 h-2 rounded-full transition-all ${
+                  currentSlideIndex === idx ? 'bg-primary w-4' : 'bg-slate-500 hover:bg-slate-400'
+                }`}
+              />
+            ))}
+          </div>
+        </div>
+      </div>
 
       {/* Footer */}
-      <footer className="w-full max-w-6xl mt-12 pt-8 pb-4 border-t border-white/10 flex flex-col md:flex-row items-center justify-between gap-4 relative z-10 text-slate-400 text-xs">
-        <div className="flex items-center gap-2">
-          <img src="/logo.png" alt="Logo" className="w-5 h-5 object-contain" />
-          <span className="font-bold text-white">Enomai AIO</span>
+      <footer className="w-full max-w-5xl mt-12 pt-8 pb-4 border-t border-slate-200/50 dark:border-white/5 flex flex-col items-center gap-6 relative z-10">
+        <div className="w-full flex flex-col md:flex-row items-center justify-between gap-4">
+          <div className="flex items-center gap-2">
+            <img src="/logo.png" alt="Logo" className="w-6 h-6 rounded object-contain shrink-0" onError={(e) => { e.target.style.display = 'none'; }} />
+            <span className="text-xs font-bold text-slate-800 dark:text-slate-200">Enomai AIO</span>
+          </div>
+
+          {/* Partnership Badge with Tooltip Balloon */}
+          <div className="relative group flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-50 dark:bg-white/5 border border-slate-200/50 dark:border-white/5 cursor-pointer transition-colors hover:bg-slate-100 dark:hover:bg-white/10 select-none">
+            <img src="/score-logo.png" alt="Score Logo" className="h-3.5 object-contain" />
+            <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+              Enomai is a proud partner of{' '}
+              <a 
+                href="https://www.score-worldwide.com/" 
+                target="_blank" 
+                rel="noopener noreferrer" 
+                className="text-primary hover:underline font-bold"
+                onClick={(e) => e.stopPropagation()}
+              >
+                Score-Worldwide
+              </a>
+            </span>
+            
+            {/* Tooltip Balloon */}
+            <div className="absolute bottom-full mb-3 left-1/2 -translate-x-1/2 w-80 p-3 bg-slate-900/95 dark:bg-slate-950/95 backdrop-blur-md border border-slate-200/50 dark:border-white/15 rounded-xl shadow-2xl opacity-0 scale-95 pointer-events-none group-hover:opacity-100 group-hover:scale-100 transition-all duration-300 ease-out z-50 text-left">
+              <p className="text-[11px] leading-relaxed text-slate-200 font-medium">
+                Ranking well in Google, Gemini, and ChatGPT is possible when your web pages meet the right criteria. This works up to a certain point, and then your web pages get stuck. From this point on, it is important that you get high-quality, but above all relevant, backlinks that point to your web pages.
+              </p>
+              <div className="absolute top-full left-1/2 -translate-x-1/2 border-4 border-transparent border-t-slate-900/95 dark:border-t-slate-950/95"></div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-center gap-6 text-xs font-semibold text-slate-500 dark:text-slate-400">
+            <a href="mailto:isaacb@teddybear.today" className="hover:text-primary transition-colors flex items-center gap-1.5">
+              <Mail className="w-3.5 h-3.5" />
+              <span>isaacb@teddybear.today</span>
+            </a>
+            <a href="https://wa.me/19406042799" target="_blank" rel="noopener noreferrer" className="hover:text-primary transition-colors flex items-center gap-1.5">
+              <MessageSquare className="w-3.5 h-3.5" />
+              <span>WhatsApp Support</span>
+            </a>
+          </div>
         </div>
-        <div className="flex items-center gap-6">
-          <a href="mailto:isaacb@teddybear.today" className="hover:text-primary transition-colors flex items-center gap-1.5">
-            <Mail className="w-3.5 h-3.5" />
-            <span>isaacb@teddybear.today</span>
-          </a>
-          <a href="https://wa.me/19406042799" target="_blank" rel="noopener noreferrer" className="hover:text-primary transition-colors flex items-center gap-1.5">
-            <MessageSquare className="w-3.5 h-3.5" />
-            <span>WhatsApp Support</span>
-          </a>
+
+        <div className="w-full flex items-center justify-center border-t border-slate-200/10 dark:border-white/5 pt-4">
+          <p className="text-[10px] text-slate-400 dark:text-slate-650">
+            &copy; 2026 Enomai AIO. All rights reserved.
+          </p>
         </div>
       </footer>
     </div>
