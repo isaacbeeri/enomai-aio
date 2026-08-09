@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../App';
 import { Link } from 'react-router-dom';
 import { 
@@ -477,10 +477,10 @@ export default function Landing() {
         <div className="glass-panel p-5 md:p-6 rounded-2xl border border-primary/30 bg-gradient-to-r from-primary/10 via-slate-900/60 to-slate-900/60 shadow-xl space-y-4">
           <div className="text-left">
             <span className="text-[10px] font-extrabold uppercase tracking-widest text-primary block mb-1">
-              ðŸš€ Instant Brand Audit Showcase
+              🚀 Instant Brand Audit Showcase
             </span>
             <h3 className="text-base font-bold text-slate-900 dark:text-white">
-              Test your Brand's score â€” enter your website URL
+              Test your Brand's score &mdash; enter your website URL
             </h3>
           </div>
 
