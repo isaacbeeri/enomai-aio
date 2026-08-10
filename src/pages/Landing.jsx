@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+﻿import React, { useState, useEffect } from 'react';
 import { useAuth } from '../App';
 import { Link } from 'react-router-dom';
 import { 
@@ -479,9 +479,7 @@ export default function Landing() {
         {/* Interactive Showcase Prompt Field */}
         <div className="glass-panel p-5 md:p-6 rounded-2xl border border-primary/30 bg-gradient-to-r from-primary/10 via-slate-900/60 to-slate-900/60 shadow-xl space-y-4">
           <div className="text-left">
-            <span className="text-[10px] font-extrabold uppercase tracking-widest text-primary block mb-1">
-              🚀 Instant Brand Audit Showcase
-            </span>
+            <span className="text-[10px] font-extrabold uppercase tracking-widest text-primary block mb-1"><Sparkles className="w-3 h-3 text-primary inline-block mr-1" /> Instant Brand Audit Showcase</span>
             <h3 className="text-base font-bold text-slate-900 dark:text-white">
               Test your Brand's score &mdash; enter your website URL
             </h3>
@@ -689,9 +687,7 @@ export default function Landing() {
               {/* Conversion Invitation Banner */}
               <div className="p-5 rounded-xl bg-gradient-to-r from-violet-600/30 via-primary/30 to-indigo-600/30 border border-primary/50 flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
                 <div>
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-primary text-white mb-1.5">
-                    ðŸŽ Exclusive Offer
-                  </span>
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-primary text-white mb-1.5"><Sparkles className="w-3 h-3 text-white inline-block" /> Exclusive Offer</span>
                   <h5 className="text-sm font-extrabold text-white">
                     Enroll now to unlock your full detailed report & get 5 FREE tokens!
                   </h5>
@@ -985,4 +981,5 @@ export default function Landing() {
     </div>
   );
 }
+
 
