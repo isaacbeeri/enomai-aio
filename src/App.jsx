@@ -42,6 +42,11 @@ const ThemeContext = createContext(null);
 export const useTheme = () => useContext(ThemeContext);
 
 const BrandThemeContext = createContext(null);
+const isAdminUser = (u) => {
+  if (!u || !u.email) return false;
+  const e = u.email.toLowerCase();
+  return e === 'isaac.beeri@gmail.com' || e === 'isaacb@teddybear.today' || e.endsWith('@teddybear.today') || u.is_admin === 1;
+};
 export const useBrandTheme = () => useContext(BrandThemeContext);
 
 function hexToHsl(hex) {
@@ -481,7 +486,7 @@ export default function App() {
                   <Route path="/pricing" element={<AuthenticatedLayout><PricingPage /></AuthenticatedLayout>} />
                   <Route path="/research/state-of-geo-2024" element={<AuthenticatedLayout><StateOfGEO2024 /></AuthenticatedLayout>} />
                   <Route path="/terms" element={<AuthenticatedLayout><TermsAndConditions /></AuthenticatedLayout>} />
-                  <Route path="/admin" element={(user.email?.toLowerCase() === 'isaac.beeri@gmail.com' || user.is_admin === 1) ? <AuthenticatedLayout><AdminPage /></AuthenticatedLayout> : <AuthenticatedLayout><GEOJourney /></AuthenticatedLayout>} />
+                  <Route path="/admin" element={isAdminUser(user) ? <AuthenticatedLayout><AdminPage /></AuthenticatedLayout> : <AuthenticatedLayout><GEOJourney /></AuthenticatedLayout>} />
                 </>
               )}
             </Routes>

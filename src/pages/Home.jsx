@@ -31,7 +31,7 @@ export default function Home() {
 
   return (
     <div className="space-y-10 text-left max-w-6xl mx-auto">
-      {/* Hero Welcome Section */}`n      <section aria-labelledby="hero-heading" className="relative overflow-hidden rounded-3xl p-8 md:p-12 glass-panel border border-white/5 bg-gradient-to-r from-primary/10 via-transparent to-transparent">
+      {/* Hero Welcome Section */}      <section aria-labelledby="hero-heading" className="relative overflow-hidden rounded-3xl p-8 md:p-12 glass-panel border border-white/5 bg-gradient-to-r from-primary/10 via-transparent to-transparent">
         <div className="relative z-10 max-w-2xl">
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-primary/10 text-primary border border-primary/20 mb-6">
             <Shield className="w-3 h-3" /> Welcome Back, {user?.username || 'User'}
@@ -43,9 +43,9 @@ export default function Home() {
             Enomai AIO helps you audit, simulate, and optimize your website visibility across major search engines. Analyze visibility scorecards, track competitor citation index, and generate verified FAQ schemas.
           </p>
         </div>
-        {/* Subtle background glows */}`n        <div className="absolute right-0 bottom-0 w-80 h-80 bg-primary/5 rounded-full blur-3xl -z-10" />`n      </section>
+        {/* Subtle background glows */}        <div className="absolute right-0 bottom-0 w-80 h-80 bg-primary/5 rounded-full blur-3xl -z-10" />      </section>
 
-      {/* Main Features Grid */}`n      <section aria-labelledby="core-modules-heading" className="space-y-6">
+      {/* Main Features Grid */}      <section aria-labelledby="core-modules-heading" className="space-y-6">
         <div>
           <h2 id="core-modules-heading" className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">
             Core Modules

@@ -17,6 +17,11 @@ import { sendInvitationEmail, sendPasswordResetEmail } from '../services/emailSe
 
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'geo-optiqa-secret-key-1337';
+function checkIsAdmin(user) {
+  if (!user || !user.email) return false;
+  const cleanEmail = user.email.toLowerCase();
+  return cleanEmail === 'isaac.beeri@gmail.com' || cleanEmail === 'isaacb@teddybear.today' || cleanEmail.endsWith('@teddybear.today') || user.is_admin === 1;
+}
 const resetTokens = new Map(); // token -> { email, expires }
 
 // Token Similarity Check helper (Jaccard Similarity)
@@ -135,7 +140,7 @@ const authenticateUser = async (req, res, next) => {
       }
     }
 
-    if (user && user.email && user.email.toLowerCase() === 'isaac.beeri@gmail.com') {
+    if (user && checkIsAdmin(user)) {
       user.is_admin = 1;
       user.is_premium = 1;
       user.tokens_remaining = 999999;
