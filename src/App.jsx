@@ -481,7 +481,7 @@ export default function App() {
                   <Route path="/pricing" element={<AuthenticatedLayout><PricingPage /></AuthenticatedLayout>} />
                   <Route path="/research/state-of-geo-2024" element={<AuthenticatedLayout><StateOfGEO2024 /></AuthenticatedLayout>} />
                   <Route path="/terms" element={<AuthenticatedLayout><TermsAndConditions /></AuthenticatedLayout>} />
-                  <Route path="/admin" element={user.email === 'isaac.beeri@gmail.com' ? <AuthenticatedLayout><AdminPage /></AuthenticatedLayout> : <AuthenticatedLayout><GEOJourney /></AuthenticatedLayout>} />
+                  <Route path="/admin" element={(user.email?.toLowerCase() === 'isaac.beeri@gmail.com' || user.is_admin === 1) ? <AuthenticatedLayout><AdminPage /></AuthenticatedLayout> : <AuthenticatedLayout><GEOJourney /></AuthenticatedLayout>} />
                 </>
               )}
             </Routes>
