@@ -1,3 +1,4 @@
+import fs from 'fs';
 import sqlite3 from 'sqlite3';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -5,7 +6,21 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-let dbPath = process.env.DATABASE_PATH || path.resolve(__dirname, 'enomai_aio.db');
+let dbPath = process.env.DATABASE_PATH;
+if (!dbPath) {
+  const mountedDbPath = '/app/db/enomai_aio.db';
+  const mountedAltPath = '/app/db/geo-optiqa.db';
+  if (fs.existsSync(mountedDbPath)) {
+    dbPath = mountedDbPath;
+  } else if (fs.existsSync(mountedAltPath)) {
+    dbPath = mountedAltPath;
+  } else if (fs.existsSync('/app/db')) {
+    dbPath = mountedDbPath;
+  } else {
+    dbPath = path.resolve(__dirname, 'enomai_aio.db');
+  }
+}
+console.log(`[DB] Initializing SQLite database at: ${dbPath}`);
 console.log(`Initializing SQLite database at: ${dbPath}`);
 
 let db = new sqlite3.Database(dbPath, (err) => {
