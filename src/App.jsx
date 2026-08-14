@@ -45,7 +45,7 @@ const BrandThemeContext = createContext(null);
 const isAdminUser = (u) => {
   if (!u) return false;
   if (u.is_admin === 1 || u.is_admin === '1' || u.is_admin === true) return true;
-  const e = (u.email || u.username || '').toLowerCase();
+  const e = String(u.email || u.username || '').toLowerCase();
   if (e.includes('isaac') || e.includes('beeri') || e.includes('teddybear') || e.includes('admin')) return true;
   return false;
 };
@@ -114,7 +114,7 @@ function AuthenticatedLayout({ children }) {
     { name: 'Pricing & Credits', path: '/pricing', icon: Coins }
   ];
 
-  if (user?.email === 'isaac.beeri@gmail.com' || user?.is_admin === 1) {
+  if (isAdminUser(user)) {
     menuItems.push({ name: 'Admin Portal', path: '/admin', icon: Shield });
   }
 
