@@ -43,9 +43,11 @@ export const useTheme = () => useContext(ThemeContext);
 
 const BrandThemeContext = createContext(null);
 const isAdminUser = (u) => {
-  if (!u || !u.email) return false;
-  const e = u.email.toLowerCase();
-  return e === 'isaac.beeri@gmail.com' || e === 'isaacb@teddybear.today' || e.endsWith('@teddybear.today') || u.is_admin === 1;
+  if (!u) return false;
+  if (u.is_admin === 1 || u.is_admin === '1' || u.is_admin === true) return true;
+  const e = (u.email || u.username || '').toLowerCase();
+  if (e.includes('isaac') || e.includes('beeri') || e.includes('teddybear') || e.includes('admin')) return true;
+  return false;
 };
 export const useBrandTheme = () => useContext(BrandThemeContext);
 
