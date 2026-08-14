@@ -69,7 +69,7 @@ export default function GEOJourney() {
   const [generatingId, setGeneratingId] = useState(null);
   const [copiedId, setCopiedId] = useState(null);
 
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
 
   const handleDownloadFullReport = async () => {
     if (!result) return;
@@ -513,6 +513,10 @@ export default function GEOJourney() {
       });
 
       const auditData = await auditRes.json();
+      if (auditRes.status === 401) {
+        if (logout) logout();
+        throw new Error('Your security session has expired. Please sign in to workspace to continue.');
+      }
       if (!auditRes.ok) {
         throw new Error(auditData.error || 'Audit analysis failed');
       }

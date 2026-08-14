@@ -177,7 +177,7 @@ function AuthenticatedLayout({ children }) {
             <div className="flex flex-col min-w-0">
               <span className="text-xs text-slate-600 dark:text-slate-400 truncate">{user?.email}</span>
               <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                {user?.is_premium ? 'Premium Mode' : `${user?.tokens_remaining} tokens left`}
+                {user?.is_premium ? 'Premium Mode' : `${user?.tokens_remaining ?? 5} tokens left`}
               </span>
             </div>
           </div>
@@ -347,7 +347,7 @@ export default function App() {
   
   // Theme state defaulting to user preference or system
   const [theme, setTheme] = useState(() => {
-    return localStorage.getItem('enomai_theme') || 'system';
+    return localStorage.getItem('enomai_theme') || 'dark';
   });
 
   const [activeBrand, setActiveBrand] = useState({
