@@ -220,37 +220,31 @@ router.post('/auth/login', async (req, res) => {
 // Auth: Forgot Password Request
 router.post('/auth/forgot-password', async (req, res) => {
   const { email } = req.body;
-  if (!email) {
-    return res.status(400).json({ error: 'Email is required' });
+  if (!email || !email.trim()) {
+    return res.status(400).json({ error: 'Email address is required' });
   }
 
+  const cleanEmail = email.trim().toLowerCase();
+
   try {
-    const user = await dbGet('SELECT * FROM users WHERE email = ?', [email]);
+    const user = await dbGet('SELECT * FROM users WHERE LOWER(email) = ? OR LOWER(username) = ?', [cleanEmail, cleanEmail]);
     if (!user) {
-      // Generic success to prevent account enumeration
-      return res.json({ 
-        success: true, 
-        message: 'If the email matches an active account, a password reset code has been generated. Please check your admin console/email.' 
-      });
+      return res.status(404).json({ error: 'No account found with this email address.' });
     }
 
-    // Generate a secure 6-character reset code
-    const resetCode = Math.random().toString(36).substring(2, 8).toUpperCase();
-    const expires = Date.now() + 15 * 60 * 1000; // 15 mins validity
+    // Generate 6-digit numeric OTP code
+    const resetCode = Math.floor(100000 + Math.random() * 900000).toString();
+    const expires = Date.now() + 5 * 60 * 1000; // STRICTLY 5 MINUTES VALIDITY ONLY
 
-    // Store in our temporary server cache
-    resetTokens.set(email.toLowerCase(), { code: resetCode, expires });
+    resetTokens.set(user.email.toLowerCase(), { code: resetCode, expires });
 
-    console.log('\n======================================================');
-    console.log(`[SECURITY - PASSWORD RESET]`);
-    console.log(`Reset code for user: ${email}`);
-    console.log(`CODE: ${resetCode}`);
-    console.log(`Expires: ${new Date(expires).toLocaleTimeString()}`);
-    console.log('======================================================\n');
+    const resetLink = `https://enomai.com/?mode=reset&email=${encodeURIComponent(user.email)}&code=${resetCode}`;
+    await sendPasswordResetEmail(user.email, resetCode, resetLink);
 
     res.json({ 
       success: true, 
-      message: 'Password reset code generated successfully. Please retrieve the reset code from the server console.' 
+      email: user.email,
+      message: 'A 6-digit one-time code has been sent to your email (valid for 5 minutes). Please check your inbox.' 
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
