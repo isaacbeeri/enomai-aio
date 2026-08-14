@@ -1,4 +1,4 @@
-import nodemailer from 'nodemailer';
+﻿import nodemailer from 'nodemailer';
 
 export async function sendInvitationEmail(toEmail) {
   const inviteUrl = 'https://enomai.com/';
@@ -130,4 +130,80 @@ export async function sendInvitationEmail(toEmail) {
   console.log(`==================================================\n`);
 
   return { success: true, provider: 'logged', message: 'Email note generated and logged.' };
+}
+export async function sendPasswordResetEmail(toEmail, resetCode, resetLink) {
+  const fromEmail = process.env.EMAIL_FROM || process.env.SMTP_USER || 'isaac.beeri@gmail.com';
+  const smtpUser = process.env.SMTP_USER || 'isaac.beeri@gmail.com';
+  const smtpPass = process.env.GMAIL_APP_PASSWORD || process.env.SMTP_PASS;
+
+  const htmlContent = `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #090d16; margin: 0; padding: 40px 20px; color: #f8fafc; }
+    .container { max-width: 560px; margin: 0 auto; background: #0f172a; border-radius: 16px; border: 1px solid rgba(255,255,255,0.15); padding: 36px; box-shadow: 0 4px 12px rgba(0,0,0,0.3); }
+    .logo { width: 42px; height: 42px; margin-bottom: 20px; }
+    h1 { font-size: 22px; font-weight: 800; margin: 0 0 16px 0; color: #ffffff; }
+    p { font-size: 15px; line-height: 1.6; color: #cbd5e1; margin: 0 0 20px 0; }
+    .code-box { background: #1e293b; padding: 14px 20px; border-radius: 12px; font-size: 24px; font-weight: 900; letter-spacing: 4px; color: #a5b4fc; text-align: center; margin: 16px 0; border: 1px solid #6366f1; }
+    .btn { display: inline-block; background-color: #6366f1; color: #ffffff !important; font-weight: 700; font-size: 14px; text-decoration: none; padding: 12px 28px; border-radius: 12px; margin: 12px 0 24px 0; }
+    .footer { border-top: 1px solid #1e293b; margin-top: 28px; padding-top: 20px; font-size: 12px; color: #64748b; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <img src="https://enomai.com/logo.png" alt="Enomai Logo" class="logo" />
+    <h1>Enomai AIO Password Reset ðŸ”‘</h1>
+    <p>Hi there,</p>
+    <p>You requested a password reset for your <strong>Enomai AIO</strong> account (<strong>${toEmail}</strong>).</p>
+    <p>Your security reset code is:</p>
+    <div class="code-box">${resetCode}</div>
+    <p>Click the button below to set a new password immediately:</p>
+    <a href="${resetLink}" class="btn" target="_blank">Reset Password &rarr;</a>
+    <p style="font-size: 13px; color: #94a3b8;">If you did not request a password reset, you can safely ignore this email.</p>
+    <div class="footer">
+      &copy; 2026 Enomai AIO. All rights reserved.
+    </div>
+  </div>
+</body>
+</html>
+  `;
+
+  const textContent = `Enomai AIO Password Reset\n\nYour reset code is: ${resetCode}\n\nReset link: ${resetLink}\n\nEnomai AIO Team`;
+
+  if (smtpPass) {
+    try {
+      console.log(`[EMAIL] Dispatching password reset email from ${fromEmail} to ${toEmail}...`);
+      const transporter = nodemailer.createTransport({
+        host: process.env.SMTP_HOST || 'smtp.gmail.com',
+        port: parseInt(process.env.SMTP_PORT || '465'),
+        secure: true,
+        auth: { user: smtpUser, pass: smtpPass }
+      });
+
+      const info = await transporter.sendMail({
+        from: `Isaac Beeri (Enomai AIO) <${fromEmail}>`,
+        to: toEmail,
+        subject: "Enomai AIO - Password Reset Instructions ðŸ”‘",
+        text: textContent,
+        html: htmlContent
+      });
+
+      console.log('[EMAIL SUCCESS] Password reset email sent messageId:', info.messageId);
+      return { success: true, provider: 'smtp', messageId: info.messageId };
+    } catch (err) {
+      console.error('[EMAIL ERROR] Password reset SMTP dispatch failed:', err.message);
+    }
+  }
+
+  console.log(`\n==================================================`);
+  console.log(`[PASSWORD RESET EMAIL GENERATED]`);
+  console.log(`To: ${toEmail}`);
+  console.log(`Code: ${resetCode}`);
+  console.log(`Link: ${resetLink}`);
+  console.log(`==================================================\n`);
+
+  return { success: true, provider: 'logged', message: 'Password reset code logged.' };
 }

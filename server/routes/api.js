@@ -1,4 +1,4 @@
-import express from 'express';
+﻿import express from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { GoogleGenerativeAI } from '@google/generative-ai';
@@ -13,7 +13,7 @@ import { generateMfaSecret, verifyTotp } from '../services/mfaService.js';
 import { runResearchAgent } from '../services/researchAgent.js';
 import { getFacebookAuthUrl, exchangeCodeForFacebookPageTokens, saveFacebookCredentials, getFacebookStatus, publishToFacebook, getFacebookPersonalAuthUrl, exchangeCodeForFacebookPersonalToken, saveFacebookPersonalCredentials, getFacebookPersonalStatus, publishToFacebookPersonal } from '../services/facebookService.js';
 import { saveLinkedInCredentials, getLinkedInStatus, publishToLinkedIn } from '../services/linkedinService.js';
-import { sendInvitationEmail } from '../services/emailService.js';
+import { sendInvitationEmail, sendPasswordResetEmail } from '../services/emailService.js';
 
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'geo-optiqa-secret-key-1337';
