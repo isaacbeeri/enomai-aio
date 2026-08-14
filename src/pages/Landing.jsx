@@ -91,6 +91,18 @@ export default function Landing() {
   const [showcaseError, setShowcaseError] = useState('');
   const usernameInputRef = React.useRef(null);
 
+    useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const modeParam = params.get('mode');
+    const emailParam = params.get('email');
+    const codeParam = params.get('code');
+    if (modeParam === 'reset' || codeParam) {
+      setForgotMode('reset');
+      if (emailParam) setResetEmail(emailParam);
+      if (codeParam) setResetCode(codeParam);
+    }
+  }, []);
+
   useEffect(() => {
     const fetchRecentAudits = async () => {
       try {
@@ -164,6 +176,58 @@ export default function Landing() {
     } finally {
       setShowcaseLoading(false);
       setShowcaseStage('');
+    }
+  };
+
+    const handleRequestPasswordReset = async (e) => {
+    e.preventDefault();
+    setError('');
+    setResetSuccessMessage('');
+    setLoading(true);
+
+    try {
+      const res = await fetch('/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: resetEmail })
+      });
+      const data = await res.json();
+
+      if (!res.ok) throw new Error(data.error || 'Password reset request failed.');
+
+      setResetSuccessMessage(data.message || 'Reset link & code sent to your email.');
+      setForgotMode('reset');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResetPasswordSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    setResetSuccessMessage('');
+    setLoading(true);
+
+    try {
+      const res = await fetch('/api/auth/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: resetEmail, code: resetCode, newPassword })
+      });
+      const data = await res.json();
+
+      if (!res.ok) throw new Error(data.error || 'Password reset failed.');
+
+      setResetSuccessMessage('Password reset successfully! Please sign in with your new password.');
+      setForgotMode(false);
+      setIsLogin(true);
+      setPassword(newPassword);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -341,7 +405,7 @@ export default function Landing() {
 
         {/* Auth / Login / Register Form Card */}
         <div className="md:col-span-5">
-          <div className="glass-panel rounded-2xl p-6 md:p-8 relative bg-slate-900/80 border border-white/10 shadow-2xl">
+          <div className="rounded-2xl p-6 md:p-8 relative bg-slate-900/95 border border-white/15 shadow-2xl text-left text-white">
             {mfaStep === 'setup' ? (
               <div className="space-y-6 text-left">
                 <div className="text-center">
@@ -447,7 +511,18 @@ export default function Landing() {
                   </div>
 
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Password</label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider">Password</label>
+                      {isLogin && (
+                        <button
+                          type="button"
+                          onClick={() => { setForgotMode('request'); setError(''); setResetSuccessMessage(''); }}
+                          className="text-[10px] font-bold text-primary hover:underline"
+                        >
+                          Forgot password?
+                        </button>
+                      )}
+                    </div>
                     <input
                       type="password"
                       name="password"
@@ -987,6 +1062,8 @@ export default function Landing() {
     </div>
   );
 }
+
+
 
 
 
