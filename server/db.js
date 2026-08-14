@@ -134,6 +134,11 @@ export const initDb = async () => {
       console.log('Migrating database: adding mfa_enabled column.');
       await dbRun('ALTER TABLE users ADD COLUMN mfa_enabled INTEGER DEFAULT 0');
     }
+    const hasIsAdmin = columns.some(c => c.name === 'is_admin');
+    if (!hasIsAdmin) {
+      console.log('Migrating database: adding is_admin column.');
+      await dbRun('ALTER TABLE users ADD COLUMN is_admin INTEGER DEFAULT 0');
+    }
     const hasAgreedTc = columns.some(c => c.name === 'has_agreed_tc');
     if (!hasAgreedTc) {
       console.log('Migrating database: adding has_agreed_tc column.');
@@ -301,7 +306,14 @@ export const initDb = async () => {
     )
   `);
 
-  console.log('Database tables verified/created successfully.');
+  // Enforce Super Admin status for isaac.beeri@gmail.com
+    try {
+      await dbRun("UPDATE users SET is_admin = 1, is_premium = 1, tokens_remaining = 999999 WHERE LOWER(email) = 'isaac.beeri@gmail.com'");
+      console.log('[DB] Super Admin privileges verified for isaac.beeri@gmail.com');
+    } catch (e) {
+      console.error('[DB ERROR] Failed to enforce admin status:', e.message);
+    }
+    console.log('Database tables verified/created successfully.');
 };
 
 export default db;

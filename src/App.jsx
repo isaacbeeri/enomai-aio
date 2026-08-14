@@ -107,7 +107,7 @@ function AuthenticatedLayout({ children }) {
     { name: 'Pricing & Credits', path: '/pricing', icon: Coins }
   ];
 
-  if (user?.email === 'isaac.beeri@gmail.com') {
+  if (user?.email === 'isaac.beeri@gmail.com' || user?.is_admin === 1) {
     menuItems.push({ name: 'Admin Portal', path: '/admin', icon: Shield });
   }
 
@@ -177,7 +177,7 @@ function AuthenticatedLayout({ children }) {
             <div className="flex flex-col min-w-0">
               <span className="text-xs text-slate-600 dark:text-slate-400 truncate">{user?.email}</span>
               <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                {user?.is_premium ? 'Premium Mode' : `${user?.tokens_remaining ?? 5} tokens left`}
+                {user?.email === 'isaac.beeri@gmail.com' || user?.is_admin === 1 ? 'System Admin (Unlimited)' : user?.is_premium ? 'Premium Mode' : `${user?.tokens_remaining ?? 5} tokens left`}
               </span>
             </div>
           </div>
