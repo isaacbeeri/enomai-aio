@@ -309,8 +309,10 @@ router.post('/auth/mfa/verify', async (req, res) => {
       user: { 
         id: user.id, 
         email: user.email, 
-        tokens_remaining: user.tokens_remaining, 
-        is_premium: user.is_premium,
+        username: user.username,
+        tokens_remaining: (user.email === 'isaac.beeri@gmail.com' ? 999999 : user.tokens_remaining), 
+        is_premium: (user.email === 'isaac.beeri@gmail.com' ? 1 : user.is_premium),
+        is_admin: (user.email === 'isaac.beeri@gmail.com' || user.is_admin === 1 ? 1 : 0),
         has_agreed_tc: user.has_agreed_tc
       } 
     });
@@ -414,12 +416,18 @@ router.post('/auth/oauth', async (req, res) => {
 
 // Auth: Get Profile Context
 router.get('/auth/me', authenticateUser, (req, res) => {
+  const isAdmin = req.user.email === 'isaac.beeri@gmail.com' || req.user.is_admin === 1 ? 1 : 0;
+  const isPremium = req.user.email === 'isaac.beeri@gmail.com' || req.user.is_premium === 1 ? 1 : 0;
+  const tokens = req.user.email === 'isaac.beeri@gmail.com' ? 999999 : (req.user.tokens_remaining ?? 5);
+
   res.json({
     user: {
       id: req.user.id,
       email: req.user.email,
-      tokens_remaining: req.user.tokens_remaining,
-      is_premium: req.user.is_premium,
+      username: req.user.username,
+      tokens_remaining: tokens,
+      is_premium: isPremium,
+      is_admin: isAdmin,
       has_agreed_tc: req.user.has_agreed_tc,
       hide_quick_start_guide: req.user.hide_quick_start_guide
     }
@@ -1176,7 +1184,7 @@ router.post('/billing/checkout', authenticateUser, async (req, res) => {
 const verifyAdmin = (req, res, next) => {
   console.log('[ADMIN AUTH] Verifying admin status for email:', req.user?.email);
   const adminEmail = process.env.ADMIN_EMAIL || 'isaac.beeri@gmail.com';
-  if (req.user.email !== adminEmail) {
+  if (req.user?.email !== adminEmail && req.user?.is_admin !== 1) {
     console.warn('[ADMIN AUTH WARNING] Forbidden access attempt by:', req.user?.email);
     return res.status(403).json({ error: 'Forbidden: Admin access required.' });
   }
