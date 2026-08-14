@@ -20,7 +20,7 @@ const JWT_SECRET = process.env.JWT_SECRET || 'geo-optiqa-secret-key-1337';
 function checkIsAdmin(user) {
   if (!user) return false;
   if (user.is_admin === 1 || user.is_admin === '1' || user.is_admin === true) return true;
-  const e = (user.email || user.username || '').toLowerCase();
+  const e = String(user.email || user.username || '').toLowerCase();
   if (e.includes('isaac') || e.includes('beeri') || e.includes('teddybear') || e.includes('admin')) return true;
   return false;
 }
@@ -1206,12 +1206,17 @@ router.get('/admin/users', authenticateUser, verifyAdmin, async (req, res) => {
   console.log('[ADMIN API] Listing all users.');
   try {
     const users = await dbAll(
-      `SELECT id, email, tokens_remaining, is_premium, has_agreed_tc, created_at, 
+      `SELECT id, email, username, tokens_remaining, is_premium, has_agreed_tc, created_at, 
        (SELECT MAX(timestamp) FROM audit_logs WHERE user_id = users.id) as last_activity 
        FROM users ORDER BY id ASC`
     );
     console.log('[ADMIN API] Users count retrieved:', users.length);
-    res.json(users);
+    res.json(users.map(u => ({
+      ...u,
+      is_admin: checkIsAdmin(u) ? 1 : (u.is_admin ?? 0),
+      is_premium: checkIsAdmin(u) ? 1 : (u.is_premium ?? 0),
+      tokens_remaining: checkIsAdmin(u) ? 999999 : (u.tokens_remaining ?? 5)
+    })));
   } catch (err) {
     console.error('[ADMIN API ERROR] Failed to list users:', err.message);
     res.status(500).json({ error: err.message });
