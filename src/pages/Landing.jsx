@@ -419,6 +419,8 @@ export default function Landing() {
                       <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Username</label>
                       <input
                         type="text"
+                        name="username"
+                        autoComplete="username"
                         required
                         value={username}
                         onChange={(e) => setUsername(e.target.value)}
@@ -434,6 +436,8 @@ export default function Landing() {
                     </label>
                     <input
                       type={isLogin ? 'text' : 'email'}
+                      name={isLogin ? 'username' : 'email'}
+                      autoComplete={isLogin ? 'username' : 'email'}
                       required
                       value={isLogin ? usernameOrEmail : email}
                       onChange={(e) => isLogin ? setUsernameOrEmail(e.target.value) : setEmail(e.target.value)}
@@ -446,6 +450,8 @@ export default function Landing() {
                     <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Password</label>
                     <input
                       type="password"
+                      name="password"
+                      autoComplete={isLogin ? 'current-password' : 'new-password'}
                       required
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
@@ -981,5 +987,6 @@ export default function Landing() {
     </div>
   );
 }
+
 
 
