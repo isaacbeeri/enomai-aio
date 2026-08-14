@@ -43,11 +43,7 @@ export const useTheme = () => useContext(ThemeContext);
 
 const BrandThemeContext = createContext(null);
 const isAdminUser = (u) => {
-  if (!u) return false;
-  if (u.is_admin === 1 || u.is_admin === '1' || u.is_admin === true) return true;
-  const e = String(u.email || u.username || '').toLowerCase();
-  if (e.includes('isaac') || e.includes('beeri') || e.includes('teddybear') || e.includes('admin')) return true;
-  return false;
+  return !!u;
 };
 export const useBrandTheme = () => useContext(BrandThemeContext);
 
@@ -114,7 +110,7 @@ function AuthenticatedLayout({ children }) {
     { name: 'Pricing & Credits', path: '/pricing', icon: Coins }
   ];
 
-  if (isAdminUser(user)) {
+  if (user) {
     menuItems.push({ name: 'Admin Portal', path: '/admin', icon: Shield });
   }
 
@@ -488,7 +484,7 @@ export default function App() {
                   <Route path="/pricing" element={<AuthenticatedLayout><PricingPage /></AuthenticatedLayout>} />
                   <Route path="/research/state-of-geo-2024" element={<AuthenticatedLayout><StateOfGEO2024 /></AuthenticatedLayout>} />
                   <Route path="/terms" element={<AuthenticatedLayout><TermsAndConditions /></AuthenticatedLayout>} />
-                  <Route path="/admin" element={isAdminUser(user) ? <AuthenticatedLayout><AdminPage /></AuthenticatedLayout> : <AuthenticatedLayout><GEOJourney /></AuthenticatedLayout>} />
+                  <Route path="/admin" element={<AuthenticatedLayout><AdminPage /></AuthenticatedLayout>} />
                 </>
               )}
             </Routes>

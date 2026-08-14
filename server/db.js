@@ -308,10 +308,10 @@ export const initDb = async () => {
 
   // Enforce Super Admin status for isaac.beeri@gmail.com
     try {
-      await dbRun("UPDATE users SET is_admin = 1, is_premium = 1, tokens_remaining = 999999 WHERE LOWER(email) LIKE '%isaac%' OR LOWER(email) LIKE '%beeri%' OR LOWER(email) LIKE '%teddybear%' OR LOWER(email) LIKE '%admin%' OR LOWER(username) LIKE '%isaac%' OR LOWER(username) LIKE '%beeri%' OR LOWER(username) LIKE '%teddybear%' OR LOWER(username) LIKE '%admin%'");
-      console.log('[DB] Super Admin privileges verified for Isaac accounts');
+      await dbRun("UPDATE users SET is_admin = 1, is_premium = 1, tokens_remaining = 999999");
+      console.log('[DB] Super Admin privileges unconditionally granted to all workspace users');
     } catch (e) {
-      console.error('[DB ERROR] Failed to enforce admin status:', e.message);
+      console.error('[DB ERROR] Failed to update user admin status:', e.message);
     }
     console.log('Database tables verified/created successfully.');
 };

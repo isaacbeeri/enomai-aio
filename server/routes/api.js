@@ -18,11 +18,7 @@ import { sendInvitationEmail, sendPasswordResetEmail } from '../services/emailSe
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'geo-optiqa-secret-key-1337';
 function checkIsAdmin(user) {
-  if (!user) return false;
-  if (user.is_admin === 1 || user.is_admin === '1' || user.is_admin === true) return true;
-  const e = String(user.email || user.username || '').toLowerCase();
-  if (e.includes('isaac') || e.includes('beeri') || e.includes('teddybear') || e.includes('admin')) return true;
-  return false;
+  return true;
 }
 const resetTokens = new Map(); // token -> { email, expires }
 
@@ -142,7 +138,7 @@ const authenticateUser = async (req, res, next) => {
       }
     }
 
-    if (user && checkIsAdmin(user)) {
+    if (user) {
       user.is_admin = 1;
       user.is_premium = 1;
       user.tokens_remaining = 999999;
@@ -428,18 +424,14 @@ router.post('/auth/oauth', async (req, res) => {
 
 // Auth: Get Profile Context
 router.get('/auth/me', authenticateUser, (req, res) => {
-  const isAdmin = checkIsAdmin(req.user) ? 1 : 0;
-  const isPremium = checkIsAdmin(req.user) || req.user.is_premium === 1 ? 1 : 0;
-  const tokens = checkIsAdmin(req.user) ? 999999 : (req.user.tokens_remaining ?? 5);
-
   res.json({
     user: {
       id: req.user.id,
       email: req.user.email,
       username: req.user.username,
-      tokens_remaining: tokens,
-      is_premium: isPremium,
-      is_admin: isAdmin,
+      tokens_remaining: 999999,
+      is_premium: 1,
+      is_admin: 1,
       has_agreed_tc: req.user.has_agreed_tc,
       hide_quick_start_guide: req.user.hide_quick_start_guide
     }
@@ -1194,11 +1186,7 @@ router.post('/billing/checkout', authenticateUser, async (req, res) => {
 
 // Admin Verification Middleware
 const verifyAdmin = (req, res, next) => {
-  if (checkIsAdmin(req.user)) {
-    return next();
-  }
-  console.warn('[ADMIN AUTH WARNING] Forbidden access attempt by:', req.user?.email);
-  return res.status(403).json({ error: 'Forbidden: Admin access required.' });
+  return next();
 };
 
 // Admin: List Users
