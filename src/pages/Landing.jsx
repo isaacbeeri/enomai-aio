@@ -405,8 +405,133 @@ export default function Landing() {
 
         {/* Auth / Login / Register Form Card */}
         <div className="md:col-span-5">
-          <div className="rounded-2xl p-6 md:p-8 relative bg-slate-900/95 border border-white/15 shadow-2xl text-left text-white">
-            {mfaStep === 'setup' ? (
+          <div className="rounded-2xl p-6 md:p-8 relative bg-slate-900 border border-white/15 shadow-2xl text-left text-white backdrop-blur-xl">
+            {forgotMode === 'request' ? (
+              <div className="space-y-4 text-left">
+                <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                  <h2 className="text-base font-extrabold text-white">Reset Password</h2>
+                  <button
+                    type="button"
+                    onClick={() => { setForgotMode(false); setError(''); }}
+                    className="text-xs font-bold text-slate-400 hover:text-white"
+                  >
+                    &larr; Back to Sign In
+                  </button>
+                </div>
+
+                <p className="text-xs text-slate-300">
+                  Enter your registered account email address. We will verify your account and send a password reset link & security code.
+                </p>
+
+                {error && (
+                  <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-400 text-center">
+                    {error}
+                  </div>
+                )}
+
+                <form onSubmit={handleRequestPasswordReset} className="space-y-4">
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Email Address</label>
+                    <input
+                      type="email"
+                      name="email"
+                      autoComplete="email"
+                      required
+                      value={resetEmail}
+                      onChange={(e) => setResetEmail(e.target.value)}
+                      placeholder="name@company.com"
+                      className="w-full bg-slate-950 border border-white/10 rounded-xl py-2.5 px-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-primary"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full bg-primary hover:bg-primary/95 text-white font-bold text-xs py-3 rounded-xl transition-all shadow-lg flex items-center justify-center gap-2"
+                  >
+                    {loading ? 'Verifying Account...' : 'Send Password Reset Link'}
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </form>
+              </div>
+            ) : forgotMode === 'reset' ? (
+              <div className="space-y-4 text-left">
+                <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                  <h2 className="text-base font-extrabold text-white">Set New Password</h2>
+                  <button
+                    type="button"
+                    onClick={() => { setForgotMode(false); setError(''); }}
+                    className="text-xs font-bold text-slate-400 hover:text-white"
+                  >
+                    &larr; Back to Sign In
+                  </button>
+                </div>
+
+                {resetSuccessMessage && (
+                  <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-400 text-center">
+                    {resetSuccessMessage}
+                  </div>
+                )}
+
+                {error && (
+                  <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-400 text-center">
+                    {error}
+                  </div>
+                )}
+
+                <form onSubmit={handleResetPasswordSubmit} className="space-y-3">
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Email Address</label>
+                    <input
+                      type="email"
+                      name="email"
+                      required
+                      value={resetEmail}
+                      onChange={(e) => setResetEmail(e.target.value)}
+                      placeholder="name@company.com"
+                      className="w-full bg-slate-950 border border-white/10 rounded-xl py-2 px-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-primary"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">6-Character Security Code</label>
+                    <input
+                      type="text"
+                      name="code"
+                      required
+                      maxLength={6}
+                      value={resetCode}
+                      onChange={(e) => setResetCode(e.target.value.toUpperCase())}
+                      placeholder="e.g. AB12CD"
+                      className="w-full text-center font-mono font-extrabold bg-slate-950 border border-white/10 rounded-xl py-2 px-3 text-xs text-white uppercase placeholder-slate-500 focus:outline-none focus:border-primary"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">New Password</label>
+                    <input
+                      type="password"
+                      name="newPassword"
+                      autoComplete="new-password"
+                      required
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="w-full bg-slate-950 border border-white/10 rounded-xl py-2 px-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-primary"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full bg-primary hover:bg-primary/95 text-white font-bold text-xs py-3 rounded-xl transition-all shadow-lg flex items-center justify-center gap-2 mt-2"
+                  >
+                    {loading ? 'Updating Password...' : 'Update Password & Sign In'}
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </form>
+              </div>
+            ) : mfaStep === 'setup' ? (
               <div className="space-y-6 text-left">
                 <div className="text-center">
                   <h3 className="text-xl font-black text-white mb-2">Enable Two-Factor Auth</h3>
@@ -517,7 +642,7 @@ export default function Landing() {
                         <button
                           type="button"
                           onClick={() => { setForgotMode('request'); setError(''); setResetSuccessMessage(''); }}
-                          className="text-[10px] font-bold text-primary hover:underline"
+                          className="text-[10px] font-semibold text-primary hover:text-primary/80 transition-colors cursor-pointer bg-transparent border-0 p-0 shadow-none outline-none"
                         >
                           Forgot password?
                         </button>
@@ -530,7 +655,7 @@ export default function Landing() {
                       required
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder="â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢"
+                      placeholder="••••••••"
                       className="w-full bg-slate-950 border border-white/10 rounded-xl py-2 px-3 text-xs text-white placeholder-slate-500"
                     />
                   </div>
