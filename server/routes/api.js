@@ -428,9 +428,9 @@ router.post('/auth/oauth', async (req, res) => {
 
 // Auth: Get Profile Context
 router.get('/auth/me', authenticateUser, (req, res) => {
-  const isAdmin = req.user.email === 'isaac.beeri@gmail.com' || req.user.is_admin === 1 ? 1 : 0;
-  const isPremium = req.user.email === 'isaac.beeri@gmail.com' || req.user.is_premium === 1 ? 1 : 0;
-  const tokens = req.user.email === 'isaac.beeri@gmail.com' ? 999999 : (req.user.tokens_remaining ?? 5);
+  const isAdmin = checkIsAdmin(req.user) ? 1 : 0;
+  const isPremium = checkIsAdmin(req.user) || req.user.is_premium === 1 ? 1 : 0;
+  const tokens = checkIsAdmin(req.user) ? 999999 : (req.user.tokens_remaining ?? 5);
 
   res.json({
     user: {
