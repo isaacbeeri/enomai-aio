@@ -353,15 +353,16 @@ router.post('/auth/login-mfa', async (req, res) => {
     const token = jwt.sign({ id: user.id, email: user.email }, JWT_SECRET, { expiresIn: '7d' });
     await logUserAction(user.id, user.email, 'LOGIN', { method: 'local', mfa_verified: true });
 
+    const isAdmin = checkIsAdmin(user);
     res.json({ 
       token, 
       user: { 
         id: user.id, 
         email: user.email, 
         username: user.username,
-        tokens_remaining: user.tokens_remaining, 
-        is_premium: user.is_premium,
-        is_admin: user.is_admin,
+        tokens_remaining: isAdmin ? 999999 : (user.tokens_remaining ?? 5), 
+        is_premium: isAdmin ? 1 : (user.is_premium ?? 0),
+        is_admin: isAdmin ? 1 : (user.is_admin ?? 0),
         has_agreed_tc: user.has_agreed_tc
       } 
     });
@@ -429,14 +430,15 @@ router.post('/auth/oauth', async (req, res) => {
 
 // Auth: Get Profile Context
 router.get('/auth/me', authenticateUser, (req, res) => {
+  const isAdmin = checkIsAdmin(req.user);
   res.json({
     user: {
       id: req.user.id,
       email: req.user.email,
       username: req.user.username,
-      tokens_remaining: req.user.tokens_remaining,
-      is_premium: req.user.is_premium,
-      is_admin: req.user.is_admin,
+      tokens_remaining: isAdmin ? 999999 : (req.user.tokens_remaining ?? 5),
+      is_premium: isAdmin ? 1 : (req.user.is_premium ?? 0),
+      is_admin: isAdmin ? 1 : (req.user.is_admin ?? 0),
       has_agreed_tc: req.user.has_agreed_tc,
       hide_quick_start_guide: req.user.hide_quick_start_guide
     }
