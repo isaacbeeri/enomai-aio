@@ -291,7 +291,7 @@ router.post('/auth/reset-password', async (req, res) => {
 });
 
 // Auth: Verify and Enable MFA during registration
-router.post('/auth/mfa/verify', async (req, res) => {
+router.post(['/auth/mfa/verify', '/auth/mfa/setup-verify'], async (req, res) => {
   const { userId, code } = req.body;
   if (!userId || !code) {
     return res.status(400).json({ error: 'userId and verification code are required' });
@@ -321,9 +321,9 @@ router.post('/auth/mfa/verify', async (req, res) => {
         id: user.id, 
         email: user.email, 
         username: user.username,
-        tokens_remaining: (user.email === 'isaac.beeri@gmail.com' ? 999999 : user.tokens_remaining), 
-        is_premium: (user.email === 'isaac.beeri@gmail.com' ? 1 : user.is_premium),
-        is_admin: (user.email === 'isaac.beeri@gmail.com' || user.is_admin === 1 ? 1 : 0),
+        tokens_remaining: checkIsAdmin(user) ? 999999 : (user.tokens_remaining ?? 5), 
+        is_premium: checkIsAdmin(user) ? 1 : (user.is_premium ?? 0),
+        is_admin: checkIsAdmin(user) ? 1 : (user.is_admin ?? 0),
         has_agreed_tc: user.has_agreed_tc
       } 
     });
