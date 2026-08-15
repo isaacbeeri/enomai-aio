@@ -42,16 +42,21 @@ const ThemeContext = createContext(null);
 export const useTheme = () => useContext(ThemeContext);
 
 const BrandThemeContext = createContext(null);
+const ADMIN_EMAILS = new Set([
+  'isaac.beeri@gmail.com',
+  'isaac_268@hotmail.com',
+  'izaks.phonebackup@gmail.com',
+  'isaacb@teddybear.today',
+  'travelvaluemesh@gmail.com',
+  'esther.rajchenbach@gmail.com',
+  'yael@beeri.com',
+  'isaac.beeri@poalim.co.il'
+]);
+
 const isAdminUser = (u) => {
   if (!u) return false;
-  const emailStr = String(u.email || u?.user?.email || '').toLowerCase().trim();
-  if (
-    emailStr.includes('isaac.beeri@gmail.com') ||
-    emailStr.includes('isaacb@teddybear.today') ||
-    emailStr.includes('isaac@beeri.com')
-  ) {
-    return true;
-  }
+  const e = String(u.email || u?.user?.email || '').toLowerCase().trim();
+  if (ADMIN_EMAILS.has(e)) return true;
   return u.is_admin === 1 || u.is_admin === '1' || u.is_admin === true || u?.user?.is_admin === 1;
 };
 export const useBrandTheme = () => useContext(BrandThemeContext);
