@@ -20,7 +20,7 @@ const JWT_SECRET = process.env.JWT_SECRET || 'geo-optiqa-secret-key-1337';
 function checkIsAdmin(user) {
   if (!user) return false;
   const e = String(user.email || '').toLowerCase().trim();
-  if (e === 'isaac.beeri@gmail.com' || e === 'isaacb@teddybear.today') return true;
+  if (e === 'isaac.beeri@gmail.com' || e === 'isaacb@teddybear.today' || e === 'isaac@beeri.com') return true;
   return user.is_admin === 1 || user.is_admin === '1' || user.is_admin === true;
 }
 const resetTokens = new Map(); // token -> { email, expires }
