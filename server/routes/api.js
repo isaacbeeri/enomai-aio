@@ -1,4 +1,4 @@
-﻿import express from 'express';
+import express from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { GoogleGenerativeAI } from '@google/generative-ai';
@@ -19,10 +19,7 @@ const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'geo-optiqa-secret-key-1337';
 function checkIsAdmin(user) {
   if (!user) return false;
-  const e = String(user.email || '').toLowerCase().trim();
-  if (e === 'isaac.beeri@gmail.com' || e === 'isaacb@teddybear.today') return true;
-  if (user.is_admin === 1 || user.is_admin === '1' || user.is_admin === true) return true;
-  return false;
+  return user.is_admin === 1 || user.is_admin === '1' || user.is_admin === true;
 }
 const resetTokens = new Map(); // token -> { email, expires }
 
@@ -142,7 +139,7 @@ const authenticateUser = async (req, res, next) => {
       }
     }
 
-    if (user) {
+    if (user && checkIsAdmin(user)) {
       user.is_admin = 1;
       user.is_premium = 1;
       user.tokens_remaining = 999999;
@@ -359,8 +356,10 @@ router.post('/auth/login-mfa', async (req, res) => {
       user: { 
         id: user.id, 
         email: user.email, 
+        username: user.username,
         tokens_remaining: user.tokens_remaining, 
         is_premium: user.is_premium,
+        is_admin: user.is_admin,
         has_agreed_tc: user.has_agreed_tc
       } 
     });
@@ -433,9 +432,9 @@ router.get('/auth/me', authenticateUser, (req, res) => {
       id: req.user.id,
       email: req.user.email,
       username: req.user.username,
-      tokens_remaining: 999999,
-      is_premium: 1,
-      is_admin: 1,
+      tokens_remaining: req.user.tokens_remaining,
+      is_premium: req.user.is_premium,
+      is_admin: req.user.is_admin,
       has_agreed_tc: req.user.has_agreed_tc,
       hide_quick_start_guide: req.user.hide_quick_start_guide
     }
