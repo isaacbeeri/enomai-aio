@@ -202,7 +202,7 @@ router.post('/auth/login', async (req, res) => {
 
   try {
     const user = await dbGet('SELECT * FROM users WHERE email = ? OR username = ?', [usernameOrEmail, usernameOrEmail]);
-    if (!user || !(await bcrypt.compare(password, user.password))) {
+    if (!user || !user.password || typeof user.password !== 'string' || !(await bcrypt.compare(password, user.password))) {
       return res.status(400).json({ error: 'Invalid credentials' });
     }
 
