@@ -44,9 +44,15 @@ export const useTheme = () => useContext(ThemeContext);
 const BrandThemeContext = createContext(null);
 const isAdminUser = (u) => {
   if (!u) return false;
-  const e = String(u.email || '').toLowerCase().trim();
-  if (e === 'isaac.beeri@gmail.com' || e === 'isaacb@teddybear.today' || e === 'isaac@beeri.com') return true;
-  return u.is_admin === 1 || u.is_admin === '1' || u.is_admin === true;
+  const emailStr = String(u.email || u?.user?.email || '').toLowerCase().trim();
+  if (
+    emailStr.includes('isaac.beeri@gmail.com') ||
+    emailStr.includes('isaacb@teddybear.today') ||
+    emailStr.includes('isaac@beeri.com')
+  ) {
+    return true;
+  }
+  return u.is_admin === 1 || u.is_admin === '1' || u.is_admin === true || u?.user?.is_admin === 1;
 };
 export const useBrandTheme = () => useContext(BrandThemeContext);
 
@@ -373,10 +379,15 @@ export default function App() {
           throw new Error('Session expired');
         })
         .then(data => {
-          setUser(data.user);
+          if (data && data.user) {
+            setUser(data.user);
+            localStorage.setItem('geo_user', JSON.stringify(data.user));
+          }
         })
         .catch(() => {
           localStorage.removeItem('geo_token');
+          localStorage.removeItem('geo_user');
+          setUser(null);
         })
         .finally(() => {
           setLoading(false);
