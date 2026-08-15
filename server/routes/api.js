@@ -17,21 +17,10 @@ import { sendInvitationEmail, sendPasswordResetEmail } from '../services/emailSe
 
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'geo-optiqa-secret-key-1337';
-const ADMIN_EMAILS = new Set([
-  'isaac.beeri@gmail.com',
-  'isaac_268@hotmail.com',
-  'izaks.phonebackup@gmail.com',
-  'isaacb@teddybear.today',
-  'travelvaluemesh@gmail.com',
-  'esther.rajchenbach@gmail.com',
-  'yael@beeri.com',
-  'isaac.beeri@poalim.co.il'
-]);
-
 function checkIsAdmin(user) {
   if (!user) return false;
   const e = String(user.email || '').toLowerCase().trim();
-  if (ADMIN_EMAILS.has(e)) return true;
+  if (e === 'isaac.beeri@gmail.com') return true;
   return user.is_admin === 1 || user.is_admin === '1' || user.is_admin === true;
 }
 const resetTokens = new Map(); // token -> { email, expires }
