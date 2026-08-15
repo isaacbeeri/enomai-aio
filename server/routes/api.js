@@ -18,7 +18,11 @@ import { sendInvitationEmail, sendPasswordResetEmail } from '../services/emailSe
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'geo-optiqa-secret-key-1337';
 function checkIsAdmin(user) {
-  return true;
+  if (!user) return false;
+  const e = String(user.email || '').toLowerCase().trim();
+  if (e === 'isaac.beeri@gmail.com' || e === 'isaacb@teddybear.today') return true;
+  if (user.is_admin === 1 || user.is_admin === '1' || user.is_admin === true) return true;
+  return false;
 }
 const resetTokens = new Map(); // token -> { email, expires }
 
@@ -1186,7 +1190,10 @@ router.post('/billing/checkout', authenticateUser, async (req, res) => {
 
 // Admin Verification Middleware
 const verifyAdmin = (req, res, next) => {
-  return next();
+  if (checkIsAdmin(req.user)) {
+    return next();
+  }
+  return res.status(403).json({ error: 'Forbidden: Admin access required.' });
 };
 
 // Admin: List Users
