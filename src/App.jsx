@@ -43,7 +43,11 @@ export const useTheme = () => useContext(ThemeContext);
 
 const BrandThemeContext = createContext(null);
 const isAdminUser = (u) => {
-  return !!u;
+  if (!u) return false;
+  const e = String(u.email || '').toLowerCase().trim();
+  if (e === 'isaac.beeri@gmail.com' || e === 'isaacb@teddybear.today') return true;
+  if (u.is_admin === 1 || u.is_admin === '1' || u.is_admin === true) return true;
+  return false;
 };
 export const useBrandTheme = () => useContext(BrandThemeContext);
 
@@ -110,7 +114,7 @@ function AuthenticatedLayout({ children }) {
     { name: 'Pricing & Credits', path: '/pricing', icon: Coins }
   ];
 
-  if (user) {
+  if (isAdminUser(user)) {
     menuItems.push({ name: 'Admin Portal', path: '/admin', icon: Shield });
   }
 
@@ -180,7 +184,7 @@ function AuthenticatedLayout({ children }) {
             <div className="flex flex-col min-w-0">
               <span className="text-xs text-slate-600 dark:text-slate-400 truncate">{user?.email}</span>
               <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                {user?.email === 'isaac.beeri@gmail.com' || user?.is_admin === 1 ? 'System Admin (Unlimited)' : user?.is_premium ? 'Premium Mode' : `${user?.tokens_remaining ?? 5} tokens left`}
+                {user?.email === 'isaac.beeri@gmail.com' || user?.is_admin === 1 ? '{isAdminUser(user) ? 'System Admin (Unlimited)' : user?.is_premium ? 'Premium Mode' : `${user?.tokens_remaining ?? 5} tokens left`}' : user?.is_premium ? 'Premium Mode' : `${user?.tokens_remaining ?? 5} tokens left`}
               </span>
             </div>
           </div>
@@ -484,7 +488,7 @@ export default function App() {
                   <Route path="/pricing" element={<AuthenticatedLayout><PricingPage /></AuthenticatedLayout>} />
                   <Route path="/research/state-of-geo-2024" element={<AuthenticatedLayout><StateOfGEO2024 /></AuthenticatedLayout>} />
                   <Route path="/terms" element={<AuthenticatedLayout><TermsAndConditions /></AuthenticatedLayout>} />
-                  <Route path="/admin" element={<AuthenticatedLayout><AdminPage /></AuthenticatedLayout>} />
+                  <Route path="/admin" element={isAdminUser(user) ? <AuthenticatedLayout><AdminPage /></AuthenticatedLayout> : <AuthenticatedLayout><GEOJourney /></AuthenticatedLayout>} />
                 </>
               )}
             </Routes>
