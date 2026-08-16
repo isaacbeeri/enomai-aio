@@ -451,6 +451,25 @@ function App() {
     });
   };
 
+  const [debugLogs, setDebugLogs] = useState([]);
+  const [debugOpen, setDebugOpen] = useState(false);
+
+  const addDebugLog = useCallback((msg, type = 'info', data = null) => {
+    const timestamp = new Date().toLocaleTimeString();
+    const logItem = { id: Date.now() + Math.random(), timestamp, msg, type, data };
+    setDebugLogs(prev => [logItem, ...prev].slice(0, 50));
+  }, []);
+
+  // Log Auth State Changes safely without re-render loop
+  useEffect(() => {
+    const token = localStorage.getItem('geo_token');
+    const isAdmin = isAdminUser(user);
+    const msg = `Auth state update: user=${user?.email || 'Guest'}, isAdmin=${isAdmin}, token=${token ? 'Present' : 'None'}`;
+    const timestamp = new Date().toLocaleTimeString();
+    const logItem = { id: Date.now() + Math.random(), timestamp, msg, type: isAdmin ? 'success' : 'info' };
+    setDebugLogs(prev => [logItem, ...prev].slice(0, 50));
+  }, [user]);
+
   if (loading) {
     return (
       <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center text-slate-400 gap-4">
@@ -471,25 +490,6 @@ function App() {
       </ThemeContext.Provider>
     );
   }
-
-  const [debugLogs, setDebugLogs] = useState([]);
-  const [debugOpen, setDebugOpen] = useState(false);
-
-  const addDebugLog = useCallback((msg, type = 'info', data = null) => {
-    const timestamp = new Date().toLocaleTimeString();
-    const logItem = { id: Date.now() + Math.random(), timestamp, msg, type, data };
-    setDebugLogs(prev => [logItem, ...prev].slice(0, 50));
-  }, []);
-
-  // Log Auth State Changes safely without re-render loop
-  useEffect(() => {
-    const token = localStorage.getItem('geo_token');
-    const isAdmin = isAdminUser(user);
-    const msg = `Auth state update: user=${user?.email || 'Guest'}, isAdmin=${isAdmin}, token=${token ? 'Present' : 'None'}`;
-    const timestamp = new Date().toLocaleTimeString();
-    const logItem = { id: Date.now() + Math.random(), timestamp, msg, type: isAdmin ? 'success' : 'info' };
-    setDebugLogs(prev => [logItem, ...prev].slice(0, 50));
-  }, [user]);
 
   return (
     <AuthContext.Provider value={{ user, login, logout, setUser }}>
