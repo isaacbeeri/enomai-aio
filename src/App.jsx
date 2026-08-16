@@ -481,12 +481,15 @@ export default function App() {
     setDebugLogs(prev => [logItem, ...prev].slice(0, 50));
   }, []);
 
-  // Log Auth State Changes
+  // Log Auth State Changes safely without re-render loop
   useEffect(() => {
     const token = localStorage.getItem('geo_token');
     const isAdmin = isAdminUser(user);
-    addDebugLog(`Auth state update: user=${user?.email || 'Guest'}, isAdmin=${isAdmin}, token=${token ? 'Present' : 'None'}`, isAdmin ? 'success' : 'info');
-  }, [user, addDebugLog]);
+    const msg = `Auth state update: user=${user?.email || 'Guest'}, isAdmin=${isAdmin}, token=${token ? 'Present' : 'None'}`;
+    const timestamp = new Date().toLocaleTimeString();
+    const logItem = { id: Date.now() + Math.random(), timestamp, msg, type: isAdmin ? 'success' : 'info' };
+    setDebugLogs(prev => [logItem, ...prev].slice(0, 50));
+  }, [user]);
 
   return (
     <AuthContext.Provider value={{ user, login, logout, setUser }}>
@@ -579,5 +582,52 @@ export default function App() {
         </BrandThemeContext.Provider>
       </ThemeContext.Provider>
     </AuthContext.Provider>
+  );
+}
+
+class ErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, error: null };
+  }
+  static getDerivedStateFromError(error) {
+    return { hasError: true, error };
+  }
+  componentDidCatch(error, errorInfo) {
+    console.error('Uncaught React Error:', error, errorInfo);
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-slate-950 text-white flex flex-col items-center justify-center p-6 text-center font-sans">
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-8 max-w-lg shadow-2xl space-y-4">
+            <h1 className="text-xl font-bold text-rose-400">Application Recovered from Error</h1>
+            <p className="text-sm text-slate-300">A runtime error occurred in the browser component:</p>
+            <pre className="bg-slate-950 text-rose-300 text-xs p-3 rounded-xl overflow-x-auto text-left border border-slate-800">
+              {this.state.error?.toString() || 'Unknown React error'}
+            </pre>
+            <button 
+              onClick={() => {
+                localStorage.removeItem('geo_token');
+                localStorage.removeItem('geo_user');
+                window.location.href = '/';
+              }}
+              className="px-6 py-2.5 bg-primary text-white text-sm font-semibold rounded-xl hover:opacity-90 transition-opacity"
+            >
+              Reset Session & Return to Homepage
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+export default function AppWithBoundary() {
+  return (
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   );
 }
