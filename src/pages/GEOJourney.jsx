@@ -514,8 +514,7 @@ export default function GEOJourney() {
 
       const auditData = await auditRes.json();
       if (auditRes.status === 401) {
-        if (logout) logout();
-        throw new Error('Your security session has expired. Please sign in to workspace to continue.');
+        throw new Error('Authentication required: Please log in to run live website audits.');
       }
       if (!auditRes.ok) {
         throw new Error(auditData.error || 'Audit analysis failed');
