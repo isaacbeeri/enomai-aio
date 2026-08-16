@@ -50,6 +50,9 @@ const isAdminUser = (u) => {
 };
 export const useBrandTheme = () => useContext(BrandThemeContext);
 
+const DebugContext = createContext(null);
+export const useDebug = () => useContext(DebugContext);
+
 function hexToHsl(hex) {
   let r = 0, g = 0, b = 0;
   const cleanHex = String(hex || '#7c3aed').trim();
@@ -469,34 +472,110 @@ export default function App() {
     );
   }
 
+  const [debugLogs, setDebugLogs] = useState([]);
+  const [debugOpen, setDebugOpen] = useState(false);
+
+  const addDebugLog = useCallback((msg, type = 'info', data = null) => {
+    const timestamp = new Date().toLocaleTimeString();
+    const logItem = { id: Date.now() + Math.random(), timestamp, msg, type, data };
+    setDebugLogs(prev => [logItem, ...prev].slice(0, 50));
+  }, []);
+
+  // Log Auth State Changes
+  useEffect(() => {
+    const token = localStorage.getItem('geo_token');
+    const isAdmin = isAdminUser(user);
+    addDebugLog(`Auth state update: user=${user?.email || 'Guest'}, isAdmin=${isAdmin}, token=${token ? 'Present' : 'None'}`, isAdmin ? 'success' : 'info');
+  }, [user, addDebugLog]);
+
   return (
     <AuthContext.Provider value={{ user, login, logout, setUser }}>
       <ThemeContext.Provider value={{ theme, setTheme }}>
         <BrandThemeContext.Provider value={{ activeBrand, updateBrandTheme }}>
-          <Router>
-            <Routes>
-              {!user ? (
-                <>
-                  <Route path="/help" element={<UnauthenticatedLayout><HelpPage /></UnauthenticatedLayout>} />
-                  <Route path="/research/state-of-geo-2024" element={<UnauthenticatedLayout><StateOfGEO2024 /></UnauthenticatedLayout>} />
-                  <Route path="/terms" element={<TermsAndConditions />} />
-                  <Route path="*" element={<LandingPage />} />
-                </>
+          <DebugContext.Provider value={{ debugLogs, addDebugLog, debugOpen, setDebugOpen }}>
+            <Router>
+              <Routes>
+                {!user ? (
+                  <>
+                    <Route path="/help" element={<UnauthenticatedLayout><HelpPage /></UnauthenticatedLayout>} />
+                    <Route path="/research/state-of-geo-2024" element={<UnauthenticatedLayout><StateOfGEO2024 /></UnauthenticatedLayout>} />
+                    <Route path="/terms" element={<TermsAndConditions />} />
+                    <Route path="*" element={<LandingPage />} />
+                  </>
+                ) : (
+                  <>
+                    <Route path="/" element={<AuthenticatedLayout><Home /></AuthenticatedLayout>} />
+                    <Route path="/journey" element={<AuthenticatedLayout><GEOJourney /></AuthenticatedLayout>} />
+                    <Route path="/qa" element={<AuthenticatedLayout><GenerateQA /></AuthenticatedLayout>} />
+                    <Route path="/history" element={<AuthenticatedLayout><HistoryPage /></AuthenticatedLayout>} />
+                    <Route path="/help" element={<AuthenticatedLayout><HelpPage /></AuthenticatedLayout>} />
+                    <Route path="/pricing" element={<AuthenticatedLayout><PricingPage /></AuthenticatedLayout>} />
+                    <Route path="/research/state-of-geo-2024" element={<AuthenticatedLayout><StateOfGEO2024 /></AuthenticatedLayout>} />
+                    <Route path="/terms" element={<AuthenticatedLayout><TermsAndConditions /></AuthenticatedLayout>} />
+                    <Route path="/admin" element={isAdminUser(user) ? <AuthenticatedLayout><AdminPage /></AuthenticatedLayout> : <AuthenticatedLayout><GEOJourney /></AuthenticatedLayout>} />
+                  </>
+                )}
+              </Routes>
+            </Router>
+
+            {/* Live Debug Cockpit Floating Widget */}
+            <div className="fixed bottom-4 right-4 z-50 font-mono text-xs shadow-2xl">
+              {!debugOpen ? (
+                <button 
+                  onClick={() => setDebugOpen(true)}
+                  className="bg-slate-900 text-emerald-400 border border-emerald-500/50 px-3.5 py-2 rounded-xl flex items-center gap-2 hover:bg-slate-800 transition-all font-semibold"
+                >
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                  🐛 Live Debug Window ({debugLogs.length})
+                </button>
               ) : (
-                <>
-                  <Route path="/" element={<AuthenticatedLayout><Home /></AuthenticatedLayout>} />
-                  <Route path="/journey" element={<AuthenticatedLayout><GEOJourney /></AuthenticatedLayout>} />
-                  <Route path="/qa" element={<AuthenticatedLayout><GenerateQA /></AuthenticatedLayout>} />
-                  <Route path="/history" element={<AuthenticatedLayout><HistoryPage /></AuthenticatedLayout>} />
-                  <Route path="/help" element={<AuthenticatedLayout><HelpPage /></AuthenticatedLayout>} />
-                  <Route path="/pricing" element={<AuthenticatedLayout><PricingPage /></AuthenticatedLayout>} />
-                  <Route path="/research/state-of-geo-2024" element={<AuthenticatedLayout><StateOfGEO2024 /></AuthenticatedLayout>} />
-                  <Route path="/terms" element={<AuthenticatedLayout><TermsAndConditions /></AuthenticatedLayout>} />
-                  <Route path="/admin" element={isAdminUser(user) ? <AuthenticatedLayout><AdminPage /></AuthenticatedLayout> : <AuthenticatedLayout><GEOJourney /></AuthenticatedLayout>} />
-                </>
+                <div className="bg-slate-950 text-slate-100 border border-slate-700/80 rounded-2xl w-96 max-w-[calc(100vw-2rem)] overflow-hidden shadow-2xl">
+                  <div className="bg-slate-900 px-4 py-2.5 border-b border-slate-800 flex items-center justify-between">
+                    <div className="flex items-center gap-2 font-bold text-emerald-400 text-xs">
+                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
+                      LIVE SYSTEM DEBUGGER
+                    </div>
+                    <button 
+                      onClick={() => setDebugOpen(false)}
+                      className="text-slate-400 hover:text-white text-xs px-2 py-0.5 rounded hover:bg-slate-800"
+                    >
+                      ✕ Close
+                    </button>
+                  </div>
+
+                  <div className="p-3 bg-slate-900/60 border-b border-slate-800 space-y-1 text-[11px]">
+                    <div><span className="text-slate-500">User Email:</span> <span className="text-amber-300 font-bold">{user?.email || 'Not logged in'}</span></div>
+                    <div><span className="text-slate-500">Admin Role:</span> <span className={isAdminUser(user) ? 'text-emerald-400 font-bold' : 'text-slate-400'}>{isAdminUser(user) ? 'YES (Super Admin)' : 'NO (Standard User)'}</span></div>
+                    <div><span className="text-slate-500">Tokens Remaining:</span> <span className="text-cyan-300 font-bold">{user?.tokens_remaining ?? 'N/A'}</span></div>
+                    <div><span className="text-slate-500">JWT Token:</span> <span className={localStorage.getItem('geo_token') ? 'text-emerald-400' : 'text-rose-400'}>{localStorage.getItem('geo_token') ? 'Present (valid)' : 'Missing / Cleared'}</span></div>
+                  </div>
+
+                  <div className="p-3 max-h-56 overflow-y-auto space-y-2 text-[10px] bg-slate-950">
+                    {debugLogs.length === 0 ? (
+                      <div className="text-slate-500 italic py-2 text-center">No debug logs yet. Perform actions on screen to track steps live.</div>
+                    ) : (
+                      debugLogs.map(log => (
+                        <div key={log.id} className="border-b border-slate-900 pb-1.5 leading-relaxed">
+                          <div className="flex items-center gap-2 text-slate-500 text-[9px]">
+                            <span>[{log.timestamp}]</span>
+                            <span className={log.type === 'error' ? 'text-rose-400 font-bold' : log.type === 'success' ? 'text-emerald-400 font-bold' : 'text-cyan-400'}>
+                              {log.type.toUpperCase()}
+                            </span>
+                          </div>
+                          <div className="text-slate-200 mt-0.5 break-words">{log.msg}</div>
+                          {log.data && (
+                            <pre className="text-[9px] text-slate-400 bg-slate-900 p-1 rounded mt-1 overflow-x-auto">
+                              {JSON.stringify(log.data, null, 2)}
+                            </pre>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
               )}
-            </Routes>
-          </Router>
+            </div>
+          </DebugContext.Provider>
         </BrandThemeContext.Provider>
       </ThemeContext.Provider>
     </AuthContext.Provider>
