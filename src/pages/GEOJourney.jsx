@@ -514,7 +514,7 @@ export default function GEOJourney() {
 
       const auditData = await auditRes.json();
       if (auditRes.status === 401) {
-        throw new Error('Authentication required: Please log in to run live website audits.');
+        throw new Error('AUTH_REQUIRED: Please sign in with your email to unlock live multi-model website audits.');
       }
       if (!auditRes.ok) {
         throw new Error(auditData.error || 'Audit analysis failed');
