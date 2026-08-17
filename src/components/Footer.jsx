@@ -4,7 +4,7 @@ import { Compass, Shield, BookOpen, Mail, Globe, Lock } from 'lucide-react';
 
 export default function Footer() {
   return (
-    <footer className="w-full bg-slate-950 border-t border-slate-800 text-slate-400 text-xs py-8 px-6 mt-auto z-20">
+    <footer role="contentinfo" className="w-full bg-slate-950 border-t border-slate-800 text-slate-400 text-xs py-8 px-6 mt-auto z-20">
       <div className="max-w-6xl mx-auto grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-8 mb-8">
         
         {/* Col 1: Brand Info */}

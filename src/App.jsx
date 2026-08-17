@@ -318,8 +318,8 @@ function UnauthenticatedLayout({ children }) {
   const { theme, setTheme } = useTheme();
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors duration-300">
-      <header className="h-16 bg-white/60 dark:bg-slate-900/60 border-b border-slate-200/80 dark:border-white/5 backdrop-blur-xl flex items-center justify-between px-6 z-20 sticky top-0">
-        <Link to="/" className="flex items-center gap-3">
+      <header role="banner" className="h-16 bg-white/60 dark:bg-slate-900/60 border-b border-slate-200/80 dark:border-white/5 backdrop-blur-xl flex items-center justify-between px-6 z-20 sticky top-0">
+        <Link to="/" className="flex items-center gap-3" aria-label="Enomai AIO Home">
           <img 
             src="/logo.png" 
             alt="Logo" 
@@ -349,7 +349,7 @@ function UnauthenticatedLayout({ children }) {
         </div>
       </header>
 
-      <main className="flex-1 max-w-5xl w-full mx-auto py-10 px-6">
+      <main id="main-content" role="main" tabIndex={-1} className="flex-1 max-w-5xl w-full mx-auto py-10 px-6">
         {children}
       </main>
       <Footer />
