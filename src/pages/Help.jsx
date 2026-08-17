@@ -90,6 +90,14 @@ const TRANSLATIONS = {
             a: "We recommend running audits weekly or immediately following major content updates/PR campaigns to verify that the AI models' crawl states and citation weights have adjusted to the changes."
           },
           {
+            q: "How does the Token System and Admin access work?",
+            a: "Standard registered accounts receive 5 tokens with monthly automated resets. Super Admin accounts (isaac.beeri@gmail.com) receive unlimited tokens (999,999) and access to the /admin Portal."
+          },
+          {
+            q: "What is the Live System Debugger widget?",
+            a: "The floating '🐛 Live Debug Window' at the bottom-right corner of your screen provides real-time diagnostics for your session email, admin role status, token balance, and HTTP API call events."
+          },
+          {
             q: "Does Enomai support multi-lingual optimization?",
             a: "Yes, the platform fully scrapes, generates, and validates Q&As and Schema structures across all 9 supported languages to secure international citation footprints."
           }
