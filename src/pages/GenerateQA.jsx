@@ -697,21 +697,34 @@ export default function GenerateQA() {
           <div className="space-y-4">
             {loading && (
               <div className="glass-panel rounded-2xl p-12 text-center flex flex-col items-center justify-center border border-slate-200 dark:border-white/5 gap-6">
-                {/* Spinning Site Logo */}
-                {url ? (
-                  <div className="relative">
-                    <img 
-                      src={`https://www.google.com/s2/favicons?sz=64&domain=${url.toLowerCase().replace(/^(https?:\/\/)?(www\.)?/, '').split('/')[0]}`} 
-                      alt="Spinning site logo" 
-                      className="w-16 h-16 rounded-full border border-slate-200 dark:border-white/10 p-2.5 bg-white shadow animate-spin object-contain"
-                      style={{ animationDuration: '3s' }}
-                      onError={(e) => { e.target.src = '/favicon.ico'; }}
-                    />
-                    <span className="absolute -top-1 -right-1 flex h-3.5 w-3.5"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75"></span><span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-primary"></span></span>
+                {/* Orbital Revolving Company Logo Animation */}
+                <div className="relative w-28 h-28 flex items-center justify-center my-2">
+                  {/* Outer Revolving Orbit Ring */}
+                  <div 
+                    className="absolute inset-0 rounded-full border-2 border-dashed border-primary/50 animate-spin" 
+                    style={{ animationDuration: '6s' }}
+                  />
+                  {/* Outer Pulsing Ping Ring */}
+                  <div className="absolute inset-2 rounded-full border-2 border-primary/30 animate-ping opacity-75" />
+                  
+                  {/* Revolving Orbiting Satellite Marker */}
+                  <div 
+                    className="absolute inset-0 animate-spin flex items-start justify-center"
+                    style={{ animationDuration: '3s' }}
+                  >
+                    <div className="w-3.5 h-3.5 rounded-full bg-primary shadow-lg shadow-primary/80 -mt-1.5" />
                   </div>
-                ) : (
-                  <BrainCircuit className="w-16 h-16 text-primary animate-spin mb-4" style={{ animationDuration: '3s' }} />
-                )}
+
+                  {/* Center Company Logo Container */}
+                  <div className="w-20 h-20 rounded-full bg-white dark:bg-slate-900 border-2 border-primary shadow-2xl flex items-center justify-center overflow-hidden p-2 z-10">
+                    <img 
+                      src={activeBrand?.logo_url || `https://www.google.com/s2/favicons?sz=128&domain=${url.toLowerCase().replace(/^(https?:\/\/)?(www\.)?/, '').split('/')[0]}`} 
+                      alt="Company Logo" 
+                      className="w-14 h-14 object-contain animate-pulse"
+                      onError={(e) => { e.target.src = '/logo.png'; }}
+                    />
+                  </div>
+                </div>
                 
                 {/* Progress bar and checklist */}
                 <div className="w-full max-w-md space-y-4">
