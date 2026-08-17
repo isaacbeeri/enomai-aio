@@ -34,6 +34,12 @@ import AdminPage from './pages/Admin';
 import StateOfGEO2024 from './pages/StateOfGEO2024';
 import TermsAgreementModal from './components/TermsAgreementModal';
 import TermsAndConditions from './pages/TermsAndConditions';
+import PrivacyPolicy from './pages/PrivacyPolicy';
+import AboutUs from './pages/AboutUs';
+import ContactUs from './pages/ContactUs';
+import Blog from './pages/Blog';
+import BlogPost from './pages/BlogPost';
+import Footer from './components/Footer';
 
 const AuthContext = createContext(null);
 export const useAuth = () => useContext(AuthContext);
@@ -346,6 +352,7 @@ function UnauthenticatedLayout({ children }) {
       <main className="flex-1 max-w-5xl w-full mx-auto py-10 px-6">
         {children}
       </main>
+      <Footer />
     </div>
   );
 }
@@ -516,7 +523,12 @@ function App() {
                   <>
                     <Route path="/help" element={<UnauthenticatedLayout><HelpPage /></UnauthenticatedLayout>} />
                     <Route path="/research/state-of-geo-2024" element={<UnauthenticatedLayout><StateOfGEO2024 /></UnauthenticatedLayout>} />
+                    <Route path="/privacy" element={<PrivacyPolicy />} />
                     <Route path="/terms" element={<TermsAndConditions />} />
+                    <Route path="/about" element={<AboutUs />} />
+                    <Route path="/contact" element={<ContactUs />} />
+                    <Route path="/blog" element={<Blog />} />
+                    <Route path="/blog/:slug" element={<BlogPost />} />
                     <Route path="*" element={<LandingPage />} />
                   </>
                 ) : (
@@ -528,7 +540,12 @@ function App() {
                     <Route path="/help" element={<AuthenticatedLayout><HelpPage /></AuthenticatedLayout>} />
                     <Route path="/pricing" element={<AuthenticatedLayout><PricingPage /></AuthenticatedLayout>} />
                     <Route path="/research/state-of-geo-2024" element={<AuthenticatedLayout><StateOfGEO2024 /></AuthenticatedLayout>} />
-                    <Route path="/terms" element={<AuthenticatedLayout><TermsAndConditions /></AuthenticatedLayout>} />
+                    <Route path="/privacy" element={<PrivacyPolicy />} />
+                    <Route path="/terms" element={<TermsAndConditions />} />
+                    <Route path="/about" element={<AboutUs />} />
+                    <Route path="/contact" element={<ContactUs />} />
+                    <Route path="/blog" element={<Blog />} />
+                    <Route path="/blog/:slug" element={<BlogPost />} />
                     <Route path="/admin" element={isAdminUser(user) ? <AuthenticatedLayout><AdminPage /></AuthenticatedLayout> : <AuthenticatedLayout><GEOJourney /></AuthenticatedLayout>} />
                   </>
                 )}
