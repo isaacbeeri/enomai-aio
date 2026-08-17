@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+﻿import React, { useState, useEffect } from 'react';
 import { useAuth } from '../App';
 import { Link } from 'react-router-dom';
 import { 
@@ -40,15 +40,12 @@ const MicrosoftIcon = () => (
 const WALKTHROUGH_VIDEOS = [
   'oE4yEWatnXY',
   'HqrZHIeGFV4',
-  'SljkubwGT1c',
-  '4hD9ybp4ioU',
-  'SfZY4_qtdrg'
+  'SljkubwGT1c'
 ];
 
 export default function Landing() {
   const { login } = useAuth();
   const [isLogin, setIsLogin] = useState(true);
-  const [authModalOpen, setAuthModalOpen] = useState(false);
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [usernameOrEmail, setUsernameOrEmail] = useState('');
@@ -64,8 +61,6 @@ export default function Landing() {
 
   // SSO authorization popup mock state
   const [oauthPopup, setOauthPopup] = useState(null); // { provider: 'google' | 'microsoft' }
-  const [oauthEmail, setOauthEmail] = useState('');
-  const [oauthLoading, setOauthLoading] = useState(false);
 
   // Forgot / Reset Password States
   const [forgotMode, setForgotMode] = useState(false); // false | 'request' | 'reset'
@@ -73,7 +68,7 @@ export default function Landing() {
   const [resetCode, setResetCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [resetSuccessMessage, setResetSuccessMessage] = useState('');
-
+  const [oauthEmail, setOauthEmail] = useState('');
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
   const [activeVideoId] = useState(() => {
     const randomIndex = Math.floor(Math.random() * WALKTHROUGH_VIDEOS.length);
@@ -82,27 +77,6 @@ export default function Landing() {
   
   const [recentAudits, setRecentAudits] = useState([]);
   const [currentAuditIndex, setCurrentAuditIndex] = useState(0);
-
-  // Interactive Showcase Audit States
-  const [showcaseUrl, setShowcaseUrl] = useState('');
-  const [showcaseLoading, setShowcaseLoading] = useState(false);
-  const [showcaseStage, setShowcaseStage] = useState('');
-  const [showcaseFavicon, setShowcaseFavicon] = useState('/logo.png');
-  const [showcaseResult, setShowcaseResult] = useState(null);
-  const [showcaseError, setShowcaseError] = useState('');
-  const usernameInputRef = React.useRef(null);
-
-    useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const modeParam = params.get('mode');
-    const emailParam = params.get('email');
-    const codeParam = params.get('code');
-    if (modeParam === 'reset' || codeParam) {
-      setForgotMode('reset');
-      if (emailParam) setResetEmail(emailParam);
-      if (codeParam) setResetCode(codeParam);
-    }
-  }, []);
 
   useEffect(() => {
     const fetchRecentAudits = async () => {
@@ -128,178 +102,89 @@ export default function Landing() {
   }, [recentAudits]);
 
   useEffect(() => {
-    const slideInterval = setInterval(() => {
+    const interval = setInterval(() => {
       setCurrentSlideIndex((prev) => (prev + 1) % 3);
-    }, 5000);
-    return () => clearInterval(slideInterval);
+    }, 4500);
+    return () => clearInterval(interval);
   }, []);
 
-  const handleRunShowcaseAudit = async (e) => {
-    if (e) e.preventDefault();
-    if (!showcaseUrl || !showcaseUrl.trim()) return;
+  // Helper to store email in a persistent cookie (30 days)
+  const rememberEmail = (emailVal) => {
+    if (!emailVal) return;
+    const secureFlag = window.location.protocol === 'https:' ? '; Secure' : '';
+    document.cookie = `enomai_remembered_email=${encodeURIComponent(emailVal)}; max-age=${30 * 24 * 60 * 60}; path=/; SameSite=Strict${secureFlag}`;
+    localStorage.setItem('enomai_last_email', emailVal);
+  };
 
-    setShowcaseLoading(true);
-    setShowcaseError('');
-    setShowcaseResult(null);
+  // Helper to read cookie by name
+  const getCookie = (name) => {
+    const match = document.cookie.match(new RegExp('(^| )' + name + '=([^;]+)'));
+    return match ? decodeURIComponent(match[2]) : null;
+  };
 
-    const cleanDomain = showcaseUrl.trim().replace(/^https?:\/\//i, '').split('/')[0];
-    const initialFavicon = `https://www.google.com/s2/favicons?domain=${cleanDomain}&sz=128`;
-    setShowcaseFavicon(initialFavicon);
+  // Pre-fill email prompt from cookie on load
+  useEffect(() => {
+    const remembered = getCookie('enomai_remembered_email') || localStorage.getItem('enomai_last_email');
+    if (remembered) {
+      setUsernameOrEmail(remembered);
+      setEmail(remembered);
+      setResetEmail(remembered);
+    }
+  }, []);
+  const [oauthLoading, setOauthLoading] = useState(false);
+
+  const handleOauthClick = (provider) => {
+    setOauthPopup({ provider });
+    const typedEmail = isLogin ? usernameOrEmail : email;
+    if (typedEmail && typedEmail.includes('@')) {
+      setOauthEmail(typedEmail);
+    } else {
+      const savedEmail = localStorage.getItem('enomai_last_email');
+      if (savedEmail) {
+        setOauthEmail(savedEmail);
+      } else {
+        setOauthEmail('');
+      }
+    }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+
+    const endpoint = isLogin ? '/api/auth/login' : '/api/auth/register';
+    const body = isLogin 
+      ? { usernameOrEmail, password }
+      : { username, email, password };
 
     try {
-      setShowcaseStage('Resolving domain and inspecting web parameters...');
-      await new Promise(r => setTimeout(r, 700));
-
-      setShowcaseStage('Crawling site HTML and semantic structure...');
-      await new Promise(r => setTimeout(r, 900));
-
-      setShowcaseStage('Evaluating technical accessibility & E-E-A-T credentials...');
-      await new Promise(r => setTimeout(r, 800));
-
-      setShowcaseStage('Calculating multi-engine consensus across Gemini, ChatGPT, Claude, and Copilot...');
-
-      const res = await fetch('/api/public/journey-audit', {
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: showcaseUrl.trim() })
+        body: JSON.stringify(body)
       });
 
+      const data = await res.json();
       if (!res.ok) {
-        const errData = await res.json();
-        throw new Error(errData.error || errData.message || 'Audit failed. Please check the website URL.');
+        throw new Error(data.error || 'Authentication failed');
       }
 
-      const data = await res.json();
-      setShowcaseResult(data);
-      if (data.logo_url) setShowcaseFavicon(data.logo_url);
-    } catch (err) {
-      setShowcaseError(err.message || 'Failed to run audit.');
-    } finally {
-      setShowcaseLoading(false);
-      setShowcaseStage('');
-    }
-  };
-
-    const handleRequestPasswordReset = async (e) => {
-    e.preventDefault();
-    setError('');
-    setResetSuccessMessage('');
-    setLoading(true);
-
-    try {
-      const res = await fetch('/api/auth/forgot-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: resetEmail })
-      });
-      const data = await res.json();
-
-      if (!res.ok) throw new Error(data.error || 'Password reset request failed.');
-
-      setResetSuccessMessage(data.message || 'Reset link & code sent to your email.');
-      setForgotMode('reset');
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleResetPasswordSubmit = async (e) => {
-    e.preventDefault();
-    setError('');
-    setResetSuccessMessage('');
-    setLoading(true);
-
-    try {
-      const res = await fetch('/api/auth/reset-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: resetEmail, code: resetCode, newPassword })
-      });
-      const data = await res.json();
-
-      if (!res.ok) throw new Error(data.error || 'Password reset failed.');
-
-      setResetSuccessMessage('Password reset successfully! Please sign in with your new password.');
-      setForgotMode(false);
-      setIsLogin(true);
-      setPassword(newPassword);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const openAuthModal = (loginMode = true) => {
-    setIsLogin(loginMode);
-    setMfaStep(null);
-    setForgotMode(false);
-    setError('');
-    setResetSuccessMessage('');
-    if (email && !usernameOrEmail) {
-      setUsernameOrEmail(email);
-    } else if (usernameOrEmail && !email) {
-      setEmail(usernameOrEmail);
-    }
-    setAuthModalOpen(true);
-  };
-
-  const handleAuthSubmit = async (e) => {
-    e.preventDefault();
-    setError('');
-    setLoading(true);
-
-    const loginIdentifier = isLogin ? (usernameOrEmail || email).trim() : email.trim();
-
-    try {
-      if (isLogin) {
-        const res = await fetch('/api/auth/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ usernameOrEmail: loginIdentifier, password })
-        });
-        const data = await res.json();
-
-        if (!res.ok) throw new Error(data.error || 'Login failed');
-
-        if (data.mfa_required) {
-          setMfaStep('challenge');
-          setMfaUserId(data.userId);
-
-          if (data.mfa_setup_needed || data.mfa_secret) {
-            setMfaStep('setup');
-            setMfaSecret(data.mfa_secret);
-            setEmail(data.email || loginIdentifier);
-          }
-          setLoading(false);
-          return;
-        }
-
-        login(data.token, data.user);
-        setAuthModalOpen(false);
-      } else {
-        const res = await fetch('/api/auth/register', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: username.trim(), email: email.trim(), password })
-        });
-        const data = await res.json();
-
-        if (!res.ok) throw new Error(data.error || 'Registration failed');
-
-        if (data.mfa_required) {
-          setMfaStep('setup');
+      if (data.mfa_required) {
+        setMfaUserId(data.userId);
+        if (data.mfa_secret) {
           setMfaSecret(data.mfa_secret);
-          setMfaUserId(data.userId);
-          setLoading(false);
-          return;
+          setMfaStep('setup');
+        } else {
+          setMfaStep('challenge');
         }
-
-        setIsLogin(true);
-        setError('');
-        alert('Registration successful! Please sign in.');
+      } else {
+        if (isLogin && usernameOrEmail.includes('@')) {
+          rememberEmail(usernameOrEmail);
+        } else if (!isLogin && email) {
+          rememberEmail(email);
+        }
+        login(data.token, data.user);
       }
     } catch (err) {
       setError(err.message);
@@ -310,19 +195,28 @@ export default function Landing() {
 
   const handleVerifyMfaSetup = async (e) => {
     e.preventDefault();
-    setError('');
+    if (!mfaCode) return;
     setLoading(true);
+    setError('');
 
     try {
-      const res = await fetch('/api/auth/mfa/setup-verify', {
+      const res = await fetch('/api/auth/mfa/verify', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json'
+        },
         body: JSON.stringify({ userId: mfaUserId, code: mfaCode })
       });
+
       const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'MFA Setup verification failed');
+      }
 
-      if (!res.ok) throw new Error(data.error || 'MFA Setup failed');
-
+      setMfaStep(null);
+      setMfaCode('');
+      setMfaSecret('');
+      rememberEmail(data.user?.email);
       login(data.token, data.user);
     } catch (err) {
       setError(err.message);
@@ -333,20 +227,87 @@ export default function Landing() {
 
   const handleVerifyMfaChallenge = async (e) => {
     e.preventDefault();
-    setError('');
+    if (!mfaCode) return;
     setLoading(true);
+    setError('');
 
     try {
-      const res = await fetch('/api/auth/mfa/verify', {
+      const res = await fetch('/api/auth/login-mfa', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json'
+        },
         body: JSON.stringify({ userId: mfaUserId, code: mfaCode })
       });
+
       const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'MFA Code verification failed');
+      }
 
-      if (!res.ok) throw new Error(data.error || 'MFA Verification failed');
-
+      setMfaStep(null);
+      setMfaCode('');
+      rememberEmail(data.user?.email);
       login(data.token, data.user);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleForgotPasswordRequest = async (e) => {
+    e.preventDefault();
+    if (!resetEmail) return;
+    setLoading(true);
+    setError('');
+    setResetSuccessMessage('');
+
+    try {
+      const res = await fetch('/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: resetEmail })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to request reset code');
+      }
+      setResetSuccessMessage(data.message);
+      setForgotMode('reset');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResetPasswordSubmit = async (e) => {
+    e.preventDefault();
+    if (!resetEmail || !resetCode || !newPassword) return;
+    setLoading(true);
+    setError('');
+    setResetSuccessMessage('');
+
+    try {
+      const res = await fetch('/api/auth/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: resetEmail, code: resetCode, newPassword })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to reset password');
+      }
+      setResetSuccessMessage(data.message);
+      setTimeout(() => {
+        setForgotMode(false);
+        setResetEmail('');
+        setResetCode('');
+        setNewPassword('');
+        setResetSuccessMessage('');
+        setIsLogin(true);
+      }, 2500);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -359,590 +320,539 @@ export default function Landing() {
     if (!oauthEmail) return;
 
     setOauthLoading(true);
+    setError('');
+
+    const provider = oauthPopup.provider;
+    const mockId = Math.random().toString(36).substring(2, 15);
+
     try {
-      const res = await fetch('/api/auth/oauth-mock', {
+      const res = await fetch('/api/auth/oauth', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: oauthEmail, provider: oauthPopup?.provider })
+        body: JSON.stringify({
+          email: oauthEmail,
+          oauth_provider: provider,
+          oauth_id: mockId
+        })
       });
+
       const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'OAuth authentication failed');
+      }
 
-      if (!res.ok) throw new Error(data.error || 'SSO authentication failed');
-
-      login(data.token, data.user);
       setOauthPopup(null);
+      setOauthEmail('');
+      
+      if (data.mfa_required) {
+        setMfaUserId(data.userId);
+        if (data.email) {
+          setEmail(data.email);
+        } else if (oauthEmail) {
+          setEmail(oauthEmail);
+        }
+        if (data.mfa_secret) {
+          setMfaSecret(data.mfa_secret);
+          setMfaStep('setup');
+        } else {
+          setMfaStep('challenge');
+        }
+      } else {
+        rememberEmail(oauthEmail || data.user?.email);
+        login(data.token, data.user);
+      }
     } catch (err) {
-      alert(err.message);
+      setError(err.message);
+      setOauthPopup(null);
     } finally {
       setOauthLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-between p-4 md:p-8 relative overflow-hidden bg-slate-950 text-slate-100 font-sans">
-      {/* Background Decorative Glows */}
-      <div className="absolute top-0 left-1/4 w-[500px] h-[500px] bg-primary/10 rounded-full blur-3xl -z-10 pointer-events-none" />
-      <div className="absolute bottom-0 right-1/4 w-[500px] h-[500px] bg-indigo-500/10 rounded-full blur-3xl -z-10 pointer-events-none" />
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col items-center justify-start p-6 relative overflow-y-auto font-sans transition-colors duration-300">
+      <div className="absolute top-1/4 left-1/4 w-[400px] h-[400px] bg-primary/10 rounded-full blur-[100px] pointer-events-none" />
+      <div className="absolute bottom-1/4 right-1/4 w-[400px] h-[400px] bg-indigo-500/5 rounded-full blur-[100px] pointer-events-none" />
 
-      {/* Top Header Bar with Brand Logo and Action Buttons */}
-      <header role="banner" className="w-full max-w-5xl mx-auto flex items-center justify-between py-4 relative z-20 border-b border-white/10 mb-6">
-        <nav aria-label="Main Navigation" className="w-full flex items-center justify-between">
-          <Link to="/" className="flex items-center gap-3" aria-label="Enomai AIO Home">
-            <img src="/logo.png" alt="Logo" className="w-9 h-9 object-contain rounded-xl shadow-lg" onError={(e) => { e.target.style.display = 'none'; }} />
-            <span className="text-xl font-black text-white tracking-tight">Enomai AIO</span>
-          </Link>
-
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => openAuthModal(false)}
-              className="px-4 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 hover:text-white text-xs font-bold rounded-xl transition-all shadow-sm cursor-pointer"
-            >
-              Register
-            </button>
-            <button
-              onClick={() => openAuthModal(true)}
-              className="px-5 py-2 bg-primary hover:bg-primary/90 text-white text-xs font-extrabold rounded-xl transition-all shadow-lg shadow-primary/20 flex items-center gap-2 cursor-pointer"
-            >
-              <span>Sign In</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+      <div className="w-full max-w-5xl flex flex-col items-center justify-start relative z-10 py-8 gap-8">
+        {/* Centered Single Line Header */}
+        <div className="w-full flex flex-col items-center justify-center text-center space-y-4">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary text-xs font-semibold tracking-wide w-fit">
+            <Sparkles className="w-3.5 h-3.5" />
+            Empowering Generative Engine Optimization
           </div>
-        </nav>
-      </header>
-
-      {/* Full-Width Hero Explanation Section */}
-      <main id="main-content" tabIndex={-1} className="w-full max-w-5xl mx-auto text-center space-y-6 relative z-10 py-6">
-        <article itemScope itemType="https://schema.org/TechArticle" className="space-y-6">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-primary/10 border border-primary/30 text-primary text-xs font-extrabold uppercase tracking-widest">
-            <Sparkles className="w-3.5 h-3.5 text-primary" />
-            Next-Generation Generative Search Engine Intelligence
-          </div>
-
-          <h1 id="hero-heading" itemProp="headline" className="text-4xl sm:text-5xl md:text-6xl font-black text-white tracking-tight leading-tight max-w-4xl mx-auto">
-            Generative Engine <br className="hidden sm:inline" />
-            <span className="bg-gradient-to-r from-primary via-indigo-400 to-cyan-400 bg-clip-text text-transparent">
-              Optimization (GEO)
-            </span> Workspace
+          <h1 id="hero-heading" className="text-3xl md:text-5xl font-extrabold tracking-tight leading-tight bg-gradient-to-r from-slate-900 via-slate-700 to-slate-500 dark:from-white dark:via-slate-100 dark:to-slate-400 bg-clip-text text-transparent">
+            Build authority for the <span className="bg-gradient-to-r from-primary to-indigo-400 bg-clip-text text-transparent animate-pulse">AI Search era.</span>
           </h1>
-
-          <p itemProp="description" className="text-slate-300 text-base md:text-lg leading-relaxed max-w-3xl mx-auto font-normal">
-            Empower your brand for the post-search era. Audit content accessibility, simulate AI retrieval indices across Gemini, ChatGPT, Claude, & Copilot, and deploy optimized Q&A schemas.
-          </p>
-        </article>
-
-        <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-          <button
-            onClick={() => openAuthModal(true)}
-            className="px-6 py-3 bg-gradient-to-r from-primary via-indigo-600 to-violet-600 hover:opacity-95 text-white font-extrabold text-xs rounded-xl shadow-xl shadow-primary/25 transition-all flex items-center gap-2 cursor-pointer"
-          >
-            <span>Sign In to Workspace</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
-          <Link
-            to="/help"
-            className="inline-flex items-center gap-2 px-5 py-3 text-xs font-bold text-slate-300 hover:text-white bg-slate-900 hover:bg-slate-800 border border-slate-700/80 rounded-xl transition-all shadow-sm"
-          >
-            <BookOpen className="w-4 h-4" />
-            <span>Browse Help & System Documentation</span>
-          </Link>
-          <Link
-            to="/research/state-of-geo-2024"
-            className="inline-flex items-center gap-2 px-5 py-3 text-xs font-bold text-primary hover:text-primary/95 bg-primary/10 hover:bg-primary/20 border border-primary/30 rounded-xl transition-all shadow-sm"
-          >
-            <Sparkles className="w-4 h-4" />
-            <span>Read Latest Research</span>
-          </Link>
         </div>
-      </main>
 
-      {/* Auth Modal Dialog Popup Frame */}
-      {authModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-fade-in">
-          <div className="w-full max-w-md bg-slate-900 border border-white/20 rounded-3xl p-6 sm:p-8 shadow-2xl relative text-left text-white space-y-4">
-            <button
-              type="button"
-              onClick={() => setAuthModalOpen(false)}
-              className="absolute top-5 right-5 p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
-              title="Close modal"
+        <main className="w-full grid md:grid-cols-12 gap-8 items-center">
+          <div className="md:col-span-7 flex flex-col justify-center text-left space-y-5">
+
+          <p className="text-slate-600 dark:text-slate-400 text-base md:text-lg max-w-xl font-normal leading-relaxed">
+            Enomai AIO evaluates your brand's presence across the five core GEO traits, simulates model search visibility, and generates factual, optimized Q&As that search engines love to cite. Enomai AIO translates raw LLM citations into direct marketing analytics, safeguarding your competitive Share of Voice inside digital assistant interfaces.
+          </p>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <Link
+              to="/help"
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-primary hover:text-primary/95 bg-primary/5 hover:bg-primary/10 border border-primary/20 rounded-xl transition-all shadow-sm"
             >
-              <X className="w-5 h-5" />
-            </button>
+              <BookOpen className="w-4 h-4" />
+              <span>Browse Help & System Documentation</span>
+            </Link>
+            <Link
+              to="/research/state-of-geo-2024"
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-primary hover:text-primary/95 bg-primary/5 hover:bg-primary/10 border border-primary/20 rounded-xl transition-all shadow-sm"
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>Read latest research</span>
+            </Link>
+          </div>
 
-            {forgotMode === 'request' ? (
-              <div className="space-y-4 text-left">
-                <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                  <h2 className="text-base font-extrabold text-white">Reset Password</h2>
-                  <button
-                    type="button"
-                    onClick={() => { setForgotMode(false); setError(''); }}
-                    className="text-xs font-bold text-slate-400 hover:text-white"
-                  >
-                    &larr; Back to Sign In
-                  </button>
+          <div className="grid sm:grid-cols-2 gap-4 pt-4">
+            <div className="flex gap-3">
+              <div className="w-10 h-10 rounded-lg bg-slate-100 dark:bg-white/5 flex items-center justify-center border border-slate-200 dark:border-white/5 shrink-0">
+                <Compass className="w-5 h-5 text-primary" />
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">5-Trait GEO Auditing</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Validate Accessibility, Citability, and Authority.</p>
+              </div>
+            </div>
+
+            <div className="flex gap-3">
+              <div className="w-10 h-10 rounded-lg bg-slate-100 dark:bg-white/5 flex items-center justify-center border border-slate-200 dark:border-white/5 shrink-0">
+                <BrainCircuit className="w-5 h-5 text-primary" />
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Fact-Checked Q&A</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Automated generation with multi-model validation.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="md:col-span-5">
+          <div className="glass-panel rounded-2xl p-6 md:p-8 relative">
+            {mfaStep === 'setup' ? (
+              <div className="space-y-6 text-left">
+                <div className="text-center">
+                  <h3 className="text-xl font-black text-slate-900 dark:text-white mb-2">
+                    Enable Two-Factor Auth
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Scan the QR code below or enter the secret key manually in your Authenticator app.
+                  </p>
                 </div>
 
-                <p className="text-xs text-slate-300">
-                  Enter your registered account email address. We will verify your account and send a password reset link & security code.
-                </p>
+                {/* QR Code Graphic */}
+                <div className="flex flex-col items-center justify-center p-4 bg-white rounded-xl border border-slate-200 dark:border-white/10 mx-auto w-fit shadow-sm">
+                  <img 
+                    src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
+                      `otpauth://totp/Enomai%20AIO:${encodeURIComponent(email || 'User')}?secret=${mfaSecret}&issuer=Enomai%20AIO`
+                    )}&ecc=M`}
+                    alt="MFA QR Code" 
+                    className="w-40 h-40 object-contain"
+                  />
+                  <span className="text-[9px] text-slate-500 mt-2 font-bold font-sans">Scan with Google Authenticator</span>
+                </div>
+
+                <div className="bg-slate-100 dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-white/5 space-y-3.5 text-center">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block font-sans">Authenticator Secret Key</span>
+                  <code className="text-sm font-mono font-black text-primary select-all tracking-wider block bg-white dark:bg-slate-950 py-2.5 px-4 rounded-lg border border-slate-200 dark:border-white/10">
+                    {mfaSecret}
+                  </code>
+                  <span className="text-[9px] text-slate-550 dark:text-slate-450 block leading-relaxed font-sans">
+                    Type this secret into your app, or generate a manual account named "Enomai AIO" with your registered email.
+                  </span>
+                </div>
 
                 {error && (
-                  <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-400 text-center">
+                  <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-xs text-red-400 text-center">
                     {error}
                   </div>
                 )}
 
-                <form onSubmit={handleRequestPasswordReset} className="space-y-4">
+                <form onSubmit={handleVerifyMfaSetup} className="space-y-4">
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Email Address</label>
+                    <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2 uppercase tracking-wide">
+                      6-Digit Security Code
+                    </label>
                     <input
-                      type="email"
-                      name="email"
-                      autoComplete="email"
+                      type="text"
                       required
-                      value={resetEmail}
-                      onChange={(e) => setResetEmail(e.target.value)}
-                      placeholder="name@company.com"
-                      className="w-full bg-slate-950 border border-white/10 rounded-xl py-2.5 px-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-primary"
+                      maxLength={6}
+                      pattern="[0-9]{6}"
+                      value={mfaCode}
+                      onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, ''))}
+                      placeholder="e.g. 123456"
+                      className="w-full text-center font-mono font-bold tracking-widest text-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/10 rounded-xl py-2.5 px-4 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-650 focus:outline-none focus:border-primary"
                     />
                   </div>
 
                   <button
                     type="submit"
-                    disabled={loading}
-                    className="w-full bg-primary hover:bg-primary/95 text-white font-bold text-xs py-3 rounded-xl transition-all shadow-lg flex items-center justify-center gap-2"
+                    disabled={loading || mfaCode.length !== 6}
+                    className="w-full bg-primary hover:bg-primary/95 text-white font-semibold text-sm py-2.5 rounded-xl transition-all shadow-lg shadow-primary/20 flex items-center justify-center gap-2"
                   >
-                    {loading ? 'Sending Code...' : 'Send Reset Link & Code'}
+                    {loading ? 'Verifying...' : 'Verify & Complete Setup'}
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 </form>
               </div>
-            ) : forgotMode === 'reset' ? (
-              <div className="space-y-4 text-left">
-                <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                  <h2 className="text-base font-extrabold text-white">Enter Security Code</h2>
-                  <button
-                    type="button"
-                    onClick={() => { setForgotMode(false); setError(''); setResetSuccessMessage(''); }}
-                    className="text-xs font-bold text-slate-400 hover:text-white"
-                  >
-                    &larr; Back to Sign In
-                  </button>
+            ) : mfaStep === 'challenge' ? (
+              <div className="space-y-6 text-left">
+                <div className="text-center">
+                  <h3 className="text-xl font-black text-slate-900 dark:text-white mb-2">
+                    Enter Verification Code
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Your account is protected with Two-Factor Auth. Please enter the current 6-digit code from your app.
+                  </p>
                 </div>
 
-                {resetSuccessMessage && (
-                  <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-400 text-center">
-                    {resetSuccessMessage}
+                {error && (
+                  <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-xs text-red-400 text-center">
+                    {error}
                   </div>
                 )}
 
+                <form onSubmit={handleVerifyMfaChallenge} className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2 uppercase tracking-wide">
+                      6-Digit Security Code
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={6}
+                      pattern="[0-9]{6}"
+                      value={mfaCode}
+                      onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, ''))}
+                      placeholder="e.g. 123456"
+                      className="w-full text-center font-mono font-bold tracking-widest text-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/10 rounded-xl py-2.5 px-4 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-650 focus:outline-none focus:border-primary"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading || mfaCode.length !== 6}
+                    className="w-full bg-primary hover:bg-primary/95 text-white font-semibold text-sm py-2.5 rounded-xl transition-all shadow-lg shadow-primary/20 flex items-center justify-center gap-2"
+                  >
+                    {loading ? 'Verifying...' : 'Verify & Access Dashboard'}
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMfaStep(null);
+                      setMfaCode('');
+                      setError('');
+                    }}
+                    className="w-full text-center text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-350 pt-1"
+                  >
+                    Cancel and Return to Sign In
+                  </button>
+                </form>
+              </div>
+            ) : forgotMode === 'request' ? (
+              <div className="space-y-6 text-left">
+                <div className="text-center">
+                  <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-2">
+                    Reset Password
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Enter your registered email address to receive a secure 6-character reset code.
+                  </p>
+                </div>
+
                 {error && (
-                  <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-400 text-center">
+                  <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-xs text-red-400 text-center">
                     {error}
+                  </div>
+                )}
+
+                <form onSubmit={handleForgotPasswordRequest} className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2 uppercase tracking-wide">
+                      Email Address
+                    </label>
+                    <div className="relative">
+                      <Mail className="absolute left-3 top-3 w-4 h-4 text-slate-500" />
+                      <input
+                        type="email"
+                        required
+                        value={resetEmail}
+                        onChange={(e) => setResetEmail(e.target.value)}
+                        placeholder="you@domain.com"
+                        className="w-full bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/10 rounded-xl py-2.5 pl-10 pr-4 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:border-primary transition-colors"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full bg-primary hover:bg-primary/95 text-white font-semibold text-sm py-2.5 rounded-xl transition-all shadow-lg shadow-primary/20 flex items-center justify-center gap-2"
+                  >
+                    {loading ? 'Sending Request...' : 'Send Reset Code'}
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForgotMode(false);
+                      setError('');
+                    }}
+                    className="w-full text-center text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-350 pt-1"
+                  >
+                    Cancel and Return to Sign In
+                  </button>
+                </form>
+              </div>
+            ) : forgotMode === 'reset' ? (
+              <div className="space-y-6 text-left">
+                <div className="text-center">
+                  <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-2">
+                    Set New Password
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    A reset code has been printed to the server console. Retrieve it and define your new password below.
+                  </p>
+                </div>
+
+                {error && (
+                  <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-xs text-red-400 text-center">
+                    {error}
+                  </div>
+                )}
+
+                {resetSuccessMessage && (
+                  <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-400 text-center">
+                    {resetSuccessMessage}
                   </div>
                 )}
 
                 <form onSubmit={handleResetPasswordSubmit} className="space-y-4">
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Account Email</label>
-                    <input
-                      type="email"
-                      name="email"
-                      autoComplete="email"
-                      required
-                      value={resetEmail}
-                      onChange={(e) => setResetEmail(e.target.value)}
-                      placeholder="name@company.com"
-                      className="w-full bg-slate-950 border border-white/10 rounded-xl py-2 px-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-primary"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Security Code</label>
+                    <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2 uppercase tracking-wide text-center">
+                      6-Digit Reset Code
+                    </label>
                     <input
                       type="text"
-                      name="code"
                       required
-                      maxLength={6}
                       value={resetCode}
                       onChange={(e) => setResetCode(e.target.value.toUpperCase())}
-                      placeholder="e.g. AB12CD"
-                      className="w-full text-center font-mono font-extrabold bg-slate-950 border border-white/10 rounded-xl py-2 px-3 text-xs text-white uppercase placeholder-slate-500 focus:outline-none focus:border-primary"
+                      placeholder="e.g. A1B2C3"
+                      className="w-full text-center font-mono font-bold tracking-widest text-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/10 rounded-xl py-2.5 px-4 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-650 focus:outline-none focus:border-primary"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">New Password</label>
-                    <input
-                      type="password"
-                      name="newPassword"
-                      autoComplete="new-password"
-                      required
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="••••••••"
-                      className="w-full bg-slate-950 border border-white/10 rounded-xl py-2 px-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-primary"
-                    />
+                    <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2 uppercase tracking-wide">
+                      New Password
+                    </label>
+                    <div className="relative">
+                      <Lock className="absolute left-3 top-3 w-4 h-4 text-slate-500" />
+                      <input
+                        type="password"
+                        required
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder="ΓÇóΓÇóΓÇóΓÇóΓÇóΓÇóΓÇóΓÇó"
+                        className="w-full bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/10 rounded-xl py-2.5 pl-10 pr-4 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:border-primary transition-colors"
+                      />
+                    </div>
                   </div>
 
                   <button
                     type="submit"
                     disabled={loading}
-                    className="w-full bg-primary hover:bg-primary/95 text-white font-bold text-xs py-3 rounded-xl transition-all shadow-lg flex items-center justify-center gap-2 mt-2"
+                    className="w-full bg-primary hover:bg-primary/95 text-white font-semibold text-sm py-2.5 rounded-xl transition-all shadow-lg shadow-primary/20 flex items-center justify-center gap-2"
                   >
-                    {loading ? 'Updating Password...' : 'Update Password & Sign In'}
+                    {loading ? 'Updating Password...' : 'Save New Password'}
                     <ArrowRight className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForgotMode(false);
+                      setError('');
+                    }}
+                    className="w-full text-center text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-350 pt-1"
+                  >
+                    Cancel and Return to Sign In
                   </button>
                 </form>
               </div>
             ) : (
               <>
-                <div className="flex items-center justify-between mb-4 border-b border-white/10 pb-3">
-                  <h2 className="text-lg font-bold text-white">
-                    {isLogin ? 'Sign In' : 'Create Account (+5 Tokens)'}
-                  </h2>
-                  <button
-                    onClick={() => { setIsLogin(!isLogin); setError(''); }}
-                    className="text-xs font-bold text-primary hover:underline"
-                  >
-                    {isLogin ? 'Need an account?' : 'Already registered?'}
-                  </button>
-                </div>
+                <h3 className="text-xl font-bold text-slate-900 dark:text-white text-center mb-6">
+                  {isLogin ? 'Sign In to Dashboard' : 'Create Free Account'}
+                </h3>
 
                 {error && (
-                  <div className="p-3 mb-4 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-400 text-center">
+                  <div className="mb-4 p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-xs text-red-400 text-center">
                     {error}
                   </div>
                 )}
 
-                <form onSubmit={handleAuthSubmit} className="space-y-4 text-left">
+                {/* Third-Party SSO Buttons */}
+                <div className="grid grid-cols-2 gap-3 mb-4">
+                  <button
+                    type="button"
+                    onClick={() => handleOauthClick('google')}
+                    className="flex items-center justify-center bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-white/5 hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold text-xs py-2 px-3 rounded-xl transition-all"
+                  >
+                    <GoogleIcon />
+                    <span>Google</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleOauthClick('microsoft')}
+                    className="flex items-center justify-center bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-white/5 hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold text-xs py-2 px-3 rounded-xl transition-all"
+                  >
+                    <MicrosoftIcon />
+                    <span>Microsoft</span>
+                  </button>
+                </div>
+
+                <div className="relative flex items-center justify-center my-5">
+                  <div className="absolute inset-0 flex items-center">
+                    <div className="w-full border-t border-slate-200 dark:border-white/5"></div>
+                  </div>
+                  <span className="relative bg-white dark:bg-[#05070f] px-3 text-[10px] text-slate-500 uppercase font-semibold tracking-wider">
+                    Or {isLogin ? 'login' : 'register'} with details
+                  </span>
+                </div>
+
+                <form onSubmit={handleSubmit} className="space-y-4 text-left">
                   {!isLogin && (
                     <div>
-                      <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Username</label>
-                      <input
-                        type="text"
-                        name="username"
-                        autoComplete="username"
-                        required
-                        value={username}
-                        onChange={(e) => setUsername(e.target.value)}
-                        placeholder="Choose username"
-                        className="w-full bg-slate-950 border border-white/10 rounded-xl py-2 px-3 text-xs text-white placeholder-slate-500"
-                      />
+                      <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2 uppercase tracking-wide">
+                        Choose Username
+                      </label>
+                      <div className="relative">
+                        <Mail className="absolute left-3 top-3 w-4 h-4 text-slate-500" />
+                        <input
+                          type="text"
+                          required
+                          value={username}
+                          onChange={(e) => setUsername(e.target.value.replace(/\s+/g, '').toLowerCase())}
+                          placeholder="e.g. isaacbeeri"
+                          className="w-full bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/10 rounded-xl py-2.5 pl-10 pr-4 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:border-primary transition-colors"
+                        />
+                      </div>
                     </div>
                   )}
 
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
-                      {isLogin ? 'Username or Email' : 'Email Address'}
+                    <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2 uppercase tracking-wide">
+                      {isLogin ? 'Username or Email Address' : 'Email Address'}
                     </label>
-                    <input
-                      type={isLogin ? 'text' : 'email'}
-                      name={isLogin ? 'username' : 'email'}
-                      autoComplete={isLogin ? 'username' : 'email'}
-                      required
-                      value={isLogin ? usernameOrEmail : email}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setUsernameOrEmail(val);
-                        setEmail(val);
-                      }}
-                      placeholder={isLogin ? 'Username or email' : 'name@company.com'}
-                      className="w-full bg-slate-950 border border-white/10 rounded-xl py-2 px-3 text-xs text-white placeholder-slate-500"
-                    />
+                    <div className="relative">
+                      <Mail className="absolute left-3 top-3 w-4 h-4 text-slate-500" />
+                      <input
+                        type={isLogin ? 'text' : 'email'}
+                        required
+                        value={isLogin ? usernameOrEmail : email}
+                        onChange={(e) => isLogin ? setUsernameOrEmail(e.target.value) : setEmail(e.target.value)}
+                        placeholder={isLogin ? "Username or email..." : "you@domain.com"}
+                        className="w-full bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/10 rounded-xl py-2.5 pl-10 pr-4 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:border-primary transition-colors"
+                      />
+                    </div>
                   </div>
 
                   <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider">Password</label>
-                      {isLogin && (
+                    <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2 uppercase tracking-wide">
+                      Password
+                    </label>
+                    <div className="relative">
+                      <Lock className="absolute left-3 top-3 w-4 h-4 text-slate-500" />
+                      <input
+                        type="password"
+                        required
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="ΓÇóΓÇóΓÇóΓÇóΓÇóΓÇóΓÇóΓÇó"
+                        className="w-full bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/10 rounded-xl py-2.5 pl-10 pr-4 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:border-primary transition-colors"
+                      />
+                    </div>
+                    {isLogin && (
+                      <div className="text-right mt-1.5">
                         <button
                           type="button"
-                          onClick={() => { setForgotMode('request'); setError(''); setResetSuccessMessage(''); }}
-                          className="text-[10px] font-semibold text-primary hover:text-primary/80 transition-colors cursor-pointer bg-transparent border-0 p-0 shadow-none outline-none"
+                          onClick={() => {
+                            setForgotMode('request');
+                            setError('');
+                            setResetSuccessMessage('');
+                          }}
+                          className="text-[11px] font-semibold text-primary hover:underline"
                         >
-                          Forgot password?
+                          Forgot Password?
                         </button>
-                      )}
-                    </div>
-                    <input
-                      type="password"
-                      name="password"
-                      autoComplete={isLogin ? "current-password" : "new-password"}
-                      required
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••"
-                      className="w-full bg-slate-950 border border-white/10 rounded-xl py-2 px-3 text-xs text-white placeholder-slate-500"
-                    />
+                      </div>
+                    )}
                   </div>
+
+                  {!isLogin && (
+                    <label className="flex items-start gap-2.5 my-3 cursor-pointer select-none">
+                      <input 
+                        type="checkbox" 
+                        required
+                        className="mt-1 w-4 h-4 rounded text-primary focus:ring-primary border-slate-300 dark:border-white/20 bg-transparent cursor-pointer"
+                      />
+                      <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+                        I agree to the <a href="/terms" target="_blank" className="text-primary hover:underline font-bold">Terms & Conditions</a>.
+                      </span>
+                    </label>
+                  )}
 
                   <button
                     type="submit"
                     disabled={loading}
-                    className="w-full bg-primary hover:bg-primary/95 text-white font-bold text-xs py-3 rounded-xl transition-all shadow-lg flex items-center justify-center gap-2 mt-2 cursor-pointer"
+                    className="w-full bg-primary hover:bg-primary/95 text-white font-semibold text-sm py-2.5 rounded-xl transition-all shadow-lg shadow-primary/20 flex items-center justify-center gap-2 mt-4"
                   >
-                    {loading ? 'Processing...' : (isLogin ? 'Sign In to Workspace' : 'Register & Claim 5 Free Tokens')}
+                    {loading ? 'Processing...' : (isLogin ? 'Sign In' : 'Register Account')}
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 </form>
+
+                <div className="mt-6 text-center">
+                  <button
+                    onClick={() => {
+                      setIsLogin(!isLogin);
+                      setError('');
+                    }}
+                    className="text-xs text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
+                  >
+                    {isLogin ? "Don't have an account? Sign Up" : 'Already have an account? Sign In'}
+                  </button>
+                </div>
               </>
             )}
           </div>
         </div>
-      )}
+      </main>
 
-      {/* Interactive Showcase Audit & Live Brand GEO Audits Carousel */}
-      <div className="w-full max-w-5xl space-y-6 relative z-10 my-8 animate-fade-in">
-        <div className="text-center space-y-1">
-          <h2 className="text-xl font-bold text-slate-800 dark:text-slate-200">Real-Time Brand GEO Performance</h2>
-          <p className="text-xs text-slate-500">Explore live and simulated search visibility audits across five core retrieval traits.</p>
-        </div>
-
-        {/* Interactive Showcase Prompt Field */}
-        <div className="glass-panel p-5 md:p-6 rounded-2xl border border-primary/30 bg-gradient-to-r from-primary/10 via-slate-900/60 to-slate-900/60 shadow-xl space-y-4">
-          <div className="text-left">
-            <span className="text-[10px] font-extrabold uppercase tracking-widest text-primary block mb-1"><Sparkles className="w-3 h-3 text-primary inline-block mr-1" /> Instant Brand Audit Showcase</span>
-            <h3 className="text-base font-bold text-slate-900 dark:text-white">
-              Test your Brand's score &mdash; enter your website URL
-            </h3>
+      {/* 5. Live Brand GEO Audits Carousel */}
+      {recentAudits.length > 0 && (
+        <div className="w-full max-w-4xl space-y-4 relative z-10 mt-6 animate-fade-in">
+          <div className="text-center">
+            <h2 className="text-xl font-bold text-slate-800 dark:text-slate-200">Real-Time Brand GEO Performance</h2>
+            <p className="text-xs text-slate-500 mt-1">Explore live and simulated search visibility audits across five core retrieval traits.</p>
           </div>
 
-          <form onSubmit={handleRunShowcaseAudit} className="flex flex-col sm:flex-row gap-2.5">
-            <input
-              type="text"
-              required
-              value={showcaseUrl}
-              onChange={(e) => setShowcaseUrl(e.target.value)}
-              placeholder="Enter your website URL (e.g. https://yourcompany.com)"
-              className="flex-1 bg-slate-900/80 border border-white/15 rounded-xl py-3 px-4 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary"
-            />
-            <button
-              type="submit"
-              disabled={showcaseLoading || !showcaseUrl.trim()}
-              className="px-6 py-3 bg-gradient-to-r from-primary via-indigo-600 to-violet-600 hover:opacity-95 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-lg transition-all flex items-center justify-center gap-2 shrink-0"
-            >
-              {showcaseLoading ? 'Auditing...' : 'Run your GEO Journey Audit'}
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </form>
-
-          {/* Background Audit Progress with Target Company's Rotating Logo */}
-          {showcaseLoading && (
-            <div className="p-8 rounded-2xl bg-slate-950/90 border border-primary/40 flex flex-col items-center justify-center text-center space-y-4 animate-fade-in my-4 shadow-2xl">
-              <div className="relative w-24 h-24 flex items-center justify-center">
-                <div className="absolute inset-0 rounded-full border-2 border-primary/40 animate-ping" />
-                <div className="w-20 h-20 rounded-full bg-white dark:bg-slate-900 border-2 border-primary shadow-xl flex items-center justify-center overflow-hidden p-2 z-10">
-                  <img
-                    src={showcaseFavicon}
-                    alt="Company Logo"
-                    className="w-14 h-14 object-contain animate-spin"
-                    style={{ animationDuration: '4s' }}
-                    onError={(e) => { e.target.src = '/logo.png'; }}
-                  />
-                </div>
-              </div>
-              <div className="space-y-1.5 max-w-md">
-                <span className="text-sm font-black text-white block">Evaluating Brand GEO Footprint...</span>
-                <span className="text-xs font-semibold text-primary block animate-pulse">
-                  {showcaseStage}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {showcaseError && (
-            <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-400 text-center">
-              {showcaseError}
-            </div>
-          )}
-
-          {/* Results Frame Window with Full Spider Graph */}
-          {showcaseResult && !showcaseLoading && (
-            <div className="p-6 md:p-8 rounded-2xl bg-slate-950/95 border border-primary/40 shadow-2xl space-y-6 animate-fade-in text-left">
-              {/* Header Row */}
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-white/10 pb-4">
-                <div className="flex items-center gap-3">
-                  <img
-                    src={showcaseResult.logo_url}
-                    alt={showcaseResult.company_name}
-                    className="w-12 h-12 object-contain rounded-xl bg-white p-1 border border-white/20 shadow-md"
-                    onError={(e) => { e.target.src = '/logo.png'; }}
-                  />
-                  <div>
-                    <h4 className="text-lg font-black text-white">{showcaseResult.company_name}</h4>
-                    <a href={showcaseResult.website_url} target="_blank" rel="noopener noreferrer" className="text-xs text-primary hover:underline font-semibold block">
-                      {showcaseResult.website_url}
-                    </a>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-3 px-5 py-2.5 rounded-xl bg-primary/20 border border-primary/40 text-primary shadow-inner">
-                  <span className="text-xs font-bold uppercase tracking-wider">GEO Overall Score:</span>
-                  <span className="text-2xl font-black">{showcaseResult.geo_overall_score}/100</span>
-                </div>
-              </div>
-
-              {/* Main Results Grid: Left Spider Graph, Right Trait Cards */}
-              <div className="grid md:grid-cols-12 gap-6 items-center">
-                {/* Left Column: Interactive 5-Axis Spider Radar Graph */}
-                <div className="md:col-span-6 flex flex-col items-center justify-center p-4 bg-slate-900/60 rounded-2xl border border-white/10 relative overflow-hidden">
-                  <span className="text-[10px] font-extrabold uppercase tracking-widest text-slate-400 mb-2">5-Trait Spider Graph</span>
-                  <div className="relative w-[260px] h-[260px] flex items-center justify-center select-none">
-                    <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-12 h-12 rounded-full bg-white dark:bg-slate-900 border border-primary/40 shadow-lg flex items-center justify-center overflow-hidden p-1 z-20">
-                      <img 
-                        src={showcaseResult.logo_url} 
-                        alt={showcaseResult.company_name} 
-                        className="w-9 h-9 object-contain"
-                        onError={(e) => { e.target.src = '/logo.png'; }}
-                      />
-                    </div>
-
-                    <svg width="260" height="260" className="w-full h-full text-slate-400">
-                      {[2.5, 5, 7.5, 10].map((level) => {
-                        const points = Array.from({ length: 5 }).map((_, idx) => {
-                          const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
-                          const x = 130 + Math.cos(angle) * 85 * (level / 10);
-                          const y = 130 + Math.sin(angle) * 85 * (level / 10);
-                          return `${x},${y}`;
-                        }).join(' ');
-                        return (
-                          <polygon
-                            key={level}
-                            points={points}
-                            fill="none"
-                            stroke="currentColor"
-                            className="text-white/10"
-                            strokeWidth="1"
-                          />
-                        );
-                      })}
-
-                      {Array.from({ length: 5 }).map((_, idx) => {
-                        const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
-                        const x = 130 + Math.cos(angle) * 85;
-                        const y = 130 + Math.sin(angle) * 85;
-                        return (
-                          <line
-                            key={idx}
-                            x1="130"
-                            y1="130"
-                            x2={x}
-                            y2={y}
-                            stroke="currentColor"
-                            className="text-white/10"
-                            strokeWidth="1"
-                          />
-                        );
-                      })}
-
-                      {(() => {
-                        const traitVals = [
-                          showcaseResult.geo_traits?.technical_accessibility || 7.5,
-                          showcaseResult.geo_traits?.content_snippability || 7.0,
-                          showcaseResult.geo_traits?.semantic_relevance || 8.0,
-                          showcaseResult.geo_traits?.topical_authority || 7.2,
-                          showcaseResult.geo_traits?.brand_mentions || 6.8
-                        ];
-                        const polyPoints = traitVals.map((val, idx) => {
-                          const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
-                          const norm = Math.min(10, Math.max(1, val));
-                          const x = 130 + Math.cos(angle) * 85 * (norm / 10);
-                          const y = 130 + Math.sin(angle) * 85 * (norm / 10);
-                          return `${x},${y}`;
-                        }).join(' ');
-
-                        return (
-                          <polygon
-                            points={polyPoints}
-                            fill="rgba(124, 58, 237, 0.35)"
-                            stroke="#7c3aed"
-                            strokeWidth="2.5"
-                          />
-                        );
-                      })()}
-
-                      {['Technical', 'Snippability', 'Relevance', 'Authority', 'Mentions'].map((label, idx) => {
-                        const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
-                        const x = 130 + Math.cos(angle) * 106;
-                        const y = 130 + Math.sin(angle) * 106;
-                        let textAnchor = 'middle';
-                        if (Math.cos(angle) > 0.1) textAnchor = 'start';
-                        else if (Math.cos(angle) < -0.1) textAnchor = 'end';
-                        
-                        return (
-                          <text
-                            key={idx}
-                            x={x}
-                            y={y + 3}
-                            textAnchor={textAnchor}
-                            className="text-[8.5px] font-bold fill-slate-300 uppercase font-sans"
-                          >
-                            {label}
-                          </text>
-                        );
-                      })}
-                    </svg>
-                  </div>
-                </div>
-
-                <div className="md:col-span-6 space-y-2.5">
-                  {[
-                    { label: 'Technical Accessibility', val: showcaseResult.geo_traits?.technical_accessibility, desc: 'Mobile responsiveness & Lighthouse index' },
-                    { label: 'Content Snippability', val: showcaseResult.geo_traits?.content_snippability, desc: 'LLM snippet extraction readiness' },
-                    { label: 'Semantic Relevance', val: showcaseResult.geo_traits?.semantic_relevance, desc: 'Entity graph alignment density' },
-                    { label: 'Topical Authority', val: showcaseResult.geo_traits?.topical_authority, desc: 'E-E-A-T credentials & citation trust' },
-                    { label: 'Brand Mentions', val: showcaseResult.geo_traits?.brand_mentions, desc: 'Cross-engine referral citation frequency' }
-                  ].map((t) => (
-                    <div key={t.label} className="p-3 rounded-xl bg-slate-900 border border-white/10 flex items-center justify-between gap-3">
-                      <div>
-                        <span className="text-xs font-bold text-white block">{t.label}</span>
-                        <span className="text-[10px] text-slate-400 block">{t.desc}</span>
-                      </div>
-                      <div className="px-2.5 py-1 rounded-lg bg-primary/20 border border-primary/30 text-primary font-black text-xs shrink-0">
-                        {t.val ? `${t.val}/10` : '7.5/10'}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Conversion Invitation Banner */}
-              <div className="p-5 rounded-xl bg-gradient-to-r from-violet-600/30 via-primary/30 to-indigo-600/30 border border-primary/50 flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
-                <div>
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-primary text-white mb-1.5"><Sparkles className="w-3 h-3 text-white inline-block" /> Exclusive Offer</span>
-                  <h5 className="text-sm font-extrabold text-white">
-                    Enroll now to unlock your full detailed report & get 5 FREE tokens!
-                  </h5>
-                  <p className="text-xs text-slate-300 mt-0.5">
-                    Gain access to Q&A Schema generation, multi-engine tracking, and PDF exports.
-                  </p>
-                </div>
-
-                <button
-                  onClick={() => {
-                      setIsLogin(false);
-                      const regForm = document.getElementById('hero-heading') || document.querySelector('form');
-                      if (regForm) regForm.scrollIntoView({ behavior: 'smooth' });
-                      setTimeout(() => {
-                        if (usernameInputRef.current) {
-                          usernameInputRef.current.focus();
-                        }
-                      }, 350);
-                    }}
-                  className="px-5 py-2.5 bg-primary hover:bg-primary/90 text-white font-bold text-xs rounded-xl shadow-lg transition-all shrink-0 flex items-center gap-1.5"
-                >
-                  <span>Create Free Account (+5 Tokens)</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Live Brand GEO Audits Carousel (with Purple Filled Spider Polygon drawn!) */}
-        {recentAudits.length > 0 && (
           <div className="glass-panel rounded-2xl p-6 md:p-8 flex flex-col md:flex-row items-center justify-around gap-8 bg-slate-900/40 border border-slate-200/50 dark:border-white/10 shadow-2xl relative overflow-hidden">
+            
+            {/* Left: Custom SVG Radar Chart with Logo/Initials in the center */}
             <div className="relative w-[300px] h-[300px] flex items-center justify-center shrink-0 select-none">
+              {/* Center Logo/Initials Wrapper */}
               <div 
                 key={currentAuditIndex}
                 className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-16 h-16 rounded-full bg-white dark:bg-slate-900 border border-slate-250 dark:border-white/10 shadow-lg flex items-center justify-center overflow-hidden z-20"
@@ -965,12 +875,16 @@ export default function Landing() {
                 >
                   {(recentAudits[currentAuditIndex].company_name || 'E')[0].toUpperCase()}
                 </div>
+
+                {/* Hovering average score badge */}
                 <span className="absolute -bottom-1 -right-1 px-1.5 py-0.5 rounded-md bg-primary text-white text-[9px] font-black tracking-tight shadow-md border border-white dark:border-slate-900 leading-none">
                   {Math.round(recentAudits[currentAuditIndex].geo_overall_score)}
                 </span>
               </div>
 
+              {/* Radar Chart SVG */}
               <svg width="300" height="300" className="w-full h-full text-slate-400 dark:text-slate-350">
+                {/* Draw Concentric pentagons */}
                 {[2.5, 5, 7.5, 10].map((level) => {
                   const points = Array.from({ length: 5 }).map((_, idx) => {
                     const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
@@ -989,6 +903,8 @@ export default function Landing() {
                     />
                   );
                 })}
+
+                {/* Draw Grid Axes lines */}
                 {Array.from({ length: 5 }).map((_, idx) => {
                   const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
                   const x = 150 + Math.cos(angle) * 100;
@@ -1007,13 +923,36 @@ export default function Landing() {
                   );
                 })}
 
-                {/* Score polygon for changing demo sample! */}
+                {/* Draw Labels outside pentagon vertices */}
                 {(() => {
-                  const traits = recentAudits[currentAuditIndex].geo_traits || {};
+                  const labels = ['Technical', 'Snippability', 'Relevance', 'Authority', 'Mentions'];
+                  return labels.map((label, idx) => {
+                    const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
+                    const x = 150 + Math.cos(angle) * 122;
+                    const y = 150 + Math.sin(angle) * 122;
+                    let textAnchor = 'middle';
+                    if (Math.cos(angle) > 0.1) textAnchor = 'start';
+                    else if (Math.cos(angle) < -0.1) textAnchor = 'end';
+                    
+                    return (
+                      <text
+                        key={idx}
+                        x={x}
+                        y={y + 4}
+                        textAnchor={textAnchor}
+                        className="text-[9px] font-bold fill-slate-500 dark:fill-slate-400 font-sans tracking-wide uppercase"
+                      >
+                        {label}
+                      </text>
+                    );
+                  });
+                })()}
+
+                {/* Draw Score polygon (dynamic based on current index) */}
+                {(() => {
                   const keys = ['technical_accessibility', 'content_snippability', 'semantic_relevance', 'topical_authority', 'brand_mentions'];
                   const scorePoints = keys.map((key, idx) => {
-                    let val = (traits[key] || 7);
-                    if (val > 10) val = val / 10;
+                    const val = (recentAudits[currentAuditIndex].geo_traits[key] || 0) / 10;
                     const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
                     const x = 150 + Math.cos(angle) * 100 * (val / 10);
                     const y = 150 + Math.sin(angle) * 100 * (val / 10);
@@ -1022,62 +961,78 @@ export default function Landing() {
                   return (
                     <polygon
                       points={scorePoints}
-                      fill="rgba(124, 58, 237, 0.35)"
-                      stroke="#7c3aed"
+                      fill="rgba(99, 102, 241, 0.16)"
+                      stroke="rgb(99, 102, 241)"
                       strokeWidth="2.5"
                       className="transition-all duration-700 ease-in-out"
                     />
                   );
                 })()}
-
-                {['Technical', 'Snippability', 'Relevance', 'Authority', 'Mentions'].map((label, idx) => {
-                  const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
-                  const x = 150 + Math.cos(angle) * 122;
-                  const y = 150 + Math.sin(angle) * 122;
-                  let textAnchor = 'middle';
-                  if (Math.cos(angle) > 0.1) textAnchor = 'start';
-                  else if (Math.cos(angle) < -0.1) textAnchor = 'end';
-                  
-                  return (
-                    <text
-                      key={idx}
-                      x={x}
-                      y={y + 4}
-                      textAnchor={textAnchor}
-                      className="text-[9px] font-bold fill-slate-500 dark:fill-slate-400 font-sans tracking-wide uppercase"
-                    >
-                      {label}
-                    </text>
-                  );
-                })}
               </svg>
             </div>
 
-            <div className="space-y-4 text-left max-w-md">
+            {/* Right: Detailed metrics card */}
+            <div className="flex-1 w-full max-w-sm space-y-4 text-left">
               <div>
-                <span className="text-[10px] font-bold uppercase tracking-widest text-primary">Live Audit Sample</span>
-                <h3 className="text-2xl font-black text-white">{recentAudits[currentAuditIndex].company_name}</h3>
-                <a href={recentAudits[currentAuditIndex].website_url} target="_blank" rel="noopener noreferrer" className="text-xs text-slate-400 hover:text-primary transition-colors">
-                  {recentAudits[currentAuditIndex].website_url}
-                </a>
+                <h3 className="text-lg font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                  <span>{recentAudits[currentAuditIndex].company_name}</span>
+                  <span className="text-xs font-normal text-slate-400 dark:text-slate-500">
+                    ({recentAudits[currentAuditIndex].website_url})
+                  </span>
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Consensus GEO audit score breakdown across primary generative engines.
+                </p>
               </div>
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <div className="p-2.5 rounded-xl bg-slate-900 border border-white/5">
-                  <span className="text-[9px] text-slate-400 block uppercase font-bold">Overall GEO Score</span>
-                  <span className="text-base font-black text-primary">{Math.round(recentAudits[currentAuditIndex].geo_overall_score)}/100</span>
-                </div>
-                <div className="p-2.5 rounded-xl bg-slate-900 border border-white/5">
-                  <span className="text-[9px] text-slate-400 block uppercase font-bold">Topical Authority</span>
-                  <span className="text-base font-black text-white">{recentAudits[currentAuditIndex].geo_traits?.topical_authority || 7}/10</span>
-                </div>
+
+              {/* Progress Bar Metrics */}
+              <div className="space-y-3 pt-2">
+                {[
+                  { name: 'Technical Accessibility', key: 'technical_accessibility' },
+                  { name: 'Content Snippability', key: 'content_snippability' },
+                  { name: 'Semantic Relevance', key: 'semantic_relevance' },
+                  { name: 'Topical Authority', key: 'topical_authority' },
+                  { name: 'Brand Mentions', key: 'brand_mentions' }
+                ].map((metric) => {
+                  const val = recentAudits[currentAuditIndex].geo_traits[metric.key] || 0;
+                  return (
+                    <div key={metric.key} className="space-y-1">
+                      <div className="flex justify-between text-xs font-medium">
+                        <span className="text-slate-600 dark:text-slate-300">{metric.name}</span>
+                        <span className="text-primary font-bold">{Math.round(val)}%</span>
+                      </div>
+                      <div className="h-1.5 w-full bg-slate-100 dark:bg-slate-950 rounded-full overflow-hidden">
+                        <div 
+                          className="h-full bg-gradient-to-r from-primary to-indigo-500 rounded-full transition-all duration-700 ease-out"
+                          style={{ width: `${val}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Navigation Indicators */}
+              <div className="flex items-center gap-1.5 pt-2 justify-center md:justify-start">
+                {recentAudits.map((_, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setCurrentAuditIndex(idx)}
+                    className={`w-2.5 h-1.5 rounded-full transition-all ${
+                      currentAuditIndex === idx ? 'bg-primary w-5' : 'bg-slate-350 dark:bg-white/10 hover:bg-slate-400 dark:hover:bg-white/20'
+                    }`}
+                  />
+                ))}
               </div>
             </div>
-          </div>
-        )}
-      </div>
 
-      {/* 3. Video Walkthrough & Guide */}
-      <div className="w-full max-w-4xl space-y-4 relative z-10 mt-8">
+          </div>
+        </div>
+      )}
+
+      {/* 3. Video Walkthrough & Guide (Centered) */}
+      <div className="w-full max-w-4xl space-y-4 relative z-10">
         <div className="text-center">
           <h2 className="text-xl font-bold text-slate-800 dark:text-slate-200">Video Walkthrough & Guide</h2>
           <p className="text-xs text-slate-500 mt-1">Watch our comprehensive platform demonstration to get started.</p>
@@ -1096,13 +1051,14 @@ export default function Landing() {
       </div>
 
       {/* 4. Platform Preview & Features Slideshow (Carousel) */}
-      <div className="w-full max-w-4xl space-y-4 relative z-10 mt-8">
+      <div className="w-full max-w-4xl space-y-4 relative z-10 mt-4">
         <div className="text-center">
           <h2 className="text-xl font-bold text-slate-800 dark:text-slate-200">Platform Preview & Features</h2>
           <p className="text-xs text-slate-500 mt-1">Take a closer look at our Generative Engine Optimization interface.</p>
         </div>
         
         <div className="relative w-full aspect-[4/3] sm:aspect-[16/10] rounded-2xl overflow-hidden bg-slate-900/40 border border-slate-200/50 dark:border-white/10 shadow-2xl p-4 flex flex-col justify-between group">
+          {/* macOS Style Header */}
           <div className="flex items-center justify-between border-b border-slate-200/10 dark:border-white/5 pb-2 mb-3">
             <div className="flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-rose-500/85" />
@@ -1113,6 +1069,7 @@ export default function Landing() {
             <div className="w-10" />
           </div>
 
+          {/* Slides Container - Containment setup to prevent cutting the edges */}
           <div className="relative flex-1 w-full overflow-hidden rounded-xl bg-slate-950/20 flex items-center justify-center">
             {[
               '/slide-2.png',
@@ -1134,6 +1091,7 @@ export default function Landing() {
             ))}
           </div>
 
+          {/* Navigation Indicators */}
           <div className="flex items-center justify-center gap-2 mt-4">
             {[0, 1, 2].map((idx) => (
               <button
@@ -1145,9 +1103,78 @@ export default function Landing() {
                 }`}
               />
             ))}
-          </div>
         </div>
       </div>
+    </div>
+
+      {/* Carousel moved above walkthrough */}
+
+      {/* Closing div for container */}
+      </div>
+
+
+      {/* Glassmorphic Authorization Popups for SSO */}
+      {oauthPopup && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md">
+          <div className="glass-panel w-full max-w-md rounded-2xl p-6 relative border border-slate-200 dark:border-white/10 animate-scale-up">
+            <button 
+              onClick={() => setOauthPopup(null)}
+              className="absolute top-4 right-4 text-slate-400 hover:text-slate-900 dark:hover:text-white p-1 rounded-lg"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div className="flex flex-col items-center text-center space-y-4">
+              <div className="w-12 h-12 rounded-xl bg-slate-100 dark:bg-slate-900 flex items-center justify-center border border-slate-200 dark:border-white/10 text-primary">
+                {oauthPopup.provider === 'google' ? <GoogleIcon /> : <MicrosoftIcon />}
+              </div>
+
+              <div className="space-y-1">
+                <h3 className="text-lg font-bold text-slate-900 dark:text-white capitalize">
+                  Authorize {oauthPopup.provider} Login
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Enomai AIO will retrieve your email profile.
+                </p>
+              </div>
+
+              <form onSubmit={handleOauthSubmit} className="w-full space-y-4 pt-2">
+                <div className="text-left">
+                  <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2 uppercase tracking-wide">
+                    Confirm Account Email
+                  </label>
+                  <div className="relative">
+                    <Mail className="absolute left-3 top-3 w-4 h-4 text-slate-500" />
+                    <input
+                      type="email"
+                      required
+                      value={oauthEmail}
+                      onChange={(e) => setOauthEmail(e.target.value)}
+                      placeholder="user@gmail.com"
+                      className="w-full bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/10 rounded-xl py-2.5 pl-10 pr-4 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-primary"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={oauthLoading}
+                  className="w-full bg-primary hover:bg-primary/95 text-white font-semibold text-sm py-2.5 rounded-xl transition-all shadow-lg shadow-primary/20 flex items-center justify-center gap-2"
+                >
+                  {oauthLoading ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Connecting...</span>
+                    </>
+                  ) : (
+                    <span>Grant Permission & Sign In</span>
+                  )}
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Footer */}
       <footer className="w-full max-w-5xl mt-12 pt-8 pb-4 border-t border-slate-200/50 dark:border-white/5 flex flex-col items-center gap-6 relative z-10">
@@ -1203,8 +1230,3 @@ export default function Landing() {
     </div>
   );
 }
-
-
-
-
-
