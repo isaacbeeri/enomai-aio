@@ -368,46 +368,50 @@ export default function Landing() {
       <div className="absolute bottom-0 right-1/4 w-[500px] h-[500px] bg-indigo-500/10 rounded-full blur-3xl -z-10 pointer-events-none" />
 
       {/* Top Header Bar with Brand Logo and Action Buttons */}
-      <header className="w-full max-w-5xl mx-auto flex items-center justify-between py-4 relative z-20 border-b border-white/10 mb-6">
-        <div className="flex items-center gap-3">
-          <img src="/logo.png" alt="Logo" className="w-9 h-9 object-contain rounded-xl shadow-lg" onError={(e) => { e.target.style.display = 'none'; }} />
-          <span className="text-xl font-black text-white tracking-tight">Enomai AIO</span>
-        </div>
+      <header role="banner" className="w-full max-w-5xl mx-auto flex items-center justify-between py-4 relative z-20 border-b border-white/10 mb-6">
+        <nav aria-label="Main Navigation" className="w-full flex items-center justify-between">
+          <Link to="/" className="flex items-center gap-3" aria-label="Enomai AIO Home">
+            <img src="/logo.png" alt="Logo" className="w-9 h-9 object-contain rounded-xl shadow-lg" onError={(e) => { e.target.style.display = 'none'; }} />
+            <span className="text-xl font-black text-white tracking-tight">Enomai AIO</span>
+          </Link>
 
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => { setIsLogin(false); setError(''); setAuthModalOpen(true); }}
-            className="px-4 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 hover:text-white text-xs font-bold rounded-xl transition-all shadow-sm cursor-pointer"
-          >
-            Register
-          </button>
-          <button
-            onClick={() => { setIsLogin(true); setError(''); setAuthModalOpen(true); }}
-            className="px-5 py-2 bg-primary hover:bg-primary/90 text-white text-xs font-extrabold rounded-xl transition-all shadow-lg shadow-primary/20 flex items-center gap-2 cursor-pointer"
-          >
-            <span>Sign In</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => { setIsLogin(false); setError(''); setAuthModalOpen(true); }}
+              className="px-4 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 hover:text-white text-xs font-bold rounded-xl transition-all shadow-sm cursor-pointer"
+            >
+              Register
+            </button>
+            <button
+              onClick={() => { setIsLogin(true); setError(''); setAuthModalOpen(true); }}
+              className="px-5 py-2 bg-primary hover:bg-primary/90 text-white text-xs font-extrabold rounded-xl transition-all shadow-lg shadow-primary/20 flex items-center gap-2 cursor-pointer"
+            >
+              <span>Sign In</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </nav>
       </header>
 
       {/* Full-Width Hero Explanation Section */}
-      <main className="w-full max-w-5xl mx-auto text-center space-y-6 relative z-10 py-6">
-        <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-primary/10 border border-primary/30 text-primary text-xs font-extrabold uppercase tracking-widest">
-          <Sparkles className="w-3.5 h-3.5 text-primary" />
-          Next-Generation Generative Search Engine Intelligence
-        </div>
+      <main id="main-content" tabIndex={-1} className="w-full max-w-5xl mx-auto text-center space-y-6 relative z-10 py-6">
+        <article itemScope itemType="https://schema.org/TechArticle" className="space-y-6">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-primary/10 border border-primary/30 text-primary text-xs font-extrabold uppercase tracking-widest">
+            <Sparkles className="w-3.5 h-3.5 text-primary" />
+            Next-Generation Generative Search Engine Intelligence
+          </div>
 
-        <h1 id="hero-heading" className="text-4xl sm:text-5xl md:text-6xl font-black text-white tracking-tight leading-tight max-w-4xl mx-auto">
-          Generative Engine <br className="hidden sm:inline" />
-          <span className="bg-gradient-to-r from-primary via-indigo-400 to-cyan-400 bg-clip-text text-transparent">
-            Optimization (GEO)
-          </span> Workspace
-        </h1>
+          <h1 id="hero-heading" itemProp="headline" className="text-4xl sm:text-5xl md:text-6xl font-black text-white tracking-tight leading-tight max-w-4xl mx-auto">
+            Generative Engine <br className="hidden sm:inline" />
+            <span className="bg-gradient-to-r from-primary via-indigo-400 to-cyan-400 bg-clip-text text-transparent">
+              Optimization (GEO)
+            </span> Workspace
+          </h1>
 
-        <p className="text-slate-300 text-base md:text-lg leading-relaxed max-w-3xl mx-auto font-normal">
-          Empower your brand for the post-search era. Audit content accessibility, simulate AI retrieval indices across Gemini, ChatGPT, Claude, & Copilot, and deploy optimized Q&A schemas.
-        </p>
+          <p itemProp="description" className="text-slate-300 text-base md:text-lg leading-relaxed max-w-3xl mx-auto font-normal">
+            Empower your brand for the post-search era. Audit content accessibility, simulate AI retrieval indices across Gemini, ChatGPT, Claude, & Copilot, and deploy optimized Q&A schemas.
+          </p>
+        </article>
 
         <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
           <button
