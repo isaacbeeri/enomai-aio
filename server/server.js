@@ -59,6 +59,46 @@ app.use('/api', apiRouter);
 const distPath = path.resolve(__dirname, '../dist');
 app.use(express.static(distPath));
 
+// Robots.txt for Googlebot & Mediapartners-Google AdSense crawler
+app.get('/robots.txt', (req, res) => {
+  res.type('text/plain');
+  res.send(`User-agent: *
+Allow: /
+Allow: /blog
+Allow: /privacy
+Allow: /terms
+Allow: /about
+Allow: /contact
+Allow: /help
+Allow: /research/state-of-geo-2024
+
+User-agent: Mediapartners-Google
+Allow: /
+
+Sitemap: https://enomai.com/sitemap.xml
+`);
+});
+
+// Dynamic XML Sitemap for Search Engine Crawlers
+app.get('/sitemap.xml', (req, res) => {
+  res.type('application/xml');
+  res.send(`<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://enomai.com/</loc><priority>1.0</priority></url>
+  <url><loc>https://enomai.com/blog</loc><priority>0.9</priority></url>
+  <url><loc>https://enomai.com/blog/what-is-generative-engine-optimization-geo</loc><priority>0.8</priority></url>
+  <url><loc>https://enomai.com/blog/how-chatgpt-gemini-claude-cite-web-sources</loc><priority>0.8</priority></url>
+  <url><loc>https://enomai.com/blog/mastering-json-ld-faq-schemas-for-ai-featured-snippets</loc><priority>0.8</priority></url>
+  <url><loc>https://enomai.com/blog/eeat-strategies-for-generative-ai-visibility</loc><priority>0.8</priority></url>
+  <url><loc>https://enomai.com/research/state-of-geo-2024</loc><priority>0.8</priority></url>
+  <url><loc>https://enomai.com/about</loc><priority>0.7</priority></url>
+  <url><loc>https://enomai.com/contact</loc><priority>0.7</priority></url>
+  <url><loc>https://enomai.com/privacy</loc><priority>0.7</priority></url>
+  <url><loc>https://enomai.com/terms</loc><priority>0.7</priority></url>
+  <url><loc>https://enomai.com/help</loc><priority>0.7</priority></url>
+</urlset>`);
+});
+
 // Fallback routing for SPA history mode in production
 app.get('*', (req, res) => {
   if (!req.path.startsWith('/api')) {
