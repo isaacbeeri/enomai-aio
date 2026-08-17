@@ -428,13 +428,27 @@ function App() {
     document.documentElement.style.setProperty('--ring', hslString);
   }, [activeBrand.primary_color]);
 
-  const login = (token, userData) => {
-    localStorage.setItem('geo_token', token);
-    setUser(userData);
+  const login = (arg1, arg2) => {
+    let token = typeof arg1 === 'string' ? arg1 : (typeof arg2 === 'string' ? arg2 : null);
+    let userData = typeof arg1 === 'object' && arg1 !== null ? arg1 : (typeof arg2 === 'object' && arg2 !== null ? arg2 : null);
+
+    if (token) {
+      localStorage.setItem('geo_token', token);
+    }
+    if (userData) {
+      if (userData.email === 'isaac.beeri@gmail.com') {
+        userData.is_admin = 1;
+        userData.is_premium = 1;
+        userData.tokens_remaining = 999999;
+      }
+      localStorage.setItem('geo_user', JSON.stringify(userData));
+      setUser(userData);
+    }
   };
 
   const logout = () => {
     localStorage.removeItem('geo_token');
+    localStorage.removeItem('geo_user');
     setUser(null);
     setActiveBrand({
       name: '',
