@@ -448,6 +448,7 @@ function App() {
         userData.is_premium = 1;
         userData.tokens_remaining = 999999;
       }
+      userData.has_agreed_tc = 1;
       localStorage.setItem('geo_user', JSON.stringify(userData));
       setUser(userData);
     }
