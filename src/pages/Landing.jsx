@@ -232,17 +232,33 @@ export default function Landing() {
     }
   };
 
+  const openAuthModal = (loginMode = true) => {
+    setIsLogin(loginMode);
+    setMfaStep(null);
+    setForgotMode(false);
+    setError('');
+    setResetSuccessMessage('');
+    if (email && !usernameOrEmail) {
+      setUsernameOrEmail(email);
+    } else if (usernameOrEmail && !email) {
+      setEmail(usernameOrEmail);
+    }
+    setAuthModalOpen(true);
+  };
+
   const handleAuthSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setLoading(true);
+
+    const loginIdentifier = isLogin ? (usernameOrEmail || email).trim() : email.trim();
 
     try {
       if (isLogin) {
         const res = await fetch('/api/auth/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ usernameOrEmail, password })
+          body: JSON.stringify({ usernameOrEmail: loginIdentifier, password })
         });
         const data = await res.json();
 
@@ -252,21 +268,22 @@ export default function Landing() {
           setMfaStep('challenge');
           setMfaUserId(data.userId);
 
-          if (data.mfa_setup_needed && data.mfa_secret) {
+          if (data.mfa_setup_needed || data.mfa_secret) {
             setMfaStep('setup');
             setMfaSecret(data.mfa_secret);
-            setEmail(data.email || '');
+            setEmail(data.email || loginIdentifier);
           }
           setLoading(false);
           return;
         }
 
         login(data.token, data.user);
+        setAuthModalOpen(false);
       } else {
         const res = await fetch('/api/auth/register', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username, email, password })
+          body: JSON.stringify({ username: username.trim(), email: email.trim(), password })
         });
         const data = await res.json();
 
@@ -377,13 +394,13 @@ export default function Landing() {
 
           <div className="flex items-center gap-3">
             <button
-              onClick={() => { setIsLogin(false); setError(''); setAuthModalOpen(true); }}
+              onClick={() => openAuthModal(false)}
               className="px-4 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 hover:text-white text-xs font-bold rounded-xl transition-all shadow-sm cursor-pointer"
             >
               Register
             </button>
             <button
-              onClick={() => { setIsLogin(true); setError(''); setAuthModalOpen(true); }}
+              onClick={() => openAuthModal(true)}
               className="px-5 py-2 bg-primary hover:bg-primary/90 text-white text-xs font-extrabold rounded-xl transition-all shadow-lg shadow-primary/20 flex items-center gap-2 cursor-pointer"
             >
               <span>Sign In</span>
@@ -415,7 +432,7 @@ export default function Landing() {
 
         <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
           <button
-            onClick={() => { setIsLogin(true); setError(''); setAuthModalOpen(true); }}
+            onClick={() => openAuthModal(true)}
             className="px-6 py-3 bg-gradient-to-r from-primary via-indigo-600 to-violet-600 hover:opacity-95 text-white font-extrabold text-xs rounded-xl shadow-xl shadow-primary/25 transition-all flex items-center gap-2 cursor-pointer"
           >
             <span>Sign In to Workspace</span>
@@ -624,7 +641,11 @@ export default function Landing() {
                       autoComplete={isLogin ? 'username' : 'email'}
                       required
                       value={isLogin ? usernameOrEmail : email}
-                      onChange={(e) => isLogin ? setUsernameOrEmail(e.target.value) : setEmail(e.target.value)}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setUsernameOrEmail(val);
+                        setEmail(val);
+                      }}
                       placeholder={isLogin ? 'Username or email' : 'name@company.com'}
                       className="w-full bg-slate-950 border border-white/10 rounded-xl py-2 px-3 text-xs text-white placeholder-slate-500"
                     />
