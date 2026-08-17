@@ -156,37 +156,41 @@ const authenticateUser = async (req, res, next) => {
 // Auth: Register
 router.post('/auth/register', async (req, res) => {
   const { username, email, password } = req.body;
-  if (!username || !email || !password) {
-    return res.status(400).json({ error: 'Username, Email, and password are required' });
+  if (!email || !email.trim() || !password) {
+    return res.status(400).json({ error: 'Email and password are required' });
   }
 
-  try {
-    const existingEmail = await dbGet('SELECT * FROM users WHERE email = ?', [email]);
-    if (existingEmail) {
-      return res.status(400).json({ error: 'User with this email already exists' });
-    }
+  const cleanEmail = email.trim().toLowerCase();
+  const cleanUsername = (username && username.trim()) ? username.trim() : cleanEmail.split('@')[0];
 
-    const existingUsername = await dbGet('SELECT * FROM users WHERE username = ?', [username]);
-    if (existingUsername) {
-      return res.status(400).json({ error: 'Username is already taken' });
+  try {
+    const existingEmail = await dbGet('SELECT * FROM users WHERE LOWER(email) = LOWER(?)', [cleanEmail]);
+    if (existingEmail) {
+      return res.status(400).json({ error: 'An account with this email already exists. Please Sign In.' });
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
     const now = new Date();
     const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-    const mfaSecret = generateMfaSecret();
 
     const result = await dbRun(
-      `INSERT INTO users (username, email, password, tokens_remaining, is_premium, tokens_last_reset, mfa_secret, mfa_enabled) 
-       VALUES (?, ?, ?, 5, 0, ?, ?, 0)`,
-      [username, email, hashedPassword, currentMonthStr, mfaSecret]
+      `INSERT INTO users (username, email, password, tokens_remaining, is_premium, tokens_last_reset, mfa_enabled) 
+       VALUES (?, ?, ?, 5, 0, ?, 0)`,
+      [cleanUsername, cleanEmail, hashedPassword, currentMonthStr]
     );
 
-    res.status(200).json({ 
-      mfa_required: true, 
-      userId: result.lastID, 
-      mfa_secret: mfaSecret,
-      email 
+    const newUser = await dbGet('SELECT id, username, email, tokens_remaining, is_premium FROM users WHERE id = ?', [result.lastID]);
+    const token = jwt.sign({ id: newUser.id, email: newUser.email }, JWT_SECRET, { expiresIn: '7d' });
+
+    res.status(200).json({
+      token,
+      user: {
+        id: newUser.id,
+        username: newUser.username,
+        email: newUser.email,
+        tokens_remaining: newUser.tokens_remaining,
+        is_premium: newUser.is_premium
+      }
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -200,29 +204,40 @@ router.post('/auth/login', async (req, res) => {
     return res.status(400).json({ error: 'Username/Email and password are required' });
   }
 
+  const cleanIdentifier = usernameOrEmail.trim().toLowerCase();
+
   try {
-    const user = await dbGet('SELECT * FROM users WHERE email = ? OR username = ?', [usernameOrEmail, usernameOrEmail]);
-    if (!user || !user.password || typeof user.password !== 'string' || !(await bcrypt.compare(password, user.password))) {
-      return res.status(400).json({ error: 'Invalid credentials' });
+    const user = await dbGet(
+      'SELECT * FROM users WHERE LOWER(email) = LOWER(?) OR LOWER(username) = LOWER(?)', 
+      [cleanIdentifier, cleanIdentifier]
+    );
+
+    if (!user) {
+      return res.status(400).json({ error: 'No account found with this email or username. Click "Need an account?" to register.' });
     }
 
-    // Force MFA setup if not enabled or secret is invalid/old
-    if (!user.mfa_secret || user.mfa_secret.length < 16 || user.mfa_enabled === 0) {
-      const mfaSecret = (user.mfa_secret && user.mfa_secret.length >= 16) ? user.mfa_secret : generateMfaSecret();
-      if (user.mfa_secret !== mfaSecret) {
-        await dbRun('UPDATE users SET mfa_secret = ?, mfa_enabled = 0 WHERE id = ?', [mfaSecret, user.id]);
-      }
-      return res.json({ 
-        mfa_required: true, 
-        userId: user.id, 
-        mfa_secret: mfaSecret, 
-        email: user.email 
-      });
+    if (!user.password || typeof user.password !== 'string' || !(await bcrypt.compare(password, user.password))) {
+      return res.status(400).json({ error: 'Incorrect password. Please try again or click "Forgot password?".' });
     }
 
+    // Only trigger MFA step if user has explicitly enabled 2FA
     if (user.mfa_enabled === 1) {
       return res.json({ mfa_required: true, userId: user.id });
     }
+
+    // Issue JWT token on successful authentication
+    const token = jwt.sign({ id: user.id, email: user.email }, JWT_SECRET, { expiresIn: '7d' });
+
+    res.json({
+      token,
+      user: {
+        id: user.id,
+        username: user.username,
+        email: user.email,
+        tokens_remaining: user.tokens_remaining,
+        is_premium: user.is_premium
+      }
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
