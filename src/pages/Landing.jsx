@@ -48,6 +48,7 @@ const WALKTHROUGH_VIDEOS = [
 export default function Landing() {
   const { login } = useAuth();
   const [isLogin, setIsLogin] = useState(true);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [usernameOrEmail, setUsernameOrEmail] = useState('');
@@ -361,51 +362,91 @@ export default function Landing() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-between p-4 md:p-8 relative overflow-hidden bg-slate-950 text-slate-100">
+    <div className="min-h-screen flex flex-col items-center justify-between p-4 md:p-8 relative overflow-hidden bg-slate-950 text-slate-100 font-sans">
       {/* Background Decorative Glows */}
-      <div className="absolute top-0 left-1/4 w-96 h-96 bg-primary/10 rounded-full blur-3xl -z-10 pointer-events-none" />
-      <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-indigo-500/10 rounded-full blur-3xl -z-10 pointer-events-none" />
+      <div className="absolute top-0 left-1/4 w-[500px] h-[500px] bg-primary/10 rounded-full blur-3xl -z-10 pointer-events-none" />
+      <div className="absolute bottom-0 right-1/4 w-[500px] h-[500px] bg-indigo-500/10 rounded-full blur-3xl -z-10 pointer-events-none" />
 
-      {/* Main Content Layout */}
-      <main className="w-full max-w-6xl my-auto grid md:grid-cols-12 gap-8 items-center relative z-10">
-        <div className="md:col-span-7 space-y-6 text-left">
-          <div className="flex items-center gap-2">
-            <img src="/logo.png" alt="Logo" className="w-10 h-10 object-contain" />
-            <span className="text-xl font-extrabold text-white tracking-tight">Enomai AIO</span>
-          </div>
-
-          <h1 id="hero-heading" className="text-3xl sm:text-4xl md:text-5xl font-black text-white tracking-tight leading-tight">
-            Generative Engine <br />
-            <span className="bg-gradient-to-r from-primary via-indigo-400 to-cyan-400 bg-clip-text text-transparent">
-              Optimization (GEO)
-            </span> Workspace
-          </h1>
-
-          <p className="text-slate-400 text-sm md:text-base leading-relaxed max-w-xl">
-            Empower your brand for the post-search era. Audit content accessibility, simulate AI retrieval indices across Gemini, ChatGPT, Claude, & Copilot, and deploy optimized Q&A schemas.
-          </p>
-
-          <div className="flex flex-wrap items-center gap-3 pt-2">
-            <Link
-              to="/help"
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-slate-300 hover:text-white bg-slate-900 hover:bg-slate-800 border border-slate-700/60 rounded-xl transition-all shadow-sm"
-            >
-              <BookOpen className="w-4 h-4" />
-              <span>Browse Help & System Documentation</span>
-            </Link>
-            <Link
-              to="/research/state-of-geo-2024"
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-primary hover:text-primary/95 bg-primary/10 hover:bg-primary/20 border border-primary/30 rounded-xl transition-all shadow-sm"
-            >
-              <Sparkles className="w-4 h-4" />
-              <span>Read latest research</span>
-            </Link>
-          </div>
+      {/* Top Header Bar with Brand Logo and Action Buttons */}
+      <header className="w-full max-w-5xl mx-auto flex items-center justify-between py-4 relative z-20 border-b border-white/10 mb-6">
+        <div className="flex items-center gap-3">
+          <img src="/logo.png" alt="Logo" className="w-9 h-9 object-contain rounded-xl shadow-lg" onError={(e) => { e.target.style.display = 'none'; }} />
+          <span className="text-xl font-black text-white tracking-tight">Enomai AIO</span>
         </div>
 
-        {/* Auth / Login / Register Form Card */}
-        <div className="md:col-span-5">
-          <div className="rounded-2xl p-6 md:p-8 relative bg-slate-900 border border-white/15 shadow-2xl text-left text-white backdrop-blur-xl">
+        <div className="flex items-center gap-3">
+          <button
+            onClick={() => { setIsLogin(false); setError(''); setAuthModalOpen(true); }}
+            className="px-4 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 hover:text-white text-xs font-bold rounded-xl transition-all shadow-sm cursor-pointer"
+          >
+            Register
+          </button>
+          <button
+            onClick={() => { setIsLogin(true); setError(''); setAuthModalOpen(true); }}
+            className="px-5 py-2 bg-primary hover:bg-primary/90 text-white text-xs font-extrabold rounded-xl transition-all shadow-lg shadow-primary/20 flex items-center gap-2 cursor-pointer"
+          >
+            <span>Sign In</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </header>
+
+      {/* Full-Width Hero Explanation Section */}
+      <main className="w-full max-w-5xl mx-auto text-center space-y-6 relative z-10 py-6">
+        <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-primary/10 border border-primary/30 text-primary text-xs font-extrabold uppercase tracking-widest">
+          <Sparkles className="w-3.5 h-3.5 text-primary" />
+          Next-Generation Generative Search Engine Intelligence
+        </div>
+
+        <h1 id="hero-heading" className="text-4xl sm:text-5xl md:text-6xl font-black text-white tracking-tight leading-tight max-w-4xl mx-auto">
+          Generative Engine <br className="hidden sm:inline" />
+          <span className="bg-gradient-to-r from-primary via-indigo-400 to-cyan-400 bg-clip-text text-transparent">
+            Optimization (GEO)
+          </span> Workspace
+        </h1>
+
+        <p className="text-slate-300 text-base md:text-lg leading-relaxed max-w-3xl mx-auto font-normal">
+          Empower your brand for the post-search era. Audit content accessibility, simulate AI retrieval indices across Gemini, ChatGPT, Claude, & Copilot, and deploy optimized Q&A schemas.
+        </p>
+
+        <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+          <button
+            onClick={() => { setIsLogin(true); setError(''); setAuthModalOpen(true); }}
+            className="px-6 py-3 bg-gradient-to-r from-primary via-indigo-600 to-violet-600 hover:opacity-95 text-white font-extrabold text-xs rounded-xl shadow-xl shadow-primary/25 transition-all flex items-center gap-2 cursor-pointer"
+          >
+            <span>Sign In to Workspace</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+          <Link
+            to="/help"
+            className="inline-flex items-center gap-2 px-5 py-3 text-xs font-bold text-slate-300 hover:text-white bg-slate-900 hover:bg-slate-800 border border-slate-700/80 rounded-xl transition-all shadow-sm"
+          >
+            <BookOpen className="w-4 h-4" />
+            <span>Browse Help & System Documentation</span>
+          </Link>
+          <Link
+            to="/research/state-of-geo-2024"
+            className="inline-flex items-center gap-2 px-5 py-3 text-xs font-bold text-primary hover:text-primary/95 bg-primary/10 hover:bg-primary/20 border border-primary/30 rounded-xl transition-all shadow-sm"
+          >
+            <Sparkles className="w-4 h-4" />
+            <span>Read Latest Research</span>
+          </Link>
+        </div>
+      </main>
+
+      {/* Auth Modal Dialog Popup Frame */}
+      {authModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-fade-in">
+          <div className="w-full max-w-md bg-slate-900 border border-white/20 rounded-3xl p-6 sm:p-8 shadow-2xl relative text-left text-white space-y-4">
+            <button
+              type="button"
+              onClick={() => setAuthModalOpen(false)}
+              className="absolute top-5 right-5 p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+              title="Close modal"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
             {forgotMode === 'request' ? (
               <div className="space-y-4 text-left">
                 <div className="flex items-center justify-between border-b border-white/10 pb-3">
@@ -449,7 +490,7 @@ export default function Landing() {
                     disabled={loading}
                     className="w-full bg-primary hover:bg-primary/95 text-white font-bold text-xs py-3 rounded-xl transition-all shadow-lg flex items-center justify-center gap-2"
                   >
-                    {loading ? 'Verifying Account...' : 'Send Password Reset Link'}
+                    {loading ? 'Sending Code...' : 'Send Reset Link & Code'}
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 </form>
@@ -457,10 +498,10 @@ export default function Landing() {
             ) : forgotMode === 'reset' ? (
               <div className="space-y-4 text-left">
                 <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                  <h2 className="text-base font-extrabold text-white">Set New Password</h2>
+                  <h2 className="text-base font-extrabold text-white">Enter Security Code</h2>
                   <button
                     type="button"
-                    onClick={() => { setForgotMode(false); setError(''); }}
+                    onClick={() => { setForgotMode(false); setError(''); setResetSuccessMessage(''); }}
                     className="text-xs font-bold text-slate-400 hover:text-white"
                   >
                     &larr; Back to Sign In
@@ -479,12 +520,13 @@ export default function Landing() {
                   </div>
                 )}
 
-                <form onSubmit={handleResetPasswordSubmit} className="space-y-3">
+                <form onSubmit={handleResetPasswordSubmit} className="space-y-4">
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Email Address</label>
+                    <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Account Email</label>
                     <input
                       type="email"
                       name="email"
+                      autoComplete="email"
                       required
                       value={resetEmail}
                       onChange={(e) => setResetEmail(e.target.value)}
@@ -494,7 +536,7 @@ export default function Landing() {
                   </div>
 
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">6-Character Security Code</label>
+                    <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Security Code</label>
                     <input
                       type="text"
                       name="code"
@@ -531,60 +573,9 @@ export default function Landing() {
                   </button>
                 </form>
               </div>
-            ) : mfaStep === 'setup' ? (
-              <div className="space-y-6 text-left">
-                <div className="text-center">
-                  <h3 className="text-xl font-black text-white mb-2">Enable Two-Factor Auth</h3>
-                  <p className="text-xs text-slate-400">Scan the QR code below in your Authenticator app.</p>
-                </div>
-                <div className="flex flex-col items-center justify-center p-4 bg-white rounded-xl mx-auto w-fit shadow-sm">
-                  <img 
-                    src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
-                      `otpauth://totp/Enomai%20AIO:${encodeURIComponent(email || 'User')}?secret=${mfaSecret}&issuer=Enomai%20AIO`
-                    )}&ecc=M`}
-                    alt="MFA QR Code" 
-                    className="w-40 h-40 object-contain"
-                  />
-                </div>
-                <form onSubmit={handleVerifyMfaSetup} className="space-y-4">
-                  <input
-                    type="text"
-                    required
-                    maxLength={6}
-                    value={mfaCode}
-                    onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, ''))}
-                    placeholder="6-Digit Code"
-                    className="w-full text-center font-mono font-bold text-lg bg-slate-950 border border-white/10 rounded-xl py-2.5 px-4 text-white"
-                  />
-                  <button type="submit" disabled={loading} className="w-full bg-primary text-white font-bold py-2.5 rounded-xl">
-                    Verify Setup
-                  </button>
-                </form>
-              </div>
-            ) : mfaStep === 'challenge' ? (
-              <div className="space-y-6 text-left">
-                <div className="text-center">
-                  <h3 className="text-xl font-black text-white mb-2">Two-Factor Authentication</h3>
-                  <p className="text-xs text-slate-400">Enter code from your Authenticator app.</p>
-                </div>
-                <form onSubmit={handleVerifyMfaChallenge} className="space-y-4">
-                  <input
-                    type="text"
-                    required
-                    maxLength={6}
-                    value={mfaCode}
-                    onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, ''))}
-                    placeholder="6-Digit Security Code"
-                    className="w-full text-center font-mono font-bold text-lg bg-slate-950 border border-white/10 rounded-xl py-2.5 px-4 text-white"
-                  />
-                  <button type="submit" disabled={loading} className="w-full bg-primary text-white font-bold py-2.5 rounded-xl">
-                    Verify & Log In
-                  </button>
-                </form>
-              </div>
             ) : (
               <>
-                <div className="flex items-center justify-between mb-6 border-b border-white/10 pb-4">
+                <div className="flex items-center justify-between mb-4 border-b border-white/10 pb-3">
                   <h2 className="text-lg font-bold text-white">
                     {isLogin ? 'Sign In' : 'Create Account (+5 Tokens)'}
                   </h2>
@@ -613,7 +604,7 @@ export default function Landing() {
                         required
                         value={username}
                         onChange={(e) => setUsername(e.target.value)}
-                        ref={usernameInputRef} placeholder="Choose username"
+                        placeholder="Choose username"
                         className="w-full bg-slate-950 border border-white/10 rounded-xl py-2 px-3 text-xs text-white placeholder-slate-500"
                       />
                     </div>
@@ -651,7 +642,7 @@ export default function Landing() {
                     <input
                       type="password"
                       name="password"
-                      autoComplete={isLogin ? 'current-password' : 'new-password'}
+                      autoComplete={isLogin ? "current-password" : "new-password"}
                       required
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
@@ -663,7 +654,7 @@ export default function Landing() {
                   <button
                     type="submit"
                     disabled={loading}
-                    className="w-full bg-primary hover:bg-primary/95 text-white font-bold text-xs py-3 rounded-xl transition-all shadow-lg flex items-center justify-center gap-2 mt-2"
+                    className="w-full bg-primary hover:bg-primary/95 text-white font-bold text-xs py-3 rounded-xl transition-all shadow-lg flex items-center justify-center gap-2 mt-2 cursor-pointer"
                   >
                     {loading ? 'Processing...' : (isLogin ? 'Sign In to Workspace' : 'Register & Claim 5 Free Tokens')}
                     <ArrowRight className="w-4 h-4" />
@@ -673,10 +664,10 @@ export default function Landing() {
             )}
           </div>
         </div>
-      </main>
+      )}
 
       {/* Interactive Showcase Audit & Live Brand GEO Audits Carousel */}
-      <div className="w-full max-w-4xl space-y-6 relative z-10 mt-6 animate-fade-in">
+      <div className="w-full max-w-5xl space-y-6 relative z-10 my-8 animate-fade-in">
         <div className="text-center space-y-1">
           <h2 className="text-xl font-bold text-slate-800 dark:text-slate-200">Real-Time Brand GEO Performance</h2>
           <p className="text-xs text-slate-500">Explore live and simulated search visibility audits across five core retrieval traits.</p>
