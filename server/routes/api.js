@@ -174,8 +174,8 @@ router.post('/auth/register', async (req, res) => {
     const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
     const result = await dbRun(
-      `INSERT INTO users (username, email, password, tokens_remaining, is_premium, tokens_last_reset, mfa_enabled) 
-       VALUES (?, ?, ?, 5, 0, ?, 0)`,
+      `INSERT INTO users (username, email, password, tokens_remaining, is_premium, tokens_last_reset, mfa_enabled, has_agreed_tc) 
+       VALUES (?, ?, ?, 5, 0, ?, 0, 1)`,
       [cleanUsername, cleanEmail, hashedPassword, currentMonthStr]
     );
 
@@ -189,7 +189,8 @@ router.post('/auth/register', async (req, res) => {
         username: newUser.username,
         email: newUser.email,
         tokens_remaining: newUser.tokens_remaining,
-        is_premium: newUser.is_premium
+        is_premium: newUser.is_premium,
+        has_agreed_tc: 1
       }
     });
   } catch (err) {
@@ -225,6 +226,11 @@ router.post('/auth/login', async (req, res) => {
       return res.json({ mfa_required: true, userId: user.id });
     }
 
+    // Ensure has_agreed_tc is set to 1
+    if (user.has_agreed_tc !== 1) {
+      await dbRun('UPDATE users SET has_agreed_tc = 1 WHERE id = ?', [user.id]);
+    }
+
     // Issue JWT token on successful authentication
     const token = jwt.sign({ id: user.id, email: user.email }, JWT_SECRET, { expiresIn: '7d' });
 
@@ -235,7 +241,8 @@ router.post('/auth/login', async (req, res) => {
         username: user.username,
         email: user.email,
         tokens_remaining: user.tokens_remaining,
-        is_premium: user.is_premium
+        is_premium: user.is_premium,
+        has_agreed_tc: 1
       }
     });
   } catch (err) {
