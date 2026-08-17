@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../App';
 import { Link } from 'react-router-dom';
 import { 
@@ -260,7 +260,7 @@ export default function Landing() {
           return;
         }
 
-        login(data.user, data.token);
+        login(data.token, data.user);
       } else {
         const res = await fetch('/api/auth/register', {
           method: 'POST',
@@ -305,7 +305,7 @@ export default function Landing() {
 
       if (!res.ok) throw new Error(data.error || 'MFA Setup failed');
 
-      login(data.user, data.token);
+      login(data.token, data.user);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -328,7 +328,7 @@ export default function Landing() {
 
       if (!res.ok) throw new Error(data.error || 'MFA Verification failed');
 
-      login(data.user, data.token);
+      login(data.token, data.user);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -351,7 +351,7 @@ export default function Landing() {
 
       if (!res.ok) throw new Error(data.error || 'SSO authentication failed');
 
-      login(data.user, data.token);
+      login(data.token, data.user);
       setOauthPopup(null);
     } catch (err) {
       alert(err.message);
