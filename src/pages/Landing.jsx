@@ -238,13 +238,13 @@ export default function Landing() {
 
     try {
       setShowcaseStage('Resolving domain and inspecting web parameters...');
-      await new Promise(r => setTimeout(r, 700));
+      await new Promise(r => setTimeout(r, 150));
 
       setShowcaseStage('Crawling site HTML and semantic structure...');
-      await new Promise(r => setTimeout(r, 900));
+      await new Promise(r => setTimeout(r, 150));
 
       setShowcaseStage('Evaluating technical accessibility & E-E-A-T credentials...');
-      await new Promise(r => setTimeout(r, 800));
+      await new Promise(r => setTimeout(r, 150));
 
       setShowcaseStage('Calculating consensus across Gemini, ChatGPT, Claude, and Copilot...');
 
