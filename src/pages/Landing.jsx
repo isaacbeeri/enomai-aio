@@ -40,7 +40,9 @@ const MicrosoftIcon = () => (
 const WALKTHROUGH_VIDEOS = [
   'oE4yEWatnXY',
   'HqrZHIeGFV4',
-  'SljkubwGT1c'
+  'SljkubwGT1c',
+  'SfZY4_qtdrg',
+  'jY_Tyvnq5DA'
 ];
 
 const getBrandColor = (domain) => {
