@@ -1046,8 +1046,8 @@ export default function Landing() {
                       {[2.5, 5, 7.5, 10].map((level) => {
                         const points = Array.from({ length: 5 }).map((_, idx) => {
                           const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
-                          const x = 112 + Math.cos(angle) * 80 * (level / 10);
-                          const y = 112 + Math.sin(angle) * 80 * (level / 10);
+                          const x = 112 + Math.cos(angle) * 64 * (level / 10);
+                          const y = 112 + Math.sin(angle) * 64 * (level / 10);
                           return `${x},${y}`;
                         }).join(' ');
                         return (
@@ -1065,8 +1065,8 @@ export default function Landing() {
                       {/* Radar Axes Lines */}
                       {Array.from({ length: 5 }).map((_, idx) => {
                         const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
-                        const x = 112 + Math.cos(angle) * 80;
-                        const y = 112 + Math.sin(angle) * 80;
+                        const x = 112 + Math.cos(angle) * 64;
+                        const y = 112 + Math.sin(angle) * 64;
                         return (
                           <line
                             key={idx}
@@ -1086,8 +1086,8 @@ export default function Landing() {
                         const labels = ['Technical', 'Snippability', 'Relevance', 'Authority', 'Mentions'];
                         return labels.map((label, idx) => {
                           const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
-                          const x = 112 + Math.cos(angle) * 98;
-                          const y = 112 + Math.sin(angle) * 98;
+                          const x = 112 + Math.cos(angle) * 81;
+                          const y = 112 + Math.sin(angle) * 81;
                           let textAnchor = 'middle';
                           if (Math.cos(angle) > 0.1) textAnchor = 'start';
                           else if (Math.cos(angle) < -0.1) textAnchor = 'end';
@@ -1117,8 +1117,8 @@ export default function Landing() {
                         ];
                         const points = traits.map((val, idx) => {
                           const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
-                          const x = 112 + Math.cos(angle) * 80 * (val / 10);
-                          const y = 112 + Math.sin(angle) * 80 * (val / 10);
+                          const x = 112 + Math.cos(angle) * 64 * (val / 10);
+                          const y = 112 + Math.sin(angle) * 64 * (val / 10);
                           return `${x},${y}`;
                         }).join(' ');
                         return (
