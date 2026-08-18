@@ -553,8 +553,9 @@ function App() {
               </Routes>
             </Router>
 
-            {/* Live Debug Cockpit Floating Widget */}
-            <div className="fixed bottom-4 right-4 z-50 font-mono text-xs shadow-2xl">
+            {/* Live Debug Cockpit Floating Widget (Admins Only) */}
+            {isAdminUser(user) && (
+              <div className="fixed bottom-4 right-4 z-50 font-mono text-xs shadow-2xl">
               {!debugOpen ? (
                 <button 
                   onClick={() => setDebugOpen(true)}
@@ -610,6 +611,7 @@ function App() {
                 </div>
               )}
             </div>
+            )}
           </DebugContext.Provider>
         </BrandThemeContext.Provider>
       </ThemeContext.Provider>
