@@ -575,6 +575,7 @@ router.post('/public/journey-audit', async (req, res) => {
       website_url: url,
       geo_overall_score: overallScore,
       geo_traits: traits,
+      primary_color: meta.primary_color || null,
       meta: {
         title: meta.title,
         description: meta.description

@@ -995,7 +995,7 @@ export default function Landing() {
             <div 
               className="p-6 rounded-2xl bg-slate-100/50 dark:bg-slate-950/45 border border-slate-200/55 dark:border-white/5 space-y-6 animate-scale-up text-left"
               style={{
-                '--brand-accent': getBrandColor(showcaseResult.website_url || showcaseUrl),
+                '--brand-accent': showcaseResult.primary_color || getBrandColor(showcaseResult.website_url || showcaseUrl),
                 borderLeftColor: 'var(--brand-accent)',
                 borderLeftWidth: '4px'
               }}
