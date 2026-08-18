@@ -43,6 +43,28 @@ const WALKTHROUGH_VIDEOS = [
   'SljkubwGT1c'
 ];
 
+const getBrandColor = (domain) => {
+  const d = (domain || '').toLowerCase();
+  if (d.includes('apple')) return '#1e1e1e';
+  if (d.includes('google')) return '#4285f4';
+  if (d.includes('microsoft')) return '#f25022';
+  if (d.includes('facebook') || d.includes('meta')) return '#0668e1';
+  if (d.includes('amazon')) return '#ff9900';
+  if (d.includes('netflix')) return '#e50914';
+  if (d.includes('spotify')) return '#1db954';
+  if (d.includes('adobe')) return '#ff0000';
+  if (d.includes('github')) return '#24292e';
+  if (d.includes('nike')) return '#111111';
+  if (d.includes('tesla')) return '#cc0000';
+  
+  let hash = 0;
+  for (let i = 0; i < d.length; i++) {
+    hash = d.charCodeAt(i) + ((hash << 5) - hash);
+  }
+  const h = Math.abs(hash % 360);
+  return `hsl(${h}, 70%, 50%)`;
+};
+
 export default function Landing() {
   const { login } = useAuth();
   const [isLogin, setIsLogin] = useState(true);
@@ -461,209 +483,6 @@ export default function Landing() {
               <Sparkles className="w-4 h-4" />
               <span>Read latest research</span>
             </Link>
-          </div>
-
-          {/* Instant Brand GEO Audit Showcase Container */}
-          <div className="bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-white/5 rounded-2xl p-5 shadow-xl space-y-4">
-            <div className="space-y-1">
-              <h3 className="text-sm font-extrabold text-slate-800 dark:text-white flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-primary animate-pulse" />
-                <span>Instant Brand Audit Showcase</span>
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Check the GEO journey of your company domain instantly and simulate search consensus.
-              </p>
-            </div>
-
-            <form onSubmit={handleRunShowcaseAudit} className="flex gap-2">
-              <input
-                type="text"
-                required
-                value={showcaseUrl}
-                onChange={(e) => setShowcaseUrl(e.target.value)}
-                placeholder="e.g. apple.com or yourcompany.com"
-                className="flex-1 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-white/10 rounded-xl py-2 px-3 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-450 focus:outline-none focus:border-primary transition-colors"
-                disabled={showcaseLoading}
-              />
-              <button
-                type="submit"
-                disabled={showcaseLoading}
-                className="bg-primary hover:bg-primary/95 text-white font-semibold text-xs py-2 px-4 rounded-xl transition-all shadow-md shadow-primary/20 flex items-center gap-2 cursor-pointer shrink-0"
-              >
-                {showcaseLoading ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Auditing...</span>
-                  </>
-                ) : (
-                  <>
-                    <span>Run Audit</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </>
-                )}
-              </button>
-            </form>
-
-            {showcaseError && (
-              <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs text-red-400 text-center">
-                {showcaseError}
-              </div>
-            )}
-
-            {/* Showcase Stage Progress / Loading Animation */}
-            {showcaseLoading && (
-              <div className="p-5 rounded-xl bg-slate-100/50 dark:bg-slate-950/40 border border-slate-200/55 dark:border-white/5 flex flex-col items-center justify-center gap-4 text-center animate-fade-in">
-                {/* Orbital Revolving Logo Animation */}
-                <div className="relative w-20 h-20 flex items-center justify-center">
-                  <div className="absolute inset-0 rounded-full border-2 border-dashed border-primary/50 animate-spin" style={{ animationDuration: '6s' }} />
-                  <div className="absolute inset-1.5 rounded-full border border-primary/30 animate-ping opacity-75" />
-                  <div className="absolute inset-0 animate-spin flex items-start justify-center" style={{ animationDuration: '3s' }}>
-                    <div className="w-3 h-3 rounded-full bg-primary shadow-lg shadow-primary/80 -mt-1" />
-                  </div>
-                  <div className="w-14 h-14 rounded-full bg-white dark:bg-slate-900 border border-primary shadow flex items-center justify-center overflow-hidden p-1 z-10">
-                    <img 
-                      src={showcaseFavicon || '/logo.png'} 
-                      alt="Favicon" 
-                      className="w-10 h-10 object-contain animate-pulse"
-                      onError={(e) => { e.target.src = '/logo.png'; }}
-                    />
-                  </div>
-                </div>
-                <div className="space-y-1.5">
-                  <p className="text-xs font-bold text-slate-800 dark:text-slate-200 animate-pulse">{showcaseStage}</p>
-                  <span className="text-[9px] text-slate-450 dark:text-slate-500 uppercase tracking-widest block font-sans">Simulating Search Consensus...</span>
-                </div>
-              </div>
-            )}
-
-            {/* Showcase Outcome Results Display */}
-            {showcaseResult && !showcaseLoading && (
-              <div className="p-4 rounded-xl bg-slate-100/50 dark:bg-slate-950/40 border border-slate-200/50 dark:border-white/5 space-y-4 animate-scale-up">
-                
-                {/* Result Header & Score */}
-                <div className="flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-2.5">
-                    <img 
-                      src={showcaseFavicon || '/logo.png'} 
-                      alt="Company Logo" 
-                      className="w-8 h-8 rounded-lg border border-slate-200 dark:border-white/10 p-1 bg-white dark:bg-slate-900 object-contain"
-                      onError={(e) => { e.target.src = '/logo.png'; }}
-                    />
-                    <div>
-                      <h4 className="text-xs font-black text-slate-850 dark:text-white uppercase tracking-wider">{showcaseResult.company_name}</h4>
-                      <p className="text-[9px] text-slate-450 dark:text-slate-500">{showcaseResult.url}</p>
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-[10px] text-slate-450 dark:text-slate-400 font-bold block uppercase tracking-wider">GEO Ranking</span>
-                    <h3 className="text-lg font-black text-primary">{Math.round(showcaseResult.geo_overall_score)}/100</h3>
-                  </div>
-                </div>
-
-                {/* Summary text */}
-                <div className="text-xs text-slate-650 dark:text-slate-400 bg-white/50 dark:bg-slate-950/45 p-3 rounded-lg border border-slate-200/40 dark:border-white/5 leading-relaxed">
-                  <span className="font-extrabold text-slate-800 dark:text-slate-200 block mb-1">GEO Audit Summary</span>
-                  {showcaseResult.insights || "Consensus analysis suggests strong topical authority, with opportunities to improve content snippability and technical schema mapping."}
-                </div>
-
-                {/* Spider Graph & Score details */}
-                <div className="flex flex-col sm:flex-row items-center justify-around gap-4 pt-2">
-                  {/* Embedded Custom SVG Radar Chart */}
-                  <div className="relative w-36 h-36 flex items-center justify-center shrink-0 select-none">
-                    <svg width="144" height="144" className="w-full h-full text-slate-400 dark:text-slate-350">
-                      {/* Grid Levels */}
-                      {[2.5, 5, 7.5, 10].map((level) => {
-                        const points = Array.from({ length: 5 }).map((_, idx) => {
-                          const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
-                          const x = 72 + Math.cos(angle) * 45 * (level / 10);
-                          const y = 72 + Math.sin(angle) * 45 * (level / 10);
-                          return `${x},${y}`;
-                        }).join(' ');
-                        return (
-                          <polygon
-                            key={level}
-                            points={points}
-                            fill="none"
-                            stroke="currentColor"
-                            className="text-slate-200 dark:text-white/5"
-                            strokeWidth="1"
-                          />
-                        );
-                      })}
-                      
-                      {/* Filled Pentagon for actual scores */}
-                      {(() => {
-                        const traits = [
-                          showcaseResult.trait_scores?.technical_accessibility || 5,
-                          showcaseResult.trait_scores?.content_snippability || 5,
-                          showcaseResult.trait_scores?.semantic_relevance || 5,
-                          showcaseResult.trait_scores?.topical_authority || 5,
-                          showcaseResult.trait_scores?.brand_mentions || 5
-                        ];
-                        const points = traits.map((val, idx) => {
-                          const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
-                          const x = 72 + Math.cos(angle) * 45 * (val / 10);
-                          const y = 72 + Math.sin(angle) * 45 * (val / 10);
-                          return `${x},${y}`;
-                        }).join(' ');
-                        return (
-                          <polygon
-                            points={points}
-                            fill="rgba(124, 58, 237, 0.25)"
-                            stroke="#7c3aed"
-                            strokeWidth="1.5"
-                          />
-                        );
-                      })()}
-                    </svg>
-                  </div>
-
-                  {/* List of traits */}
-                  <div className="flex-1 space-y-2 w-full text-left">
-                    {[
-                      { name: 'Technical Accessibility', val: showcaseResult.trait_scores?.technical_accessibility },
-                      { name: 'Content Snippability', val: showcaseResult.trait_scores?.content_snippability },
-                      { name: 'Semantic Relevance', val: showcaseResult.trait_scores?.semantic_relevance },
-                      { name: 'Topical Authority', val: showcaseResult.trait_scores?.topical_authority },
-                      { name: 'Brand Mentions', val: showcaseResult.trait_scores?.brand_mentions }
-                    ].map((item, idx) => (
-                      <div key={idx} className="space-y-1">
-                        <div className="flex justify-between text-[10px] font-bold text-slate-500 dark:text-slate-400">
-                          <span>{item.name}</span>
-                          <span>{Math.round(item.val * 10)}%</span>
-                        </div>
-                        <div className="w-full bg-slate-200 dark:bg-slate-900 rounded-full h-1">
-                          <div className="bg-primary h-1 rounded-full" style={{ width: `${item.val * 10}%` }} />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Call to action invitation to Register */}
-                <div className="mt-4 p-4 rounded-xl bg-gradient-to-r from-primary/10 via-indigo-500/10 to-violet-500/10 border border-primary/20 space-y-3 text-center">
-                  <h5 className="text-xs font-extrabold text-slate-800 dark:text-white flex items-center justify-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-primary animate-pulse" />
-                    <span>Unlock Your Full GEO Authority</span>
-                  </h5>
-                  <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed max-w-md mx-auto">
-                    Increase your visibility and citability across Gemini, ChatGPT, Claude, and Copilot. Create a free account to access full report logs and optimize your brand authority.
-                  </p>
-                  <button
-                    onClick={() => {
-                      setIsLogin(false);
-                      setError('');
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }}
-                    className="px-5 py-2 bg-primary hover:bg-primary/95 text-white font-extrabold text-[11px] rounded-lg transition-all shadow-md shadow-primary/20 cursor-pointer inline-flex items-center gap-1"
-                  >
-                    <span>Register Free Account (+5 Credits)</span>
-                    <ArrowRight className="w-3 h-3" />
-                  </button>
-                </div>
-
-              </div>
-            )}
           </div>
 
           <div className="grid sm:grid-cols-2 gap-4 pt-4">
@@ -1095,6 +914,296 @@ export default function Landing() {
           </div>
         </div>
       </main>
+
+      {/* 2. Interactive Brand GEO Audit Showcase (Full Width) */}
+      <div className="w-full max-w-4xl space-y-6 relative z-10 mt-6 animate-fade-in">
+        <div className="bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-white/5 rounded-3xl p-6 md:p-8 shadow-2xl space-y-6">
+          <div className="text-center md:text-left space-y-2">
+            <h2 className="text-xl md:text-2xl font-black text-slate-900 dark:text-white flex items-center justify-center md:justify-start gap-2">
+              <Sparkles className="w-6 h-6 text-primary animate-pulse" />
+              <span>Instant Brand Audit Showcase</span>
+            </h2>
+            <p className="text-sm text-slate-650 dark:text-slate-400">
+              Check the GEO journey of your company domain instantly and simulate search consensus.
+            </p>
+          </div>
+
+          <form onSubmit={handleRunShowcaseAudit} className="flex flex-col sm:flex-row gap-3">
+            <input
+              type="text"
+              required
+              value={showcaseUrl}
+              onChange={(e) => setShowcaseUrl(e.target.value)}
+              placeholder="e.g. apple.com, google.com, or yourcompany.com"
+              className="flex-1 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-white/10 rounded-2xl py-3 px-4 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-450 focus:outline-none focus:border-primary transition-colors"
+              disabled={showcaseLoading}
+            />
+            <button
+              type="submit"
+              disabled={showcaseLoading}
+              className="bg-primary hover:bg-primary/95 text-white font-extrabold text-sm py-3 px-6 rounded-2xl transition-all shadow-lg shadow-primary/20 flex items-center justify-center gap-2 cursor-pointer shrink-0"
+            >
+              {showcaseLoading ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Auditing...</span>
+                </>
+              ) : (
+                <>
+                  <span>Run Audit</span>
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              )}
+            </button>
+          </form>
+
+          {showcaseError && (
+            <div className="p-4 rounded-2xl bg-red-500/10 border border-red-500/20 text-xs text-red-400 text-center">
+              {showcaseError}
+            </div>
+          )}
+
+          {/* Showcase Stage Progress / Loading Animation */}
+          {showcaseLoading && (
+            <div className="p-8 rounded-2xl bg-slate-100/50 dark:bg-slate-950/40 border border-slate-200/55 dark:border-white/5 flex flex-col items-center justify-center gap-6 text-center animate-fade-in">
+              <div className="relative w-24 h-24 flex items-center justify-center">
+                <div className="absolute inset-0 rounded-full border-2 border-dashed border-primary/50 animate-spin" style={{ animationDuration: '6s' }} />
+                <div className="absolute inset-2 rounded-full border border-primary/30 animate-ping opacity-75" />
+                <div className="absolute inset-0 animate-spin flex items-start justify-center" style={{ animationDuration: '3s' }}>
+                  <div className="w-3.5 h-3.5 rounded-full bg-primary shadow-lg shadow-primary/80 -mt-1.5" />
+                </div>
+                <div className="w-16 h-16 rounded-full bg-white dark:bg-slate-900 border border-primary shadow-lg flex items-center justify-center overflow-hidden p-1 z-10">
+                  <img 
+                    src={showcaseFavicon || '/logo.png'} 
+                    alt="Favicon" 
+                    className="w-12 h-12 object-contain animate-pulse"
+                    onError={(e) => { e.target.src = '/logo.png'; }}
+                  />
+                </div>
+              </div>
+              <div className="space-y-2">
+                <p className="text-sm font-extrabold text-slate-800 dark:text-slate-200 animate-pulse">{showcaseStage}</p>
+                <span className="text-[10px] text-slate-450 dark:text-slate-500 uppercase tracking-widest block font-sans">Simulating Search Consensus...</span>
+              </div>
+            </div>
+          )}
+
+          {/* Showcase Outcome Results Display */}
+          {showcaseResult && !showcaseLoading && (
+            <div 
+              className="p-6 rounded-2xl bg-slate-100/50 dark:bg-slate-950/45 border border-slate-200/55 dark:border-white/5 space-y-6 animate-scale-up text-left"
+              style={{
+                '--brand-accent': getBrandColor(showcaseResult.website_url || showcaseUrl),
+                borderLeftColor: 'var(--brand-accent)',
+                borderLeftWidth: '4px'
+              }}
+            >
+              {/* Header with dynamic colors */}
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-slate-200/50 dark:border-white/5 pb-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-xl border border-slate-200 dark:border-white/10 p-1.5 bg-white dark:bg-slate-900 flex items-center justify-center shadow-sm">
+                    <img 
+                      src={showcaseFavicon || '/logo.png'} 
+                      alt={`${showcaseResult.company_name} logo`} 
+                      className="w-9 h-9 object-contain"
+                      onError={(e) => { e.target.src = '/logo.png'; }}
+                    />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-black text-slate-900 dark:text-white uppercase tracking-wider">{showcaseResult.company_name}</h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-450 font-mono">{showcaseResult.website_url}</p>
+                  </div>
+                </div>
+                <div className="text-left sm:text-right">
+                  <span className="text-[10px] text-slate-550 dark:text-slate-400 font-bold uppercase tracking-wider block">GEO Ranking</span>
+                  <h2 className="text-2xl font-black" style={{ color: 'var(--brand-accent)' }}>
+                    {Math.round(showcaseResult.geo_overall_score)}/100
+                  </h2>
+                </div>
+              </div>
+
+              {/* Dynamic Analysis Layout */}
+              <div className="grid md:grid-cols-12 gap-8 items-center">
+                {/* Left: Beautiful Large Radar Chart with Center Logo */}
+                <div className="md:col-span-5 flex flex-col items-center justify-center">
+                  <div className="relative w-56 h-56 flex items-center justify-center shrink-0 select-none">
+                    
+                    {/* Rotating center company logo inside the spider chart */}
+                    <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-14 h-14 rounded-full bg-white dark:bg-slate-900 border border-slate-250 dark:border-white/10 shadow-lg flex items-center justify-center overflow-hidden z-20">
+                      <img 
+                        src={showcaseFavicon || '/logo.png'} 
+                        alt="Center Logo" 
+                        className="w-10 h-10 object-contain animate-spin"
+                        style={{ animationDuration: '10s' }}
+                        onError={(e) => { e.target.src = '/logo.png'; }}
+                      />
+                    </div>
+
+                    <svg width="224" height="224" className="w-full h-full text-slate-400 dark:text-slate-350">
+                      {/* Grid Levels */}
+                      {[2.5, 5, 7.5, 10].map((level) => {
+                        const points = Array.from({ length: 5 }).map((_, idx) => {
+                          const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
+                          const x = 112 + Math.cos(angle) * 80 * (level / 10);
+                          const y = 112 + Math.sin(angle) * 80 * (level / 10);
+                          return `${x},${y}`;
+                        }).join(' ');
+                        return (
+                          <polygon
+                            key={level}
+                            points={points}
+                            fill="none"
+                            stroke="currentColor"
+                            className="text-slate-200 dark:text-white/5"
+                            strokeWidth="1"
+                          />
+                        );
+                      })}
+
+                      {/* Radar Axes Lines */}
+                      {Array.from({ length: 5 }).map((_, idx) => {
+                        const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
+                        const x = 112 + Math.cos(angle) * 80;
+                        const y = 112 + Math.sin(angle) * 80;
+                        return (
+                          <line
+                            key={idx}
+                            x1="112"
+                            y1="112"
+                            x2={x}
+                            y2={y}
+                            stroke="currentColor"
+                            className="text-slate-200 dark:text-white/5"
+                            strokeWidth="1"
+                          />
+                        );
+                      })}
+
+                      {/* Labels */}
+                      {(() => {
+                        const labels = ['Technical', 'Snippability', 'Relevance', 'Authority', 'Mentions'];
+                        return labels.map((label, idx) => {
+                          const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
+                          const x = 112 + Math.cos(angle) * 98;
+                          const y = 112 + Math.sin(angle) * 98;
+                          let textAnchor = 'middle';
+                          if (Math.cos(angle) > 0.1) textAnchor = 'start';
+                          else if (Math.cos(angle) < -0.1) textAnchor = 'end';
+                          
+                          return (
+                            <text
+                              key={idx}
+                              x={x}
+                              y={y + 3}
+                              textAnchor={textAnchor}
+                              className="text-[9px] font-bold fill-slate-500 dark:fill-slate-400 font-sans tracking-wide uppercase"
+                            >
+                              {label}
+                            </text>
+                          );
+                        });
+                      })()}
+                      
+                      {/* Score polygon filled with Brand Accent color */}
+                      {(() => {
+                        const traits = [
+                          showcaseResult.geo_traits?.technical_accessibility || 5,
+                          showcaseResult.geo_traits?.content_snippability || 5,
+                          showcaseResult.geo_traits?.semantic_relevance || 5,
+                          showcaseResult.geo_traits?.topical_authority || 5,
+                          showcaseResult.geo_traits?.brand_mentions || 5
+                        ];
+                        const points = traits.map((val, idx) => {
+                          const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
+                          const x = 112 + Math.cos(angle) * 80 * (val / 10);
+                          const y = 112 + Math.sin(angle) * 80 * (val / 10);
+                          return `${x},${y}`;
+                        }).join(' ');
+                        return (
+                          <polygon
+                            points={points}
+                            fill="var(--brand-accent)"
+                            fillOpacity="0.18"
+                            stroke="var(--brand-accent)"
+                            strokeWidth="2.5"
+                          />
+                        );
+                      })()}
+                    </svg>
+                  </div>
+                </div>
+
+                {/* Right: Detailed metrics with brand-tinted bars and values */}
+                <div className="md:col-span-7 space-y-5">
+                  <div className="space-y-3">
+                    {[
+                      { name: 'Technical Accessibility', val: showcaseResult.geo_traits?.technical_accessibility },
+                      { name: 'Content Snippability', val: showcaseResult.geo_traits?.content_snippability },
+                      { name: 'Semantic Relevance', val: showcaseResult.geo_traits?.semantic_relevance },
+                      { name: 'Topical Authority', val: showcaseResult.geo_traits?.topical_authority },
+                      { name: 'Brand Mentions', val: showcaseResult.geo_traits?.brand_mentions }
+                    ].map((item, idx) => (
+                      <div key={idx} className="space-y-1">
+                        <div className="flex justify-between text-xs font-bold text-slate-700 dark:text-slate-350">
+                          <span>{item.name}</span>
+                          <span style={{ color: 'var(--brand-accent)' }}>{Math.round(item.val * 10)}%</span>
+                        </div>
+                        <div className="w-full bg-slate-200 dark:bg-slate-905 rounded-full h-2 overflow-hidden">
+                          <div 
+                            className="h-full rounded-full transition-all duration-1000 ease-out" 
+                            style={{ 
+                              width: `${item.val * 10}%`,
+                              backgroundColor: 'var(--brand-accent)' 
+                            }} 
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="text-xs md:text-sm text-slate-650 dark:text-slate-400 bg-white/50 dark:bg-slate-950/40 p-4 rounded-xl border border-slate-200/40 dark:border-white/5 leading-relaxed">
+                    <span className="font-extrabold text-slate-800 dark:text-slate-250 block mb-1">GEO Audit Summary</span>
+                    {showcaseResult.insights || "Consensus analysis suggests strong topical authority, with opportunities to improve content snippability and technical schema mapping."}
+                  </div>
+                </div>
+              </div>
+
+              {/* Call to action invitation to Register */}
+              <div 
+                className="p-5 rounded-2xl border space-y-4 text-center"
+                style={{
+                  backgroundColor: 'rgba(99, 102, 241, 0.05)',
+                  borderColor: 'var(--brand-accent)'
+                }}
+              >
+                <h4 className="text-sm font-extrabold text-slate-850 dark:text-white flex items-center justify-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-primary animate-pulse" />
+                  <span>Maximize Your Share of Voice</span>
+                </h4>
+                <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed max-w-xl mx-auto">
+                  Register your free account to track historical performance, simulate search engines in real time, and optimize your content visibility across Gemini, ChatGPT, Claude, & Copilot.
+                </p>
+                <button
+                  onClick={() => {
+                    setIsLogin(false);
+                    setError('');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="px-6 py-2.5 text-white font-extrabold text-xs rounded-xl transition-all shadow-md cursor-pointer inline-flex items-center gap-1.5"
+                  style={{
+                    backgroundColor: 'var(--brand-accent)',
+                    boxShadow: '0 4px 14px 0 rgba(0, 0, 0, 0.2)'
+                  }}
+                >
+                  <span>Register Free Account (+5 Credits)</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+            </div>
+          )}
+        </div>
+      </div>
 
       {/* 5. Live Brand GEO Audits Carousel */}
       {recentAudits.length > 0 && (
