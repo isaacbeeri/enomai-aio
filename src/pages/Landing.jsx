@@ -447,7 +447,7 @@ export default function Landing() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col items-center justify-start p-6 relative overflow-y-auto font-sans transition-colors duration-300">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col items-center justify-start p-3 sm:p-6 relative overflow-y-auto font-sans transition-colors duration-300">
       <div className="absolute top-1/4 left-1/4 w-[400px] h-[400px] bg-primary/10 rounded-full blur-[100px] pointer-events-none" />
       <div className="absolute bottom-1/4 right-1/4 w-[400px] h-[400px] bg-indigo-500/5 rounded-full blur-[100px] pointer-events-none" />
 
@@ -919,7 +919,7 @@ export default function Landing() {
 
       {/* 2. Interactive Brand GEO Audit Showcase (Full Width) */}
       <div className="w-full max-w-4xl space-y-6 relative z-10 mt-6 animate-fade-in">
-        <div className="bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-white/5 rounded-3xl p-6 md:p-8 shadow-2xl space-y-6">
+        <div className="bg-white dark:bg-slate-900/40 border border-slate-200 dark:border-white/5 rounded-3xl p-4 sm:p-6 md:p-8 shadow-2xl space-y-6">
           <div className="text-center md:text-left space-y-2">
             <h2 className="text-xl md:text-2xl font-black text-slate-900 dark:text-white flex items-center justify-center md:justify-start gap-2">
               <Sparkles className="w-6 h-6 text-primary animate-pulse" />
@@ -993,7 +993,7 @@ export default function Landing() {
           {/* Showcase Outcome Results Display */}
           {showcaseResult && !showcaseLoading && (
             <div 
-              className="p-6 rounded-2xl bg-slate-100/50 dark:bg-slate-950/45 border border-slate-200/55 dark:border-white/5 space-y-6 animate-scale-up text-left"
+              className="p-4 sm:p-6 rounded-2xl bg-slate-100/50 dark:bg-slate-950/45 border border-slate-200/55 dark:border-white/5 space-y-6 animate-scale-up text-left"
               style={{
                 '--brand-accent': showcaseResult.primary_color || getBrandColor(showcaseResult.website_url || showcaseUrl),
                 borderLeftColor: 'var(--brand-accent)',
