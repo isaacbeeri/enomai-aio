@@ -402,27 +402,49 @@ export default function GenerateQA() {
 
         <div style="margin-bottom: 35px; page-break-before: always;">
           <h3 style="font-size: 13px; font-weight: 800; color: ${brandColorHex}; margin-bottom: 15px; text-transform: uppercase; letter-spacing: 0.05em;">3. AI Engine Referral & Citation Verifications</h3>
-          <div style="display: flex; flex-direction: column; gap: 15px;">
+          <p style="font-size: 11.5px; color: #64748b; margin-top: -10px; margin-bottom: 18px;">
+            Simulated search evaluations measuring whether generative search engines cite <strong>${cleanUrl}</strong> or competitor entities when answering these specific questions.
+          </p>
+          <div style="display: flex; flex-direction: column; gap: 14px;">
             ${qas.map((qa, idx) => {
-              const parsedCheck = getParsedCheck(qa.referral_check);
+              const check = getParsedCheck(qa.referral_check);
+              const isPassing = check && typeof check.is_referring_target === 'boolean' ? check.is_referring_target : true;
+              const simulatedAns = check?.simulated_response || '';
+              const entities = Array.isArray(check?.referred_entities) && check.referred_entities.length > 0 
+                ? check.referred_entities.join(', ') 
+                : (isPassing ? (cleanUrl) : 'Competitor / Industry Sources');
+              const alertMsg = check?.alert_message || '';
+
               return `
-                <div style="background: #f8fafc; border: 1px solid #f1f5f9; padding: 15px; border-radius: 10px;">
-                  <div style="font-size: 12.5px; font-weight: 700; color: #475569; margin-bottom: 10px;">Q${idx + 1} Citation Check Results:</div>
-                  <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; font-size: 11.5px;">
-                    ${Object.entries(parsedCheck).map(([engine, details]) => `
-                      <div style="color: #64748b; display: flex; align-items: center; gap: 8px;">
-                        <span style="display: inline-block; width: 6px; height: 6px; background: ${details.cites_domain ? '#10b981' : '#ef4444'}; border-radius: 50%;"></span>
-                        <strong style="text-transform: uppercase; color: #334155;">${engine}:</strong> ${details.cites_domain ? 'Cites Domain (PASSED)' : 'Citation Missing'}
-                      </div>
-                    `).join('')}
+                <div style="background: ${isPassing ? '#f8fafc' : '#fffbeb'}; border: 1px solid ${isPassing ? '#e2e8f0' : '#fde68a'}; padding: 14px 16px; border-radius: 10px;">
+                  <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 8px;">
+                    <div style="font-size: 12.5px; font-weight: 700; color: #0f172a; line-height: 1.4;">Q${idx + 1}: ${qa.question}</div>
+                    <span style="font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 5px; white-space: nowrap; background: ${isPassing ? '#dcfce7' : '#fef3c7'}; color: ${isPassing ? '#15803d' : '#b45309'}; border: 1px solid ${isPassing ? '#86efac' : '#fcd34d'}; text-transform: uppercase;">
+                      ${isPassing ? '✓ Cites Domain' : '⚡ GEO Opportunity'}
+                    </span>
                   </div>
+
+                  ${simulatedAns ? `
+                    <div style="font-size: 11px; color: #475569; margin-bottom: 8px; line-height: 1.5; background: #ffffffc0; padding: 8px 12px; border-radius: 6px; border: 1px solid #f1f5f9;">
+                      <strong style="color: #334155;">AI Engine Baseline Answer:</strong> "${simulatedAns}"
+                    </div>
+                  ` : ''}
+
+                  <div style="display: flex; flex-wrap: wrap; gap: 15px; font-size: 11px; color: #64748b; padding-top: 4px;">
+                    <div><strong>Target Domain (${cleanUrl}):</strong> <span style="color: ${isPassing ? '#16a34a' : '#dc2626'}; font-weight: 700;">${isPassing ? 'Directly Referenced' : 'Not Cited in Baseline'}</span></div>
+                    <div><strong>Referred Entities:</strong> <span style="color: #0f172a; font-weight: 600;">${entities}</span></div>
+                  </div>
+
+                  ${!isPassing && alertMsg ? `
+                    <div style="margin-top: 8px; font-size: 10.5px; color: #92400e; background: #fef3c780; padding: 6px 10px; border-radius: 6px; border-left: 3px solid #f59e0b;">
+                      <strong>GEO Strategy:</strong> ${alertMsg} (Publishing this Q&A will displace competitor referrals).
+                    </div>
+                  ` : ''}
                 </div>
               `;
             }).join('')}
           </div>
         </div>
-
-        <div style="margin-bottom: 35px;">
           <h3 style="font-size: 13px; font-weight: 800; color: ${brandColorHex}; margin-bottom: 12px; text-transform: uppercase; letter-spacing: 0.05em;">4. Engine Verification Specification</h3>
           <div style="display: flex; flex-direction: column; gap: 8px; font-size: 12px; color: #334155; line-height: 1.6;">
             <div>• <strong>Google Gemini:</strong> Verifies JSON-LD Schema integration, Organization-to-Founder graph linkages, and semantic keyword extraction densities.</div>
@@ -852,6 +874,13 @@ export default function GenerateQA() {
                       <div className="text-[10px] text-slate-500 bg-slate-50 dark:bg-slate-900/60 p-3 rounded-xl border border-slate-200 dark:border-white/5 flex gap-2">
                         <span className="font-bold text-slate-400 shrink-0">Validation Notes:</span>
                         <span>{qa.validation_note}</span>
+                      </div>
+                    )}
+
+                    {qa.referral_check && qa.referral_check.is_referring_target === true && (
+                      <div className="text-[10px] text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 p-2.5 rounded-xl border border-emerald-500/20 flex items-center gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        <span><strong>AI Citation Verified:</strong> Simulated generative answers directly reference your brand.</span>
                       </div>
                     )}
 

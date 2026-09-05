@@ -115,3 +115,43 @@ export async function validateQAPair(url, companyName, question, answer) {
 
   return JSON.parse(completion.choices[0].message.content);
 }
+
+export async function checkOpenAIEngineReferral(url, companyName, question) {
+  const openai = getOpenAI();
+  const host = url.replace(/^(https?:\/\/)?(www\.)?/, '').split('/')[0];
+  const prompt = `Act as a simulated generative search engine answering the query: "${question}".
+Generate a short response to the query.
+Analyze if your answer directly mentions or references the brand "${companyName}" or the domain "${host}".
+If it references other companies/sites and ignores "${companyName}", set is_referring_target to false, list the referred entities, and generate an alert message explaining why the engine refers to competitors instead of "${companyName}".`;
+
+  const schema = {
+    type: "object",
+    properties: {
+      simulated_response: { type: "string" },
+      is_referring_target: { type: "boolean" },
+      referred_entities: { type: "array", items: { type: "string" } },
+      alert_message: { type: "string" }
+    }
+  };
+
+  const strictSchema = makeSchemaStrict(schema);
+
+  const completion = await openai.chat.completions.create({
+    model: 'gpt-4o-mini',
+    messages: [
+      { role: 'system', content: 'You are a simulated AI search engine providing realistic citations and referrals.' },
+      { role: 'user', content: prompt }
+    ],
+    response_format: {
+      type: "json_schema",
+      json_schema: {
+        name: "referral_check",
+        schema: strictSchema,
+        strict: true
+      }
+    },
+    temperature: 0.2
+  });
+
+  return JSON.parse(completion.choices[0].message.content);
+}
