@@ -5,7 +5,7 @@ import { GoogleGenerativeAI } from '@google/generative-ai';
 import { dbRun, dbAll, dbGet } from '../db.js';
 import { scrapeWebsiteMeta } from '../scraper.js';
 import { runGeminiGeoAudit, runGeminiGoogleAudit, generateGeminiQA, generateActionSolution, validateGeminiQAPair, checkEngineReferral } from '../services/geminiService.js';
-import { runOpenAIGeoAudit, validateQAPair } from '../services/openaiService.js';
+import { runOpenAIGeoAudit, validateQAPair, checkOpenAIEngineReferral } from '../services/openaiService.js';
 import { runClaudeGeoAudit } from '../services/claudeService.js';
 import { fetchSearchSnippet, simulateEngineSearch } from '../services/searchService.js';
 import { logUserAction } from '../services/auditService.js';
@@ -927,12 +927,19 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
         }
       }
 
-      // Check simulated search engine referral for this query
-      let referral = { is_referring_target: true, referred_entities: [], alert_message: '' };
+      // Check simulated search engine referral for this query with multi-model fallback
+      let referral = { is_referring_target: true, referred_entities: [meta.company_name || 'Brand'], alert_message: '', simulated_response: '' };
       try {
         referral = await checkEngineReferral(url, meta.company_name, pair.question);
       } catch (e) {
-        console.warn('Engine referral check failed:', e.message);
+        console.warn('Gemini engine referral check failed, trying OpenAI fallback:', e.message);
+        if (process.env.OPENAI_API_KEY) {
+          try {
+            referral = await checkOpenAIEngineReferral(url, meta.company_name, pair.question);
+          } catch (e2) {
+            console.warn('OpenAI referral check also failed:', e2.message);
+          }
+        }
       }
 
       return { pair, validation, referral };
