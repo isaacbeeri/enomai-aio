@@ -167,26 +167,69 @@ export async function scrapeWebsiteMeta(url) {
 
     // Extract Brand Name
     const ogSiteName = $('meta[property="og:site_name"]').attr('content');
-    const jsonLdScripts = $('script[type="application/ld+json"]');
+    // --- LIVE PAGE SIGNALS EXTRACTION (NEW) ---
+    const extracted_schemas = [];
     let jsonLdName = null;
     let jsonLdLogo = null;
 
+    const jsonLdScripts = $('script[type="application/ld+json"]');
     jsonLdScripts.each((_, script) => {
       try {
         const json = JSON.parse($(script).html().trim());
-        if (Array.isArray(json)) {
-          for (const item of json) {
-            if (item && (item['@type'] === 'Organization' || item['@type'] === 'WebSite')) {
-              jsonLdName = item.name || null;
+        const items = Array.isArray(json) ? json : [json];
+        
+        items.forEach(item => {
+          if (!item || !item['@type']) return;
+          extracted_schemas.push(item['@type']);
+          
+          if (item['@type'] === 'Organization' || item['@type'] === 'WebSite' || item['@type'] === 'NGO') {
+            if (!jsonLdName && item.name) jsonLdName = item.name;
+            if (!jsonLdLogo && item.logo) {
               jsonLdLogo = typeof item.logo === 'string' ? item.logo : (item.logo?.url || null);
             }
           }
-        } else if (json && (json['@type'] === 'Organization' || json['@type'] === 'WebSite')) {
-          jsonLdName = json.name || null;
-          jsonLdLogo = typeof json.logo === 'string' ? json.logo : (json.logo?.url || null);
-        }
+        });
       } catch (_) {}
     });
+
+    const headings = {
+      h1: $('h1').length,
+      h2: $('h2').length,
+      h3: $('h3').length,
+      h4: $('h4').length
+    };
+
+    const landmarks = {
+      main: $('main').length > 0,
+      nav: $('nav').length > 0,
+      article: $('article').length > 0,
+      header: $('header').length > 0,
+      footer: $('footer').length > 0
+    };
+
+    let imagesWithAlt = 0;
+    let imagesWithoutAlt = 0;
+    $('img').each((_, img) => {
+      if ($(img).attr('alt')) {
+        imagesWithAlt++;
+      } else {
+        imagesWithoutAlt++;
+      }
+    });
+
+    const cleanText = $('body').text()
+      .replace(/\s+/g, ' ')
+      .trim()
+      .substring(0, 3000); 
+
+    result.live_signals = {
+      schemas: [...new Set(extracted_schemas)],
+      headings,
+      landmarks,
+      images: { with_alt: imagesWithAlt, without_alt: imagesWithoutAlt },
+      content_snippet: cleanText
+    };
+    // -----------------------------------------
 
     result.company_name = jsonLdName || ogSiteName || cleanTitleToName(result.title, hostname) || result.company_name;
 

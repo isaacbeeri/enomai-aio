@@ -676,7 +676,7 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
     const [geminiAudit, googleAudit, openaiAudit, claudeAudit, copilotAudit] = await Promise.all([
       (async () => {
         try {
-          return await runGeminiGeoAudit(url, meta.company_name, meta.crawling_issues);
+          return await runGeminiGeoAudit(url, meta.company_name, meta.crawling_issues, meta.live_signals);
         } catch (e) {
           console.warn('Gemini GEO audit fallback triggered:', e.message);
           return await runSimulatedEngineAudit('Gemini Pro', url, meta.company_name, meta.crawling_issues);
@@ -684,7 +684,7 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
       })(),
       (async () => {
         try {
-          return await runGeminiGoogleAudit(url, meta.company_name);
+          return await runGeminiGoogleAudit(url, meta.company_name, meta.live_signals);
         } catch (e) {
           console.warn('Google strength audit fallback triggered:', e.message);
           return {
@@ -701,7 +701,7 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
       (async () => {
         if (process.env.OPENAI_API_KEY) {
           try {
-            return await runOpenAIGeoAudit(url, meta.company_name, meta.crawling_issues);
+            return await runOpenAIGeoAudit(url, meta.company_name, meta.crawling_issues, meta.live_signals);
           } catch (e) {
             console.warn('OpenAI cross-audit failed, fallback to simulation:', e.message);
           }
@@ -711,7 +711,7 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
       (async () => {
         if (process.env.ANTHROPIC_API_KEY) {
           try {
-            return await runClaudeGeoAudit(url, meta.company_name, meta.crawling_issues);
+            return await runClaudeGeoAudit(url, meta.company_name, meta.crawling_issues, meta.live_signals);
           } catch (e) {
             console.warn('Claude cross-audit failed, fallback to simulation:', e.message);
           }

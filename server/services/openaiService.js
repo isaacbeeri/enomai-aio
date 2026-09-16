@@ -28,7 +28,7 @@ function makeSchemaStrict(schema) {
   return clone;
 }
 
-export async function runOpenAIGeoAudit(url, companyName, crawlingIssues = []) {
+export async function runOpenAIGeoAudit(url, companyName, crawlingIssues = [], liveSignals = {}) {
   const openai = getOpenAI();
   const prompt = `Perform a COMPREHENSIVE Generative Engine Optimization (GEO) analysis for ${url} (Brand Name: ${companyName}).
   
@@ -40,6 +40,11 @@ export async function runOpenAIGeoAudit(url, companyName, crawlingIssues = []) {
   - Semantic HTML structure (<main>, <nav>, <article>, hierarchy)
 
   Crawling Issues reported: ${crawlingIssues.join(', ') || 'None'}.
+
+  LIVE SIGNALS EXTRACTED FROM PAGE:
+  - Schemas: ${JSON.stringify(liveSignals.schemas)}
+  - Headings: ${JSON.stringify(liveSignals.headings)}
+  - Landmarks: ${JSON.stringify(liveSignals.landmarks)}
   Do NOT include any example URLs from ${url} in your recommendations. ONLY list working, well-known external URLs (e.g. schema.org, google documentation) if examples are needed.
   `;
 

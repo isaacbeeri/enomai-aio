@@ -112,7 +112,7 @@ function safeParseJson(rawText) {
   }
 }
 
-export async function runGeminiGeoAudit(url, companyName, crawlingIssues = []) {
+export async function runGeminiGeoAudit(url, companyName, crawlingIssues = [], liveSignals = {}) {
   const genAI = getGenAI();
   const model = genAI.getGenerativeModel({
     model: 'gemini-3.1-pro-preview',
@@ -135,6 +135,15 @@ export async function runGeminiGeoAudit(url, companyName, crawlingIssues = []) {
   
   Crawling Issues reported: ${crawlingIssues.join(', ') || 'None'}.
   
+  LIVE PAGE SIGNALS EXTRACTED (DO NOT HALLUCINATE):
+  - Detected Schemas: ${JSON.stringify(liveSignals.schemas)}
+  - Headings: ${JSON.stringify(liveSignals.headings)}
+  - Semantic Landmarks: ${JSON.stringify(liveSignals.landmarks)}
+  - Images (Accessibility): ${JSON.stringify(liveSignals.images)}
+  - Page Content Snippet: ${liveSignals.content_snippet ? liveSignals.content_snippet.substring(0, 1000) : ''}...
+
+  If the schema exists in the live signals, score it high. If H2/H3 headings exist, score structure high.
+  
   CRITICAL ACCURACY REQUIREMENT:
   - You MUST verify that every suggested Action Item is 100% accurate, relevant, and realistic for the specific company type at ${url}.
   * For example, if ${url} is a personal blog, professional portfolio, or consulting site (like a consultant portfolio), DO NOT suggest enterprise-level studies, large-scale data pipelines, or irrelevant consumer industry reports unless they are directly relevant. 
@@ -145,7 +154,7 @@ export async function runGeminiGeoAudit(url, companyName, crawlingIssues = []) {
   return safeParseJson(result.response.text());
 }
 
-export async function runGeminiGoogleAudit(url, companyName) {
+export async function runGeminiGoogleAudit(url, companyName, liveSignals = {}) {
   const genAI = getGenAI();
   const model = genAI.getGenerativeModel({
     model: 'gemini-3.1-pro-preview',
@@ -167,6 +176,14 @@ export async function runGeminiGoogleAudit(url, companyName) {
   8. Keyword Optimization
   9. User Engagement signals
   10. Schema Markup (FAQPage, Organization, etc.)
+
+  LIVE PAGE SIGNALS EXTRACTED:
+  - Detected Schemas: ${JSON.stringify(liveSignals.schemas)}
+  - Headings: ${JSON.stringify(liveSignals.headings)}
+  - Semantic Landmarks: ${JSON.stringify(liveSignals.landmarks)}
+  - Page Content Snippet: ${liveSignals.content_snippet ? liveSignals.content_snippet.substring(0, 500) : ''}...
+
+  Use these live signals to accurately score Schema Markup, Technical Crawlability, and Content Quality.
 
   For each parameter, provide a name, score (0-10), direct explanation of findings, and custom actionable recommendation.
   Also provide an overall_google_score (0-100) and a brief summary_insight.
