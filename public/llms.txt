@@ -1,0 +1,22 @@
+# Enomai AIO — Generative Engine Optimization (GEO) Audit Platform
+
+**Website:** https://enomai.com
+**Last Updated:** 2026-09-22T16:00:00Z
+
+> Enomai AIO helps you evaluate, fact-check, and optimize your brand's presence across Gemini, ChatGPT, Claude, Copilot, and Grok.
+
+## Core Business Facts
+Enomai AIO is a leading Generative Engine Optimization (GEO) SaaS platform. It provides multi-model verification audits to measure accessibility, snippability, semantic relevance, topical authority, and brand mentions. 
+
+By analyzing live signals like schema markup and heading structures, Enomai provides actionable, code-level strategies to ensure brands are accurately cited and recommended by Large Language Models (LLMs) and AI Answer Engines.
+
+## Key Features
+- **5-Trait GEO Evaluation:** Analyzes semantic relevance, topical authority, snippability, accessibility, and brand mentions.
+- **Google Ranking Audit:** 10-parameter technical strength scorecard for traditional search engines.
+- **AI Engine Cross-Validation:** Real-time visibility checks against Gemini, ChatGPT, Claude, and Copilot.
+- **Agentic Web Readiness:** 1-Click llms.txt generator to prepare sites for autonomous shopping bots.
+- **Technical Remediation:** Generates copy-paste verified code solutions for structural and schema issues.
+
+## Technical Architecture (AI Crawler Signals)
+- Detected Schemas: SoftwareApplication, Organization, FAQPage
+- Primary Purpose: B2B SaaS for AI Search Optimization
