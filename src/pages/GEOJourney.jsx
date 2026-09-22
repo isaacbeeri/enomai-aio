@@ -456,7 +456,9 @@ export default function GEOJourney() {
     md += `- Detected Schemas: ${schemas}\n`;
     md += `- Heading Structure: ${headings}\n`;
     
-    const filename = 'llms.txt';
+    const safeUrl = (url || 'website').replace(/[^a-z0-9]/gi, '_').toLowerCase();
+      const dateStr = new Date().toISOString().split('T')[0];
+      const filename = `llms_${safeUrl}_${dateStr}.txt`;
     const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
     const blobUrl = URL.createObjectURL(blob);
     const link = document.createElement('a');
