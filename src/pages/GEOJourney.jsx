@@ -441,7 +441,10 @@ export default function GEOJourney() {
     const schemas = signals.schemas && signals.schemas.length ? signals.schemas.join(', ') : 'None detected';
     const headings = signals.headings ? `H1: ${signals.headings.h1}, H2: ${signals.headings.h2}, H3: ${signals.headings.h3}` : 'None detected';
     
+    const timestamp = new Date().toISOString();
     let md = `# ${company_name || 'Brand Name'}\n\n`;
+    md += `**Generated for:** ${url}\n`;
+    md += `**Last Updated:** ${timestamp}\n\n`;
     md += `> ${description || title || 'Optimized for Generative Engines'}\n\n`;
     
     md += `## Core Business Facts\n`;
