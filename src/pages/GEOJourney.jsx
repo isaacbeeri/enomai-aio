@@ -433,6 +433,38 @@ export default function GEOJourney() {
     }
   };
 
+
+  const handleGenerateLlmsTxt = () => {
+    if (!result || !result.meta) return;
+    const { company_name, description, live_signals, title } = result.meta;
+    const signals = live_signals || {};
+    const schemas = signals.schemas && signals.schemas.length ? signals.schemas.join(', ') : 'None detected';
+    const headings = signals.headings ? `H1: ${signals.headings.h1}, H2: ${signals.headings.h2}, H3: ${signals.headings.h3}` : 'None detected';
+    
+    let md = `# ${company_name || 'Brand Name'}\n\n`;
+    md += `> ${description || title || 'Optimized for Generative Engines'}\n\n`;
+    
+    md += `## Core Business Facts\n`;
+    if (signals.content_snippet) {
+      md += `${signals.content_snippet.substring(0, 1000)}...\n\n`;
+    }
+    
+    md += `## Technical Architecture (AI Crawler Signals)\n`;
+    md += `- Detected Schemas: ${schemas}\n`;
+    md += `- Heading Structure: ${headings}\n`;
+    
+    const filename = 'llms.txt';
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    const blobUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = blobUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(blobUrl);
+  };
+
   const handleDownload = (content, title, type) => {
     let extension = 'txt';
     if (type === 'code') {
@@ -734,6 +766,13 @@ export default function GEOJourney() {
               >
                 <Download className="w-4 h-4" />
                 <span>Download Executive Report</span>
+              </button>
+              <button
+                onClick={handleGenerateLlmsTxt}
+                className="w-full bg-slate-800 hover:bg-slate-700 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-900 font-bold text-xs py-2.5 rounded-xl shadow-md transition-all flex items-center justify-center gap-1.5"
+              >
+                <Download className="w-4 h-4" />
+                <span>Download llms.txt (Agent Ready)</span>
               </button>
             </div>
           </div>
