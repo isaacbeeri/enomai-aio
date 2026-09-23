@@ -271,7 +271,7 @@ export default function BrandSafetyScanner() {
                     )}
                   </h3>
                   <span className="text-xs font-mono px-2 py-1 bg-white/50 dark:bg-slate-900/50 rounded text-slate-600 dark:text-slate-400">
-                    {res.engineName || "Gemini 1.5"}
+                    {res.engineName || "Gemini 3.5"}
                   </span>
                 </div>
                 
