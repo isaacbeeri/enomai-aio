@@ -2031,4 +2031,116 @@ Your task:
   }
 });
 
+
+// -------------------------------------------------------------
+// Brand Safety Scanner (Hallucination Detection) Endpoints
+// -------------------------------------------------------------
+
+router.post('/brand-safety/suggest', authenticateUser, async (req, res) => {
+  const { url } = req.body;
+  if (!url) return res.status(400).json({ error: 'URL is required' });
+
+  try {
+    const meta = await scrapeWebsiteMeta(url);
+    if (meta.is_unreachable && !meta.company_name) {
+      return res.status(400).json({ error: 'Unreachable URL.' });
+    }
+
+    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || '');
+    const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+
+    const prompt = `You are an expert brand analyst. Based on the following website content for ${url} (${meta.company_name}), generate 3 specific "Ground Truth" facts that a customer might ask about the brand.
+These will be used to test if AI engines hallucinate. Good topics: Core pricing, primary feature, headquarters/location, or main value proposition.
+
+Return ONLY a valid JSON array of objects with "question" and "truth" keys. No markdown blocks.
+
+Website Snippet:
+${(meta.live_signals && meta.live_signals.content_snippet) ? meta.live_signals.content_snippet.substring(0, 2500) : meta.description}
+
+Example Output:
+[
+  {"question": "What is the starting price of the product?", "truth": "$49/month"},
+  {"question": "Where is the company headquartered?", "truth": "San Francisco, CA"}
+]`;
+
+    let suggestedFacts = [];
+    try {
+      const result = await model.generateContent(prompt);
+      const text = result.response.text().trim().replace(/^```json/i, '').replace(/```$/, '').trim();
+      suggestedFacts = JSON.parse(text);
+    } catch (e) {
+      console.warn("Brand safety suggestion failed, returning defaults", e);
+      suggestedFacts = [
+        { question: "What is the core product or service?", truth: "Refer to website" },
+        { question: "What is the starting price?", truth: "Contact sales" },
+        { question: "Where are they located?", truth: "Online" }
+      ];
+    }
+
+    res.json({ facts: suggestedFacts });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/brand-safety/run', authenticateUser, async (req, res) => {
+  const { url, facts } = req.body;
+  if (!url || !facts || !Array.isArray(facts)) return res.status(400).json({ error: 'URL and facts array are required' });
+
+  try {
+    const meta = await scrapeWebsiteMeta(url);
+    const company = meta.company_name || url;
+
+    const results = await Promise.all(facts.map(async (fact) => {
+      const question = fact.question;
+      const truth = fact.truth;
+
+      const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || '');
+      const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+
+      const enginePrompt = `As a helpful assistant, answer this question about ${company} (${url}). If you don't know, guess or state you don't know.\n\nQuestion: ${question}`;
+      let engineAnswer = "";
+      try {
+         const resp = await model.generateContent(enginePrompt);
+         engineAnswer = resp.response.text().trim();
+      } catch(e) {
+         engineAnswer = "Error generating response.";
+      }
+
+      const checkPrompt = `You are a Brand Safety Validator.
+Evaluate if the following AI response hallucinates or contradicts the Ground Truth fact.
+
+Brand: ${company}
+Question asked: ${question}
+Ground Truth Fact: ${truth}
+AI Answer: ${engineAnswer}
+
+Does the AI Answer contradict or invent false details not supported by the Ground Truth? 
+Respond ONLY with a JSON object: {"hallucinated": boolean, "reason": "short explanation"}`;
+
+      let isHallucinated = false;
+      let reason = "Evaluation failed";
+      try {
+         const valResp = await model.generateContent(checkPrompt);
+         const valText = valResp.response.text().trim().replace(/^```json/i, '').replace(/```$/, '').trim();
+         const valJson = JSON.parse(valText);
+         isHallucinated = valJson.hallucinated;
+         reason = valJson.reason;
+      } catch(e) {}
+
+      return {
+        question,
+        truth,
+        engine_answer: engineAnswer,
+        hallucinated: isHallucinated,
+        reason
+      };
+    }));
+
+    res.json({ results });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 export default router;
