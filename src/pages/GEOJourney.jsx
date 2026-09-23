@@ -738,7 +738,7 @@ export default function GEOJourney() {
           </div>
 
           {visionMode === 'machine' && (
-             <div className="glass-panel rounded-2xl p-6 font-mono text-xs overflow-x-auto bg-[#0a0f1a] text-green-400 shadow-inner mb-8">
+             <div className="rounded-2xl p-6 font-mono text-xs overflow-x-auto bg-slate-950 text-emerald-400 shadow-inner mb-8 border border-white/10">
                <div className="flex justify-between items-center mb-4 border-b border-green-500/30 pb-2">
                  <span className="font-bold uppercase tracking-widest text-green-500 flex items-center gap-2"><Cpu className="w-4 h-4"/> RAW LLM PAYLOAD VIEW</span>
                </div>
