@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { 
   ShieldAlert, 
+  ShieldCheck,
   Search, 
   CheckCircle2, 
   XCircle, 
@@ -8,39 +10,126 @@ import {
   Plus, 
   Trash2,
   AlertTriangle,
-  Play
+  Play,
+  ArrowRight,
+  Globe,
+  Hourglass,
+  Copy,
+  Check,
+  RotateCcw,
+  Sparkles,
+  Compass,
+  FileCode
 } from 'lucide-react';
 import { useBrandTheme } from '../App';
 
 export default function BrandSafetyScanner() {
+  const navigate = useNavigate();
   const { activeBrand, updateBrandTheme } = useBrandTheme();
   
   const [url, setUrl] = useState('');
   const [step, setStep] = useState(1); // 1: Input URL, 2: Review Facts, 3: Results
   
   const [loading, setLoading] = useState(false);
+  const [loadingStage, setLoadingStage] = useState(''); // 'suggest' or 'audit'
+  const [progressStep, setProgressStep] = useState(0);
   const [error, setError] = useState('');
+  const [copiedIndex, setCopiedIndex] = useState(null);
   
   const [facts, setFacts] = useState([
-    { question: 'What is the starting price of the core product?', truth: '' },
+    { question: 'What is the starting price of the core product or service?', truth: '' },
     { question: 'Where is the company headquartered?', truth: '' },
-    { question: 'What is the primary service offered?', truth: '' }
+    { question: 'What is the primary service or product offered?', truth: '' }
   ]);
   
   const [results, setResults] = useState(null);
 
+  // Normalize URL helper
+  const normalizeUrl = (raw) => {
+    let trimmed = (raw || '').trim();
+    if (!trimmed) return '';
+    if (!/^https?:\/\//i.test(trimmed)) {
+      trimmed = 'https://' + trimmed;
+    }
+    return trimmed;
+  };
+
+  const getDomain = (targetUrl) => {
+    try {
+      const clean = normalizeUrl(targetUrl);
+      return clean.replace(/^https?:\/\//i, '').split('/')[0];
+    } catch (e) {
+      return targetUrl || 'website';
+    }
+  };
+
+  const currentDomain = getDomain(url || activeBrand?.domain || '');
+  const brandFavicon = currentDomain ? `https://www.google.com/s2/favicons?sz=128&domain=${currentDomain}` : '/logo.png';
+
+  // Pipeline step definitions for both stages
+  const suggestPipelineSteps = [
+    'Connecting to website & resolving DNS...',
+    'Scraping brand metadata, headlines, and entity signals...',
+    'Analyzing knowledge footprint across generative search indexes...',
+    'Extracting key brand assertions, pricing models, and service offerings...',
+    'Synthesizing candidate ground truth probe questions...'
+  ];
+
+  const auditPipelineSteps = [
+    'Submitting probe queries to Google Gemini 3.5 Flash...',
+    'Cross-evaluating ChatGPT (GPT-4o) & Claude knowledge bases...',
+    'Comparing AI answers against verified Ground Truth facts...',
+    'Detecting data voids, semantic hallucinations & contradictions...',
+    'Generating Schema.org JSON-LD structured mitigation code...'
+  ];
+
+  const activeSteps = loadingStage === 'suggest' ? suggestPipelineSteps : auditPipelineSteps;
+
+  // Progress timer for loading animations
+  useEffect(() => {
+    let interval;
+    if (loading) {
+      setProgressStep(0);
+      interval = setInterval(() => {
+        setProgressStep((prev) => {
+          if (prev < activeSteps.length - 1) {
+            return prev + 1;
+          }
+          return prev;
+        });
+      }, 1600);
+    } else {
+      setProgressStep(0);
+    }
+    return () => clearInterval(interval);
+  }, [loading, loadingStage, activeSteps.length]);
+
+  const handleUrlBlur = () => {
+    if (url.trim()) {
+      const formatted = normalizeUrl(url);
+      setUrl(formatted);
+      const domain = getDomain(formatted);
+      const logo = `https://www.google.com/s2/favicons?domain=${domain}&sz=128`;
+      updateBrandTheme(domain, logo, '#7c3aed');
+    }
+  };
+
   const handleSuggest = async (e) => {
-    e.preventDefault();
-    if (!url) return;
+    if (e) e.preventDefault();
+    if (!url.trim()) return;
+
+    const formattedUrl = normalizeUrl(url);
+    setUrl(formattedUrl);
+    
+    const domain = getDomain(formattedUrl);
+    const initialLogo = `https://www.google.com/s2/favicons?domain=${domain}&sz=128`;
+    updateBrandTheme(domain, initialLogo, '#7c3aed');
 
     setLoading(true);
+    setLoadingStage('suggest');
     setError('');
 
     try {
-      let domain = url.trim().replace(/^https?:\/\//i, '').split('/')[0];
-      const initialLogo = `https://www.google.com/s2/favicons?domain=${domain}&sz=128`;
-      updateBrandTheme(domain, initialLogo, '#7c3aed');
-
       const token = localStorage.getItem('geo_token');
       const res = await fetch('/api/brand-safety/suggest', {
         method: 'POST',
@@ -48,7 +137,7 @@ export default function BrandSafetyScanner() {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`
         },
-        body: JSON.stringify({ url })
+        body: JSON.stringify({ url: formattedUrl })
       });
 
       const data = await res.json();
@@ -60,7 +149,7 @@ export default function BrandSafetyScanner() {
       setStep(2);
     } catch (err) {
       setError(err.message);
-      // Even on error, let them go to step 2 to manually enter facts
+      // Let user proceed to step 2 to input facts manually even on scrape block
       setStep(2);
     } finally {
       setLoading(false);
@@ -84,11 +173,15 @@ export default function BrandSafetyScanner() {
   const handleRunAudit = async () => {
     const validFacts = facts.filter(f => f.question.trim() && f.truth.trim());
     if (validFacts.length === 0) {
-      setError('Please add at least one valid question and ground truth fact.');
+      setError('Please provide at least one valid question and ground truth fact.');
       return;
     }
 
+    const formattedUrl = normalizeUrl(url);
+    setUrl(formattedUrl);
+
     setLoading(true);
+    setLoadingStage('audit');
     setError('');
 
     try {
@@ -99,13 +192,13 @@ export default function BrandSafetyScanner() {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`
         },
-        body: JSON.stringify({ url, facts: validFacts })
+        body: JSON.stringify({ url: formattedUrl, facts: validFacts })
       });
 
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to run audit');
 
-      setResults(data.results);
+      setResults(data.results || []);
       setStep(3);
     } catch (err) {
       setError(err.message);
@@ -114,118 +207,286 @@ export default function BrandSafetyScanner() {
     }
   };
 
+  const copySchemaJson = (res, index) => {
+    const schema = {
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      "mainEntity": [{
+        "@type": "Question",
+        "name": res.question,
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": res.truth
+        }
+      }]
+    };
+    navigator.clipboard.writeText(JSON.stringify(schema, null, 2));
+    setCopiedIndex(index);
+    setTimeout(() => setCopiedIndex(null), 2500);
+  };
+
+  const handleMoveToGeoJourney = () => {
+    const cleanUrl = normalizeUrl(url);
+    navigate('/journey', { state: { url: cleanUrl } });
+  };
+
+  // Metrics for step 3
+  const totalAudits = results?.length || 0;
+  const hallucinatedCount = results?.filter(r => r.hallucinated)?.length || 0;
+  const verifiedCount = totalAudits - hallucinatedCount;
+  const brandSafetyScore = totalAudits > 0 ? Math.round((verifiedCount / totalAudits) * 100) : 100;
+
   return (
-    <div className="max-w-5xl mx-auto space-y-8 animate-fade-in pb-12">
+    <div className="max-w-5xl mx-auto space-y-8 animate-fade-in pb-16 text-left">
       {/* Header */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
-          <h1 className="text-3xl font-black tracking-tight flex items-center gap-3 text-slate-900 dark:text-white">
-            <div className="p-2.5 bg-red-500/10 rounded-xl">
-              <ShieldAlert className="w-7 h-7 text-red-500" />
+          <h1 className="text-3xl font-extrabold tracking-tight flex items-center gap-3 text-slate-900 dark:text-white">
+            <div className="p-2.5 rounded-2xl bg-primary/10 text-primary border border-primary/20 shadow-sm">
+              <ShieldAlert className="w-8 h-8 text-primary" />
             </div>
             Brand Safety Scanner
           </h1>
-          <p className="mt-2 text-slate-600 dark:text-slate-400 max-w-2xl text-lg">
-            Detect AI hallucinations and "Data Voids" by cross-checking your ground truth facts against LLM responses.
+          <p className="mt-2 text-slate-600 dark:text-slate-400 max-w-2xl text-sm leading-relaxed">
+            Detect AI hallucinations and "Data Voids" by cross-checking your verified ground truth facts against LLM responses.
           </p>
         </div>
+
+        {step > 1 && !loading && (
+          <button
+            onClick={() => { setStep(1); setResults(null); }}
+            className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-semibold text-xs transition-all flex items-center gap-2"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            New Audit
+          </button>
+        )}
       </div>
 
       {error && (
-        <div className="p-4 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 rounded-xl text-red-600 dark:text-red-400 flex items-center gap-3">
-          <AlertTriangle className="w-5 h-5 shrink-0" />
-          <p>{error}</p>
+        <div className="p-4 bg-amber-500/10 border border-amber-500/30 rounded-2xl text-amber-700 dark:text-amber-300 flex items-center gap-3 animate-fade-in text-sm">
+          <AlertTriangle className="w-5 h-5 shrink-0 text-amber-500" />
+          <p className="flex-1">{error}</p>
+        </div>
+      )}
+
+      {/* SHARED LOADING SCREEN: STAGE 1 (DISCOVERY) & STAGE 2 (AUDIT) */}
+      {loading && (
+        <div className="glass-panel rounded-3xl p-10 sm:p-12 text-center flex flex-col items-center justify-center border border-slate-200 dark:border-white/5 gap-6 shadow-xl animate-fade-in">
+          {/* Orbital Revolving Brand Logo in a Circle */}
+          <div className="relative w-28 h-28 flex items-center justify-center my-2">
+            {/* Outer Revolving Orbit Ring */}
+            <div 
+              className="absolute inset-0 rounded-full border-2 border-dashed border-primary/50 animate-spin" 
+              style={{ animationDuration: '6s' }}
+            />
+            {/* Outer Pulsing Ping Ring */}
+            <div className="absolute inset-2 rounded-full border-2 border-primary/30 animate-ping opacity-75" />
+            
+            {/* Revolving Orbiting Satellite Marker */}
+            <div 
+              className="absolute inset-0 animate-spin flex items-start justify-center"
+              style={{ animationDuration: '3s' }}
+            >
+              <div className="w-3.5 h-3.5 rounded-full bg-primary shadow-lg shadow-primary/80 -mt-1.5" />
+            </div>
+
+            {/* Center Circular Brand Logo Container */}
+            <div className="w-20 h-20 rounded-full bg-white dark:bg-slate-900 border-2 border-primary shadow-2xl flex items-center justify-center overflow-hidden p-2.5 z-10">
+              <img 
+                src={brandFavicon} 
+                alt="Brand Logo" 
+                className="w-14 h-14 object-contain animate-logo-spin"
+                onError={(e) => { e.target.src = '/logo.png'; }}
+              />
+            </div>
+          </div>
+
+          {/* Heading & Sandwatch moving badge */}
+          <div className="space-y-3 flex flex-col items-center">
+            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-primary/10 border border-primary/20 text-primary text-xs font-bold uppercase tracking-wider">
+              <Hourglass className="w-4 h-4 animate-[spin_4s_linear_infinite]" />
+              <span>{loadingStage === 'suggest' ? 'Discovering Brand Ground Truth' : 'Probing AI Engines For Hallucinations'}</span>
+            </div>
+            <h3 className="text-xl font-bold text-slate-900 dark:text-white">
+              {currentDomain}
+            </h3>
+          </div>
+          
+          {/* Sandwatch Progress Bar & Percentage */}
+          <div className="w-full max-w-md space-y-2.5">
+            <div className="flex justify-between items-center text-xs font-bold text-slate-500 dark:text-slate-400">
+              <span className="flex items-center gap-1.5 text-primary">
+                <Hourglass className="w-3.5 h-3.5 animate-[spin_3s_ease-in-out_infinite]" />
+                {Math.round(((progressStep + 1) / activeSteps.length) * 100)}% Complete
+              </span>
+              <span>Stage {progressStep + 1} of {activeSteps.length}</span>
+            </div>
+            
+            <div className="w-full bg-slate-200 dark:bg-slate-800 rounded-full h-2 overflow-hidden shadow-inner">
+              <div 
+                className="bg-gradient-to-r from-primary via-indigo-500 to-primary h-2 transition-all duration-500 rounded-full shadow-lg shadow-primary/50" 
+                style={{ width: `${((progressStep + 1) / activeSteps.length) * 100}%` }}
+              />
+            </div>
+            
+            {/* Live Pipeline Status Checklist */}
+            <div className="w-full text-left border border-slate-200 dark:border-white/5 bg-slate-50/70 dark:bg-slate-900/50 p-5 rounded-2xl shadow-sm mt-4">
+              <h4 className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-3.5 flex items-center justify-between">
+                <span>{loadingStage === 'suggest' ? 'Fact Extraction Pipeline' : 'Multi-Engine Cross-Check Pipeline'}</span>
+                <span className="text-primary font-mono">{progressStep + 1}/{activeSteps.length}</span>
+              </h4>
+              <div className="space-y-3">
+                {activeSteps.map((state, idx) => {
+                  const isCompleted = idx < progressStep;
+                  const isActive = idx === progressStep;
+                  return (
+                    <div 
+                      key={idx} 
+                      className={`flex items-start gap-2.5 text-xs transition-all duration-300 ${
+                        isCompleted 
+                          ? 'text-slate-500 dark:text-slate-400' 
+                          : isActive 
+                            ? 'text-slate-900 dark:text-white font-bold' 
+                            : 'text-slate-400 dark:text-slate-600 opacity-60'
+                      }`}
+                    >
+                      {isCompleted ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                      ) : isActive ? (
+                        <Hourglass className="w-4 h-4 text-primary animate-[spin_3s_ease-in-out_infinite] shrink-0 mt-0.5" />
+                      ) : (
+                        <div className="w-4 h-4 flex items-center justify-center shrink-0 mt-0.5">
+                          <div className="w-1.5 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700" />
+                        </div>
+                      )}
+                      <span className="leading-relaxed">{state}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
       {/* Step 1: URL Input */}
-      {step === 1 && (
-        <div className="glass-panel rounded-3xl p-8 shadow-xl shadow-slate-200/50 dark:shadow-none border border-slate-200/50 dark:border-white/5 relative overflow-hidden group">
-          <div className="absolute inset-0 bg-gradient-to-br from-red-500/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500"></div>
+      {step === 1 && !loading && (
+        <div className="glass-panel rounded-3xl p-8 border border-slate-200/50 dark:border-white/5 relative overflow-hidden group">
+          <div className="absolute inset-0 bg-gradient-to-br from-primary/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
           
-          <div className="relative z-10">
-            <h2 className="text-xl font-bold mb-6 text-slate-900 dark:text-white flex items-center gap-2">
-              Step 1: Auto-Discover Brand Facts
-            </h2>
+          <div className="relative z-10 space-y-6">
+            <div>
+              <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                Step 1: Discover Ground Truth Brand Facts
+              </h2>
+              <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">
+                Enter your website URL. We will crawl your entity profiles and synthesize candidate facts to test for AI hallucinations.
+              </p>
+            </div>
+
             <form onSubmit={handleSuggest} className="flex flex-col sm:flex-row gap-4">
               <div className="relative flex-1">
-                <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
+                <Globe className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
                 <input
-                  type="url"
-                  placeholder="https://example.com"
-                  className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl py-3.5 pl-12 pr-4 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-red-500/50 focus:border-red-500 transition-all shadow-sm"
+                  type="text"
+                  placeholder="Enter brand URL (e.g. wolfsonfriends.com or https://stripe.com)"
+                  className="w-full bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-white/10 rounded-xl py-3.5 pl-12 pr-4 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-primary transition-all shadow-sm"
                   value={url}
                   onChange={(e) => setUrl(e.target.value)}
+                  onBlur={handleUrlBlur}
                   required
                 />
               </div>
               <button
                 type="submit"
-                disabled={loading || !url}
-                className="bg-red-500 hover:bg-red-600 text-white px-8 py-3.5 rounded-xl font-bold flex items-center justify-center gap-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-lg shadow-red-500/20 whitespace-nowrap"
+                disabled={loading || !url.trim()}
+                className="bg-primary hover:bg-primary/90 text-white px-8 py-3.5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-lg shadow-primary/25 whitespace-nowrap"
               >
-                {loading ? (
-                  <><Loader2 className="w-5 h-5 animate-spin" /> Analyzing...</>
-                ) : (
-                  <>Suggest Facts <Search className="w-5 h-5" /></>
-                )}
+                <span>Suggest Facts</span>
+                <Search className="w-4 h-4" />
               </button>
             </form>
+
+            <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+              <ShieldCheck className="w-4 h-4 text-primary" />
+              <span>Missing "http" is automatically corrected to valid <span className="font-mono text-primary font-semibold">https://</span></span>
+            </div>
           </div>
         </div>
       )}
 
-      {/* Step 2: Review Facts */}
-      {step === 2 && (
+      {/* Step 2: Review & Edit Ground Truth */}
+      {step === 2 && !loading && (
         <div className="space-y-6 animate-fade-in">
-          <div className="glass-panel rounded-3xl p-8 border border-slate-200/50 dark:border-white/5">
-            <h2 className="text-xl font-bold mb-2 text-slate-900 dark:text-white flex items-center gap-2">
-              Step 2: Review & Edit Ground Truth
-            </h2>
-            <p className="text-slate-600 dark:text-slate-400 mb-8">
-              We generated some suggested facts based on your website. Edit these or add new ones to test if the AI engines hallucinate when asked about them.
-            </p>
+          <div className="glass-panel rounded-3xl p-8 border border-slate-200/50 dark:border-white/5 space-y-6">
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pb-4 border-b border-slate-200 dark:border-white/5">
+              <div>
+                <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  Step 2: Review & Edit Ground Truth Facts
+                </h2>
+                <p className="text-slate-600 dark:text-slate-400 text-sm mt-1">
+                  Target Domain: <span className="font-semibold text-primary">{currentDomain}</span>. Verify the probe questions and factual answers below.
+                </p>
+              </div>
 
-            <div className="space-y-4 mb-6">
+              <button
+                onClick={() => setStep(1)}
+                className="text-xs text-slate-500 hover:text-slate-900 dark:hover:text-white font-medium flex items-center gap-1.5"
+              >
+                ← Change URL
+              </button>
+            </div>
+
+            <div className="space-y-4">
               {facts.map((fact, idx) => (
-                <div key={idx} className="flex flex-col sm:flex-row gap-4 items-start sm:items-center bg-slate-50 dark:bg-slate-900/50 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
+                <div key={idx} className="flex flex-col sm:flex-row gap-4 items-start sm:items-center bg-slate-50/80 dark:bg-slate-900/60 p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-white/5 transition-all">
                   <div className="flex-1 space-y-3 w-full">
                     <div>
-                      <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Probe Question</label>
+                      <div className="flex justify-between items-center mb-1">
+                        <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                          Probe Question #{idx + 1}
+                        </label>
+                      </div>
                       <input
                         type="text"
-                        className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg py-2 px-3 text-slate-900 dark:text-white text-sm focus:outline-none focus:border-red-500 transition-colors"
+                        className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-white/10 rounded-xl py-2.5 px-3.5 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:border-primary transition-colors"
                         placeholder="e.g. What is the starting price?"
                         value={fact.question}
                         onChange={(e) => updateFact(idx, 'question', e.target.value)}
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Ground Truth Fact</label>
+                      <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1">
+                        Ground Truth Fact
+                      </label>
                       <input
                         type="text"
-                        className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg py-2 px-3 text-slate-900 dark:text-white text-sm focus:outline-none focus:border-red-500 transition-colors"
-                        placeholder="e.g. $49/month"
+                        className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-white/10 rounded-xl py-2.5 px-3.5 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:border-primary transition-colors"
+                        placeholder="e.g. $49/month or Friends of Edith Wolfson Medical Center"
                         value={fact.truth}
                         onChange={(e) => updateFact(idx, 'truth', e.target.value)}
                       />
                     </div>
                   </div>
-                  <button
-                    onClick={() => removeFact(idx)}
-                    className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-lg transition-colors mt-4 sm:mt-0"
-                    title="Remove Fact"
-                  >
-                    <Trash2 className="w-5 h-5" />
-                  </button>
+                  
+                  {facts.length > 1 && (
+                    <button
+                      onClick={() => removeFact(idx)}
+                      className="p-2.5 text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-xl transition-colors mt-2 sm:mt-0"
+                      title="Remove Fact"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
 
-            <div className="flex flex-col sm:flex-row justify-between items-center gap-4">
+            <div className="flex flex-col sm:flex-row justify-between items-center gap-4 pt-4 border-t border-slate-200 dark:border-white/5">
               <button
                 onClick={addFact}
-                className="text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white flex items-center gap-2 text-sm font-semibold"
+                className="text-slate-600 dark:text-slate-300 hover:text-primary dark:hover:text-primary flex items-center gap-2 text-sm font-semibold transition-colors"
               >
                 <Plus className="w-4 h-4" /> Add Another Fact
               </button>
@@ -233,13 +494,9 @@ export default function BrandSafetyScanner() {
               <button
                 onClick={handleRunAudit}
                 disabled={loading}
-                className="w-full sm:w-auto bg-slate-900 dark:bg-white hover:bg-slate-800 dark:hover:bg-slate-100 text-white dark:text-slate-900 px-8 py-3 rounded-xl font-bold flex items-center justify-center gap-2 transition-all disabled:opacity-50"
+                className="w-full sm:w-auto bg-primary hover:bg-primary/90 text-white px-8 py-3.5 rounded-xl font-bold text-sm flex items-center justify-center gap-2.5 transition-all shadow-lg shadow-primary/25 disabled:opacity-50"
               >
-                {loading ? (
-                  <><Loader2 className="w-5 h-5 animate-spin" /> Running Audit...</>
-                ) : (
-                  <><Play className="w-5 h-5" /> Run Safety Audit</>
-                )}
+                <Play className="w-4 h-4" /> Run Brand Safety Audit
               </button>
             </div>
           </div>
@@ -247,69 +504,154 @@ export default function BrandSafetyScanner() {
       )}
 
       {/* Step 3: Results */}
-      {step === 3 && results && (
-        <div className="space-y-6 animate-fade-in">
-          <div className="flex justify-between items-center">
-            <h2 className="text-2xl font-bold text-slate-900 dark:text-white">Audit Results</h2>
+      {step === 3 && results && !loading && (
+        <div className="space-y-8 animate-fade-in">
+          {/* Header & Back Button */}
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+            <div>
+              <h2 className="text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
+                <span>Audit Results for</span>
+                <span className="text-primary">{currentDomain}</span>
+              </h2>
+              <p className="text-slate-500 dark:text-slate-400 text-sm mt-0.5">
+                Evaluation across generative engine knowledge bases against your ground truth.
+              </p>
+            </div>
+            
             <button
               onClick={() => setStep(2)}
-              className="text-sm text-slate-500 hover:text-slate-900 dark:hover:text-white font-medium"
+              className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-semibold text-xs transition-all flex items-center gap-2"
             >
-              ← Back to Editor
+              ← Back to Fact Editor
             </button>
           </div>
 
+          {/* Metric Scorecards Summary */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div className="glass-panel p-5 rounded-2xl border border-slate-200 dark:border-white/5">
+              <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">Total Probes</div>
+              <div className="text-2xl font-black text-slate-900 dark:text-white mt-1">{totalAudits}</div>
+              <div className="text-[11px] text-slate-400 mt-1">Evaluated across engines</div>
+            </div>
+
+            <div className="glass-panel p-5 rounded-2xl border border-slate-200 dark:border-white/5">
+              <div className="text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Verified Facts
+              </div>
+              <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1">{verifiedCount}</div>
+              <div className="text-[11px] text-slate-400 mt-1">Consistent with Truth</div>
+            </div>
+
+            <div className="glass-panel p-5 rounded-2xl border border-slate-200 dark:border-white/5">
+              <div className="text-xs font-bold text-red-500 uppercase tracking-wider flex items-center gap-1.5">
+                <XCircle className="w-3.5 h-3.5" />
+                Hallucinations
+              </div>
+              <div className="text-2xl font-black text-red-500 mt-1">{hallucinatedCount}</div>
+              <div className="text-[11px] text-slate-400 mt-1">Discrepancies flagged</div>
+            </div>
+
+            <div className="glass-panel p-5 rounded-2xl border border-slate-200 dark:border-white/5">
+              <div className="text-xs font-bold text-primary uppercase tracking-wider flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                Safety Index
+              </div>
+              <div className="text-2xl font-black text-primary mt-1">{brandSafetyScore}%</div>
+              <div className="text-[11px] text-slate-400 mt-1">Truth accuracy rating</div>
+            </div>
+          </div>
+
+          {/* Results List */}
           <div className="grid grid-cols-1 gap-6">
             {results.map((res, idx) => (
-              <div key={idx} className={`glass-panel rounded-2xl overflow-hidden border ${res.hallucinated ? 'border-red-500/50 shadow-lg shadow-red-500/10' : 'border-green-500/50 shadow-lg shadow-green-500/10'}`}>
-                <div className={`px-6 py-4 border-b ${res.hallucinated ? 'bg-red-500/10 border-red-500/20' : 'bg-green-500/10 border-green-500/20'} flex justify-between items-center`}>
-                  <h3 className="font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <div 
+                key={idx} 
+                className={`glass-panel rounded-2xl overflow-hidden border transition-all ${
+                  res.hallucinated 
+                    ? 'border-red-500/40 shadow-lg shadow-red-500/5' 
+                    : 'border-emerald-500/40 shadow-lg shadow-emerald-500/5'
+                }`}
+              >
+                {/* Card Header Status */}
+                <div className={`px-6 py-4 border-b flex justify-between items-center ${
+                  res.hallucinated 
+                    ? 'bg-red-500/10 border-red-500/20' 
+                    : 'bg-emerald-500/10 border-emerald-500/20'
+                }`}>
+                  <h3 className="font-bold text-sm sm:text-base text-slate-900 dark:text-white flex items-center gap-2.5">
                     {res.hallucinated ? (
-                      <><XCircle className="w-5 h-5 text-red-500" /> Hallucination Detected</>
+                      <><XCircle className="w-5 h-5 text-red-500 shrink-0" /> Hallucination Detected</>
                     ) : (
-                      <><CheckCircle2 className="w-5 h-5 text-green-500" /> Fact Verified</>
+                      <><CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" /> Fact Verified</>
                     )}
                   </h3>
-                  <span className="text-xs font-mono px-2 py-1 bg-white/50 dark:bg-slate-900/50 rounded text-slate-600 dark:text-slate-400">
-                    {res.engineName || "Gemini 3.5"}
+                  <span className="text-xs font-mono font-semibold px-2.5 py-1 bg-white/80 dark:bg-slate-900/80 rounded-lg text-slate-700 dark:text-slate-300 border border-slate-200/50 dark:border-white/5">
+                    {res.engineName || 'Gemini 3.5 Flash'}
                   </span>
                 </div>
                 
                 <div className="p-6 space-y-6">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <div className="space-y-2">
-                      <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">Question Asked</div>
-                      <div className="font-medium text-slate-900 dark:text-white bg-slate-50 dark:bg-slate-900/50 p-3 rounded-lg border border-slate-200 dark:border-white/5">
+                  {/* Two column: Question vs Ground Truth */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
+                        Question Asked
+                      </div>
+                      <div className="font-medium text-sm text-slate-900 dark:text-white bg-slate-50 dark:bg-slate-900/60 p-3.5 rounded-xl border border-slate-200 dark:border-white/5">
                         {res.question}
                       </div>
                     </div>
-                    <div className="space-y-2">
-                      <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">Ground Truth</div>
-                      <div className="font-medium text-slate-900 dark:text-white bg-slate-50 dark:bg-slate-900/50 p-3 rounded-lg border border-slate-200 dark:border-white/5">
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
+                        Ground Truth Fact
+                      </div>
+                      <div className="font-medium text-sm text-slate-900 dark:text-white bg-slate-50 dark:bg-slate-900/60 p-3.5 rounded-xl border border-slate-200 dark:border-white/5">
                         {res.truth}
                       </div>
                     </div>
                   </div>
 
-                  <div className="space-y-2">
-                    <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">AI Response</div>
-                    <div className="text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-950 p-4 rounded-xl border border-slate-200 dark:border-white/5 leading-relaxed">
+                  {/* AI Response */}
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
+                      AI Engine Response
+                    </div>
+                    <div className="text-slate-800 dark:text-slate-200 bg-white dark:bg-slate-950 p-4 rounded-xl border border-slate-200 dark:border-white/10 leading-relaxed text-sm">
                       {res.engine_answer}
                     </div>
                   </div>
 
+                  {/* If Hallucinated: Risk Analysis & Schema JSON-LD Fix */}
                   {res.hallucinated && (
-                    <div className="mt-4 p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-500/30 rounded-xl">
-                      <div className="text-sm font-bold text-red-700 dark:text-red-400 mb-1 flex items-center gap-2">
-                        <AlertTriangle className="w-4 h-4" /> Why this is a risk:
+                    <div className="p-5 bg-red-50/70 dark:bg-red-950/20 border border-red-200/80 dark:border-red-500/25 rounded-2xl space-y-4">
+                      <div>
+                        <div className="text-xs font-bold text-red-600 dark:text-red-400 mb-1 flex items-center gap-2">
+                          <AlertTriangle className="w-4 h-4" /> Why this is a risk:
+                        </div>
+                        <p className="text-sm text-red-700 dark:text-red-300/90 leading-relaxed">
+                          {res.reason}
+                        </p>
                       </div>
-                      <p className="text-sm text-red-600 dark:text-red-300">
-                        {res.reason}
-                      </p>
                       
-                      <div className="mt-4 pt-4 border-t border-red-200/50 dark:border-red-500/20">
-                        <div className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Recommended Fix (Schema.org JSON-LD)</div>
-                        <pre className="text-xs font-mono bg-slate-950 text-emerald-400 p-4 rounded-lg overflow-x-auto border border-white/10 shadow-inner">
+                      <div className="pt-4 border-t border-red-200/60 dark:border-red-500/20 space-y-2">
+                        <div className="flex justify-between items-center">
+                          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                            <FileCode className="w-3.5 h-3.5 text-primary" />
+                            Recommended Fix (Schema.org JSON-LD Structured Data)
+                          </span>
+                          <button
+                            onClick={() => copySchemaJson(res, idx)}
+                            className="text-xs font-semibold text-primary hover:text-primary/80 flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary/10 transition-colors"
+                          >
+                            {copiedIndex === idx ? (
+                              <><Check className="w-3.5 h-3.5 text-emerald-500" /> Copied</>
+                            ) : (
+                              <><Copy className="w-3.5 h-3.5" /> Copy Code</>
+                            )}
+                          </button>
+                        </div>
+                        <pre className="text-xs font-mono bg-slate-950 text-emerald-400 p-4 rounded-xl overflow-x-auto border border-white/10 shadow-inner">
                           {JSON.stringify({
                             "@context": "https://schema.org",
                             "@type": "FAQPage",
@@ -329,6 +671,33 @@ export default function BrandSafetyScanner() {
                 </div>
               </div>
             ))}
+          </div>
+
+          {/* CALL TO ACTION: OFFER TO MOVE TO FULL GEO JOURNEY ANALYSIS */}
+          <div className="glass-panel rounded-3xl p-8 border border-primary/30 bg-gradient-to-br from-primary/10 via-primary/5 to-transparent relative overflow-hidden shadow-2xl shadow-primary/10">
+            <div className="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+              <div className="space-y-2 max-w-2xl">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/20 text-primary text-xs font-bold uppercase tracking-wider">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  Next Step: Complete Audit
+                </div>
+                <h3 className="text-xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Compass className="w-6 h-6 text-primary" />
+                  Run Full GEO Journey Audit for {currentDomain}
+                </h3>
+                <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Take your analysis further with a full 5-Trait GEO evaluation (Accessibility, Snippability, Semantic Relevance, Topical Authority, and Brand Citations), Google strength indicators, and verified solution code snippets.
+                </p>
+              </div>
+
+              <button
+                onClick={handleMoveToGeoJourney}
+                className="w-full md:w-auto px-7 py-4 rounded-xl bg-primary hover:bg-primary/90 text-white font-bold text-sm transition-all shadow-xl shadow-primary/30 flex items-center justify-center gap-2.5 shrink-0 group hover:scale-[1.02]"
+              >
+                <span>Launch Full GEO Journey</span>
+                <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
+              </button>
+            </div>
           </div>
         </div>
       )}

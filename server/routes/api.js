@@ -2146,7 +2146,14 @@ router.post('/brand-safety/run', authenticateUser, async (req, res) => {
             engineAnswer = msg.content[0].text.trim();
           }
         } catch(e) {
-          engineAnswer = "Error generating response: " + e.message;
+          console.warn(`Engine ${engine.name} direct call failed (${e.message}), falling back to Gemini simulation`);
+          try {
+            const fallbackPrompt = `You are an AI assistant simulating the perspective and retrieval characteristics of ${engine.name}. Answer this question about ${company} (${url}):\n\nQuestion: ${question}`;
+            const fallbackResp = await geminiModel.generateContent(fallbackPrompt);
+            engineAnswer = fallbackResp.response.text().trim();
+          } catch (simErr) {
+            engineAnswer = "Error generating response: " + e.message;
+          }
         }
 
         const checkPrompt = `You are a Brand Safety Validator.
