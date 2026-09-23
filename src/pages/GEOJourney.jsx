@@ -742,7 +742,7 @@ export default function GEOJourney() {
                <div className="flex justify-between items-center mb-4 border-b border-green-500/30 pb-2">
                  <span className="font-bold uppercase tracking-widest text-green-500 flex items-center gap-2"><Cpu className="w-4 h-4"/> RAW LLM PAYLOAD VIEW</span>
                </div>
-               <pre className="whitespace-pre-wrap break-words leading-relaxed">{result.meta.live_signals ? JSON.stringify(result.meta.live_signals, null, 2) : "// Machine Vision payload is only available for freshly run audits. \n// Please click 'Trigger Audit' again to capture live signals for this domain."}</pre>
+               <pre className="whitespace-pre-wrap break-words leading-relaxed">{result.meta?.live_signals ? JSON.stringify(result.meta.live_signals, null, 2) : (result.meta?.crawling_issues && result.meta.crawling_issues.length > 0) ? `// Machine Vision Scraper Blocked By Website Firewall\n// Details: ${JSON.stringify(result.meta.crawling_issues, null, 2)}\n//\n// The site rejected the automated crawler (HTTP 403 / Cloudflare).\n// AI engines will fall back to using their base training memory and simulated intelligence for this audit.` : "// Machine Vision payload is only available for freshly run audits. \n// Please click 'Trigger Audit' again to capture live signals for this domain."}</pre>
              </div>
           )}
 
