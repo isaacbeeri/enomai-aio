@@ -2047,7 +2047,7 @@ router.post('/brand-safety/suggest', authenticateUser, async (req, res) => {
     }
 
     const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || '');
-    const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+    const model = genAI.getGenerativeModel({ model: "gemini-3.5-flash" });
 
     const prompt = `You are an expert brand analyst. Based on the following website content for ${url} (${meta.company_name}), generate 3 specific "Ground Truth" facts that a customer might ask about the brand.
 These will be used to test if AI engines hallucinate. Good topics: Core pricing, primary feature, headquarters/location, or main value proposition.
@@ -2110,13 +2110,13 @@ router.post('/brand-safety/run', authenticateUser, async (req, res) => {
       const truth = fact.truth;
 
       const enginesToRun = [
-        { name: 'Gemini 1.5 Flash', type: 'gemini' }
+        { name: 'Gemini 3.5 Flash', type: 'gemini' }
       ];
       if (OpenAI && process.env.OPENAI_API_KEY) enginesToRun.push({ name: 'ChatGPT (GPT-4o)', type: 'openai' });
       if (Anthropic && process.env.ANTHROPIC_API_KEY) enginesToRun.push({ name: 'Claude 3.5', type: 'anthropic' });
 
       const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || '');
-      const geminiModel = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+      const geminiModel = genAI.getGenerativeModel({ model: "gemini-3.5-flash" });
 
       for (const engine of enginesToRun) {
         let engineAnswer = "";
