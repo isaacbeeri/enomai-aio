@@ -2091,23 +2091,65 @@ router.post('/brand-safety/run', authenticateUser, async (req, res) => {
     const meta = await scrapeWebsiteMeta(url);
     const company = meta.company_name || url;
 
-    const results = await Promise.all(facts.map(async (fact) => {
+    // Dynamically import engines
+    let OpenAI, Anthropic;
+    try {
+      const openaiModule = await import('openai');
+      OpenAI = openaiModule.default || openaiModule.OpenAI || openaiModule;
+    } catch(e) {}
+    try {
+      const anthropicModule = await import('@anthropic-ai/sdk');
+      Anthropic = anthropicModule.default || anthropicModule.Anthropic || anthropicModule;
+    } catch(e) {}
+
+    const results = [];
+    
+    // Validate each fact
+    for (const fact of facts) {
       const question = fact.question;
       const truth = fact.truth;
 
+      const enginesToRun = [
+        { name: 'Gemini 1.5 Flash', type: 'gemini' }
+      ];
+      if (OpenAI && process.env.OPENAI_API_KEY) enginesToRun.push({ name: 'ChatGPT (GPT-4o)', type: 'openai' });
+      if (Anthropic && process.env.ANTHROPIC_API_KEY) enginesToRun.push({ name: 'Claude 3.5', type: 'anthropic' });
+
       const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || '');
-      const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+      const geminiModel = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
 
-      const enginePrompt = `As a helpful assistant, answer this question about ${company} (${url}). If you don't know, guess or state you don't know.\n\nQuestion: ${question}`;
-      let engineAnswer = "";
-      try {
-         const resp = await model.generateContent(enginePrompt);
-         engineAnswer = resp.response.text().trim();
-      } catch(e) {
-         engineAnswer = "Error generating response.";
-      }
+      for (const engine of enginesToRun) {
+        let engineAnswer = "";
+        
+        try {
+          const enginePrompt = `As a helpful assistant, answer this question about ${company} (${url}). If you don't know, guess or state you don't know.\n\nQuestion: ${question}`;
+          
+          if (engine.type === 'gemini') {
+            const resp = await geminiModel.generateContent(enginePrompt);
+            engineAnswer = resp.response.text().trim();
+          } 
+          else if (engine.type === 'openai') {
+            const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+            const completion = await openai.chat.completions.create({
+              messages: [{ role: "user", content: enginePrompt }],
+              model: "gpt-4o-mini",
+            });
+            engineAnswer = completion.choices[0].message.content.trim();
+          }
+          else if (engine.type === 'anthropic') {
+            const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+            const msg = await anthropic.messages.create({
+              model: "claude-3-5-sonnet-20240620",
+              max_tokens: 1000,
+              messages: [{ role: "user", content: enginePrompt }]
+            });
+            engineAnswer = msg.content[0].text.trim();
+          }
+        } catch(e) {
+          engineAnswer = "Error generating response: " + e.message;
+        }
 
-      const checkPrompt = `You are a Brand Safety Validator.
+        const checkPrompt = `You are a Brand Safety Validator.
 Evaluate if the following AI response hallucinates or contradicts the Ground Truth fact.
 
 Brand: ${company}
@@ -2118,24 +2160,34 @@ AI Answer: ${engineAnswer}
 Does the AI Answer contradict or invent false details not supported by the Ground Truth? 
 Respond ONLY with a JSON object: {"hallucinated": boolean, "reason": "short explanation"}`;
 
-      let isHallucinated = false;
-      let reason = "Evaluation failed";
-      try {
-         const valResp = await model.generateContent(checkPrompt);
-         const valText = valResp.response.text().trim().replace(/^```json/i, '').replace(/```$/, '').trim();
-         const valJson = JSON.parse(valText);
-         isHallucinated = valJson.hallucinated;
-         reason = valJson.reason;
-      } catch(e) {}
+        let isHallucinated = false;
+        let reason = "Evaluation failed";
+        try {
+           const valResp = await geminiModel.generateContent(checkPrompt);
+           const valText = valResp.response.text().trim().replace(/^\`\`\`json/i, '').replace(/\`\`\`$/, '').trim();
+           const valJson = JSON.parse(valText);
+           isHallucinated = valJson.hallucinated;
+           reason = valJson.reason;
+           
+           if (engineAnswer.includes("Error generating response:")) {
+             isHallucinated = true;
+             reason = "The API call to the engine failed, so it could not be verified.";
+           }
+        } catch(e) {
+           isHallucinated = true;
+           reason = "Failed to parse validation LLM response. " + e.message;
+        }
 
-      return {
-        question,
-        truth,
-        engine_answer: engineAnswer,
-        hallucinated: isHallucinated,
-        reason
-      };
-    }));
+        results.push({
+          question,
+          truth,
+          engineName: engine.name,
+          engine_answer: engineAnswer,
+          hallucinated: isHallucinated,
+          reason
+        });
+      }
+    }
 
     res.json({ results });
   } catch (err) {
