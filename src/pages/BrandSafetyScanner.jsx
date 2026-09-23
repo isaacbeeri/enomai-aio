@@ -37,8 +37,8 @@ export default function BrandSafetyScanner() {
     setError('');
 
     try {
-      let domain = url.trim().replace(/^https?:\\/\\//i, '').split('/')[0];
-      const initialLogo = \`https://www.google.com/s2/favicons?domain=\${domain}&sz=128\`;
+      let domain = url.trim().replace(/^https?:\/\//i, '').split('/')[0];
+      const initialLogo = `https://www.google.com/s2/favicons?domain=${domain}&sz=128`;
       updateBrandTheme(domain, initialLogo, '#7c3aed');
 
       const token = localStorage.getItem('geo_token');
@@ -46,7 +46,7 @@ export default function BrandSafetyScanner() {
         method: 'POST',
         headers: { 
           'Content-Type': 'application/json',
-          'Authorization': \`Bearer \${token}\`
+          'Authorization': `Bearer ${token}`
         },
         body: JSON.stringify({ url })
       });
@@ -97,7 +97,7 @@ export default function BrandSafetyScanner() {
         method: 'POST',
         headers: { 
           'Content-Type': 'application/json',
-          'Authorization': \`Bearer \${token}\`
+          'Authorization': `Bearer ${token}`
         },
         body: JSON.stringify({ url, facts: validFacts })
       });
@@ -261,8 +261,8 @@ export default function BrandSafetyScanner() {
 
           <div className="grid grid-cols-1 gap-6">
             {results.map((res, idx) => (
-              <div key={idx} className={\`glass-panel rounded-2xl overflow-hidden border \${res.hallucinated ? 'border-red-500/50 shadow-lg shadow-red-500/10' : 'border-green-500/50 shadow-lg shadow-green-500/10'}\`}>
-                <div className={\`px-6 py-4 border-b \${res.hallucinated ? 'bg-red-500/10 border-red-500/20' : 'bg-green-500/10 border-green-500/20'} flex justify-between items-center\`}>
+              <div key={idx} className={`glass-panel rounded-2xl overflow-hidden border ${res.hallucinated ? 'border-red-500/50 shadow-lg shadow-red-500/10' : 'border-green-500/50 shadow-lg shadow-green-500/10'}`}>
+                <div className={`px-6 py-4 border-b ${res.hallucinated ? 'bg-red-500/10 border-red-500/20' : 'bg-green-500/10 border-green-500/20'} flex justify-between items-center`}>
                   <h3 className="font-bold text-slate-900 dark:text-white flex items-center gap-2">
                     {res.hallucinated ? (
                       <><XCircle className="w-5 h-5 text-red-500" /> Hallucination Detected</>
