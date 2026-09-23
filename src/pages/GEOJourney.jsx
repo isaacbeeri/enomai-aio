@@ -705,7 +705,7 @@ export default function GEOJourney() {
               src={logoUrl} 
               alt="Brand Logo" 
               className="w-20 h-20 rounded-2xl object-contain animate-logo-spin shadow-2xl shadow-primary/25 border-2 border-primary/20"
-              onError={(e) => { e.target.src = '/favicon.ico'; }}
+              onError={(e) => { e.target.onerror = null; e.target.src = '/logo.png'; }}
             />
           ) : (
             <div className="w-20 h-20 rounded-2xl bg-primary/20 flex items-center justify-center text-primary animate-spin">
