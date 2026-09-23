@@ -67,6 +67,7 @@ export default function GEOJourney() {
   // Solution generator states
   const [solutions, setSolutions] = useState({});
   const [generatingId, setGeneratingId] = useState(null);
+  const [visionMode, setVisionMode] = useState('human');
   const [copiedId, setCopiedId] = useState(null);
 
   const { user, logout } = useAuth();
@@ -98,7 +99,8 @@ export default function GEOJourney() {
           doc.setFont('Helvetica', 'normal');
           doc.setFontSize(8);
           doc.setTextColor(148, 163, 184);
-          doc.text(`Page ${doc.internal.getNumberOfPages()} | Enomai AIO - support@enomai.com`, 15, 282);
+          doc.text(`Page ${doc.internal.getNumberOfPages()}
+        </> | Enomai AIO - support@enomai.com`, 15, 282);
           
           doc.addPage();
           y = 20;
@@ -726,7 +728,25 @@ export default function GEOJourney() {
       )}
 
       {result && !loading && (
-        <div className="grid lg:grid-cols-12 gap-8">
+        <>
+          {/* VISION TOGGLE */}
+          <div className="flex items-center justify-center mb-8">
+            <div className="bg-slate-100 dark:bg-slate-800/50 p-1 rounded-xl flex items-center shadow-inner">
+              <button type="button" onClick={() => setVisionMode('human')} className={`px-6 py-2 rounded-lg text-sm font-bold transition-all ${visionMode === 'human' ? 'bg-white dark:bg-slate-900 shadow text-primary' : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'}`}>Human Vision</button>
+              <button type="button" onClick={() => setVisionMode('machine')} className={`px-6 py-2 rounded-lg text-sm font-bold transition-all flex items-center gap-2 ${visionMode === 'machine' ? 'bg-white dark:bg-slate-900 shadow text-amber-500' : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'}`}><Cpu className="w-4 h-4"/>Machine Vision</button>
+            </div>
+          </div>
+
+          {visionMode === 'machine' && (
+             <div className="glass-panel rounded-2xl p-6 font-mono text-xs overflow-x-auto bg-[#0a0f1a] text-green-400 shadow-inner mb-8">
+               <div className="flex justify-between items-center mb-4 border-b border-green-500/30 pb-2">
+                 <span className="font-bold uppercase tracking-widest text-green-500 flex items-center gap-2"><Cpu className="w-4 h-4"/> RAW LLM PAYLOAD VIEW</span>
+               </div>
+               <pre className="whitespace-pre-wrap break-words leading-relaxed">{JSON.stringify(result.meta.live_signals, null, 2)}</pre>
+             </div>
+          )}
+
+          <div className={`grid lg:grid-cols-12 gap-8 ${visionMode === 'machine' ? 'hidden' : ''}`}>
           <div className="lg:col-span-6 glass-panel rounded-2xl p-6 flex flex-col justify-between">
             <div>
               <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-wide">5-Trait GEO Evaluation</h3>
@@ -1052,6 +1072,7 @@ export default function GEOJourney() {
 
           </div>
         </div>
+        </>
       )}
 
     </div>
