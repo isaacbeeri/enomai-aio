@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { useBrandTheme, useTheme, useAuth } from '../App';
 import { 
   Globe, 
@@ -54,9 +54,24 @@ const getBase64Image = (imgUrl) => {
 };
 
 export default function GEOJourney() {
+  const location = useLocation();
   const { activeBrand, updateBrandTheme } = useBrandTheme();
   const { theme } = useTheme();
   const [url, setUrl] = useState('');
+
+  useEffect(() => {
+    if (location.state?.url) {
+      const incomingUrl = location.state.url;
+      setUrl(incomingUrl);
+      try {
+        let domain = incomingUrl.trim().replace(/^https?:\/\//i, '').split('/')[0];
+        const initialLogo = `https://www.google.com/s2/favicons?domain=${domain}&sz=128`;
+        updateBrandTheme(domain, initialLogo, '#7c3aed');
+      } catch (e) {
+        console.error('Error parsing incoming URL domain:', e);
+      }
+    }
+  }, [location.state]);
   const [loading, setLoading] = useState(false);
   const [crawlingStage, setCrawlingStage] = useState('');
   const [activeEngine, setActiveEngine] = useState('');
