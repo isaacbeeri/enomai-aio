@@ -534,11 +534,10 @@ export default function GEOJourney() {
         body: JSON.stringify({ url })
       });
       const previewData = await previewRes.json();
-      if (previewData.logo_url) {
-        setLogoUrl(previewData.logo_url);
-      }
+      // Keep the URL company logo active throughout the analysis
+      setLogoUrl(initialLogo);
       if (previewData.company_name) {
-        updateBrandTheme(previewData.company_name, previewData.logo_url, previewData.primary_color);
+        updateBrandTheme(previewData.company_name, initialLogo, previewData.primary_color);
       }
 
       setCrawlingStage('Evaluating technical accessibility...');
@@ -720,7 +719,11 @@ export default function GEOJourney() {
               src={logoUrl} 
               alt="Brand Logo" 
               className="w-20 h-20 rounded-2xl object-contain animate-logo-spin shadow-2xl shadow-primary/25 border-2 border-primary/20"
-              onError={(e) => { e.target.onerror = null; e.target.src = '/logo.png'; }}
+              onError={(e) => { 
+                e.target.onerror = null; 
+                const d = url.trim().replace(/^https?:\/\//i, '').split('/')[0];
+                e.target.src = `https://www.google.com/s2/favicons?domain=${d}&sz=128`; 
+              }}
             />
           ) : (
             <div className="w-20 h-20 rounded-2xl bg-primary/20 flex items-center justify-center text-primary animate-spin">
