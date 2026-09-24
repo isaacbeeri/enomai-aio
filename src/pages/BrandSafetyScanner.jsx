@@ -297,7 +297,7 @@ export default function BrandSafetyScanner() {
                 src={brandFavicon} 
                 alt="Brand Logo" 
                 className="w-14 h-14 object-contain animate-logo-spin"
-                onError={(e) => { e.target.src = '/logo.png'; }}
+                onError={(e) => { e.target.onerror = null; e.target.src = `https://www.google.com/s2/favicons?sz=128&domain=${currentDomain}`; }}
               />
             </div>
           </div>
