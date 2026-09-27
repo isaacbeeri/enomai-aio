@@ -20,7 +20,11 @@ import {
   UserPlus,
   Mail,
   Share2,
-  Plug
+  Plug,
+  Globe,
+  ExternalLink,
+  ThumbsUp,
+  MessageSquare
 } from 'lucide-react';
 
 export default function AdminPage() {
@@ -66,7 +70,71 @@ export default function AdminPage() {
   const [testUrl, setTestUrl] = useState('https://enomai.com');
   const [publishingTest, setPublishingTest] = useState(false);
   const [testPublishResult, setTestPublishResult] = useState('');
+  const [showPublishPreview, setShowPublishPreview] = useState(false);
   const [generatingSuggestion, setGeneratingSuggestion] = useState(false);
+
+  const isDestinationConnected = useMemo(() => {
+    if (selectedProvider === 'linkedin_personal') return !!linkedinStatus.personal?.linked;
+    if (selectedProvider === 'linkedin_company') return !!linkedinStatus.company?.linked;
+    if (selectedProvider === 'facebook_page') return !!facebookStatus.linked;
+    if (selectedProvider === 'facebook_personal') return !!facebookPersonalStatus.linked;
+    return false;
+  }, [selectedProvider, linkedinStatus, facebookStatus, facebookPersonalStatus]);
+
+  const getDestinationMeta = () => {
+    if (selectedProvider === 'linkedin_company') {
+      return {
+        platform: 'LinkedIn',
+        badgeColor: 'bg-[#0A66C2] text-white',
+        accountType: 'Company Page',
+        accountName: 'Enomai',
+        subtext: 'Company Page • Visible to Anyone',
+        avatarText: 'in',
+        iconBg: 'bg-[#0A66C2]'
+      };
+    }
+    if (selectedProvider === 'facebook_page') {
+      return {
+        platform: 'Facebook',
+        badgeColor: 'bg-[#1877F2] text-white',
+        accountType: 'Facebook Page',
+        accountName: facebookStatus.pageName || 'Enomai.com',
+        subtext: 'Official Page • Public',
+        avatarText: 'f',
+        iconBg: 'bg-[#1877F2]'
+      };
+    }
+    if (selectedProvider === 'facebook_personal') {
+      return {
+        platform: 'Facebook',
+        badgeColor: 'bg-[#1877F2] text-white',
+        accountType: 'Personal Profile',
+        accountName: facebookPersonalStatus.userName || 'Connected Profile',
+        subtext: 'Personal Profile • Public',
+        avatarText: 'f',
+        iconBg: 'bg-[#1877F2]'
+      };
+    }
+    return {
+      platform: 'LinkedIn',
+      badgeColor: 'bg-[#0A66C2] text-white',
+      accountType: 'Personal Profile',
+      accountName: linkedinStatus.personal?.name || 'Personal Profile',
+      subtext: 'Personal Profile • Visible to Anyone',
+      avatarText: 'in',
+      iconBg: 'bg-[#0A66C2]'
+    };
+  };
+
+  const getDomainFromUrl = (urlStr) => {
+    try {
+      if (!urlStr) return '';
+      const parsed = new URL(urlStr.startsWith('http') ? urlStr : ('https://' + urlStr));
+      return parsed.hostname.replace(/^www\./, '');
+    } catch (e) {
+      return urlStr;
+    }
+  };
   const [selectedProvider, setSelectedProvider] = useState('linkedin_personal');
   const [customDraftPrompt, setCustomDraftPrompt] = useState('');
   const [draftCategory, setDraftCategory] = useState('all');
@@ -192,8 +260,14 @@ export default function AdminPage() {
     }
   };
 
-    const handleTestPublish = async (e) => {
-    e.preventDefault();
+  const handleOpenPublishPreview = (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    if (!testMessage || !testMessage.trim()) return;
+    setTestPublishResult('');
+    setShowPublishPreview(true);
+  };
+
+  const handleExecutePublish = async () => {
     setPublishingTest(true);
     setTestPublishResult('');
     try {
@@ -220,6 +294,9 @@ export default function AdminPage() {
         else if (selectedProvider === 'facebook_personal') destLabel = 'Facebook Personal Profile';
         setTestPublishResult(`Success! Post has been published to your ${destLabel}.`);
         fetchLinkedinStatus();
+        setTimeout(() => {
+          setShowPublishPreview(false);
+        }, 1200);
       } else {
         setTestPublishResult(`Error: ${data.error || 'Failed to post'}`);
       }
@@ -1368,7 +1445,7 @@ export default function AdminPage() {
                   </button>
                 </div>
 
-                <form onSubmit={handleTestPublish} className="space-y-3">
+                <form onSubmit={handleOpenPublishPreview} className="space-y-3">
                   <div>
                     <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Posting Destination</label>
                     <select
@@ -1385,16 +1462,20 @@ export default function AdminPage() {
                       <option value="facebook_page" disabled={!facebookStatus.linked}>
                         Facebook Page {facebookStatus.linked ? `(${facebookStatus.pageName || 'Connected'})` : '(Not Connected)'}
                       </option>
+                      <option value="facebook_personal" disabled={!facebookPersonalStatus.linked}>
+                        Facebook Personal Profile {facebookPersonalStatus.linked ? `(${facebookPersonalStatus.userName || 'Connected'})` : '(Not Connected)'}
+                      </option>
                     </select>
                   </div>
 
                   <div>
                     <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Commentary text</label>
-                    <input
-                      type="text"
+                    <textarea
+                      rows={3}
                       value={testMessage}
                       onChange={(e) => setTestMessage(e.target.value)}
-                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-white/10 rounded-xl py-2 px-3 text-xs text-slate-900 dark:text-slate-100 focus:outline-none"
+                      placeholder="Write your post commentary..."
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-white/10 rounded-xl py-2 px-3 text-xs text-slate-900 dark:text-slate-100 focus:outline-none resize-y"
                     />
                   </div>
 
@@ -1423,10 +1504,10 @@ export default function AdminPage() {
 
                   <button
                     type="submit"
-                    disabled={(!linkedinStatus.personal?.linked && !linkedinStatus.company?.linked) || publishingTest || !testMessage || !testMessage.trim()}
-                    className="w-full px-4 py-2.5 bg-primary hover:bg-primary/95 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold rounded-xl transition-all shadow-md"
+                    disabled={!isDestinationConnected || publishingTest || !testMessage || !testMessage.trim()}
+                    className="w-full px-4 py-2.5 bg-primary hover:bg-primary/95 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold rounded-xl transition-all shadow-md flex items-center justify-center gap-2"
                   >
-                    {publishingTest ? 'Publishing Post...' : 'Send Publication'}
+                    <span>Send Publication</span>
                   </button>
 
                   {testPublishResult && (
@@ -1444,6 +1525,171 @@ export default function AdminPage() {
           </div>
         </div>
       )}
+
+      {/* Publication Preview Frame & Approval Modal */}
+      {showPublishPreview && (() => {
+        const destMeta = getDestinationMeta();
+        const domain = getDomainFromUrl(testUrl);
+        return (
+          <div className="fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-2xl w-full max-w-lg p-6 relative shadow-2xl animate-scale-up text-left flex flex-col max-h-[90vh]">
+              {/* Header */}
+              <div className="flex items-center justify-between pb-3.5 border-b border-slate-100 dark:border-white/10 mb-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-bold text-primary uppercase tracking-widest block">
+                      Post Publication Preview
+                    </span>
+                    <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full ${destMeta.badgeColor}`}>
+                      {destMeta.platform}
+                    </span>
+                  </div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Confirm & Approve Social Broadcast
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!publishingTest) setShowPublishPreview(false);
+                  }}
+                  disabled={publishingTest}
+                  className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/5 text-slate-400 hover:text-slate-600 dark:hover:text-white transition-colors disabled:opacity-40"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Scrollable Preview Body */}
+              <div className="flex-1 overflow-y-auto pr-1 space-y-4">
+                {/* Simulated Social Post Frame */}
+                <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-950 p-4 shadow-sm space-y-3">
+                  {/* Account Header */}
+                  <div className="flex items-start gap-3">
+                    <div className={`w-10 h-10 rounded-full ${destMeta.iconBg} text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-sm uppercase`}>
+                      {destMeta.avatarText}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-bold text-xs text-slate-900 dark:text-slate-100 truncate">
+                          {destMeta.accountName}
+                        </span>
+                        <span className="text-[10px] font-medium text-slate-400">• Just now</span>
+                      </div>
+                      <div className="text-[10px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                        <span>{destMeta.subtext}</span>
+                        <span>•</span>
+                        <Globe className="w-2.5 h-2.5 inline" />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Commentary Text */}
+                  <div className="text-xs text-slate-800 dark:text-slate-200 whitespace-pre-wrap leading-relaxed select-text">
+                    {testMessage}
+                  </div>
+
+                  {/* Attached Link Card Preview */}
+                  {testUrl && testUrl.trim().length > 0 && (
+                    <div className="rounded-lg border border-slate-200 dark:border-white/10 overflow-hidden bg-slate-50 dark:bg-slate-900/60">
+                      <div className="h-28 bg-gradient-to-br from-slate-100 to-slate-200 dark:from-slate-800 dark:to-slate-900 flex flex-col items-center justify-center text-slate-400 border-b border-slate-200 dark:border-white/5 relative p-4 text-center">
+                        <div className="w-9 h-9 rounded-xl bg-white/90 dark:bg-slate-800 shadow-sm flex items-center justify-center mb-1.5 text-primary">
+                          <Globe className="w-4 h-4" />
+                        </div>
+                        <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 truncate max-w-full px-4">
+                          {domain}
+                        </span>
+                      </div>
+                      <div className="p-3 space-y-1">
+                        <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">
+                          {domain}
+                        </span>
+                        <a
+                          href={testUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-xs font-semibold text-slate-800 dark:text-slate-200 hover:text-primary dark:hover:text-primary transition-colors flex items-center gap-1"
+                        >
+                          <span className="truncate">{testUrl}</span>
+                          <ExternalLink className="w-3 h-3 shrink-0 opacity-60" />
+                        </a>
+                        <span className="text-[9px] font-medium text-slate-400 block">
+                          Live image thumbnail and metadata will be rendered by {destMeta.platform}.
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Mock Engagement Bar */}
+                  <div className="pt-2 border-t border-slate-100 dark:border-white/5 flex items-center justify-around text-slate-400 dark:text-slate-500 text-[11px] select-none py-0.5">
+                    <div className="flex items-center gap-1.5 hover:text-primary transition-colors cursor-default">
+                      <ThumbsUp className="w-3.5 h-3.5" />
+                      <span>Like</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 hover:text-primary transition-colors cursor-default">
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      <span>Comment</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 hover:text-primary transition-colors cursor-default">
+                      <Share2 className="w-3.5 h-3.5" />
+                      <span>Share</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Target Notice */}
+                <div className="p-3 rounded-xl bg-blue-50/70 dark:bg-blue-950/20 border border-blue-200/60 dark:border-blue-900/40 text-[11px] text-slate-600 dark:text-slate-300 flex items-center gap-2.5">
+                  <AlertCircle className="w-4 h-4 text-blue-500 shrink-0" />
+                  <span>
+                    Ready to broadcast to <strong>{destMeta.platform} ({destMeta.accountType})</strong>. Review the draft above before confirming publication.
+                  </span>
+                </div>
+
+                {/* Status or Error inside Modal */}
+                {testPublishResult && (
+                  <div className={`p-3 rounded-xl text-xs leading-relaxed border ${
+                    testPublishResult.startsWith('Success')
+                      ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400'
+                      : 'bg-rose-500/10 border-rose-500/20 text-rose-500'
+                  }`}>
+                    {testPublishResult}
+                  </div>
+                )}
+              </div>
+
+              {/* Action Buttons */}
+              <div className="pt-3.5 mt-3 border-t border-slate-100 dark:border-white/10 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setShowPublishPreview(false)}
+                  disabled={publishingTest}
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl transition-all disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExecutePublish}
+                  disabled={publishingTest}
+                  className="px-5 py-2 bg-primary hover:bg-primary/95 text-white text-xs font-bold rounded-xl transition-all shadow-md flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {publishingTest ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Publishing Post...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Approve Publication</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Log Payload Details Modal */}
       {selectedLog && (
