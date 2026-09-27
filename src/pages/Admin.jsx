@@ -73,6 +73,13 @@ export default function AdminPage() {
   const [testPublishResult, setTestPublishResult] = useState('');
   const [showPublishPreview, setShowPublishPreview] = useState(false);
   const [generatingSuggestion, setGeneratingSuggestion] = useState(false);
+  const [selectedProvider, setSelectedProvider] = useState('linkedin_personal');
+  const [customDraftPrompt, setCustomDraftPrompt] = useState('');
+  const [draftCategory, setDraftCategory] = useState('all');
+  const [draftTimeframe, setDraftTimeframe] = useState('any');
+  const [customStartDate, setCustomStartDate] = useState('');
+  const [customEndDate, setCustomEndDate] = useState('');
+  const [fullStoryOnly, setFullStoryOnly] = useState(true);
 
   const isDestinationConnected = useMemo(() => {
     if (selectedProvider === 'linkedin_personal') return !!linkedinStatus.personal?.linked;
@@ -136,14 +143,6 @@ export default function AdminPage() {
       return urlStr;
     }
   };
-  const [selectedProvider, setSelectedProvider] = useState('linkedin_personal');
-  const [customDraftPrompt, setCustomDraftPrompt] = useState('');
-  const [draftCategory, setDraftCategory] = useState('all');
-  const [draftTimeframe, setDraftTimeframe] = useState('any');
-  const [customStartDate, setCustomStartDate] = useState('');
-  const [customEndDate, setCustomEndDate] = useState('');
-  const [fullStoryOnly, setFullStoryOnly] = useState(true);
-
   const handleSort = (field) => {
     if (userSortField === field) {
       setUserSortOrder(userSortOrder === 'asc' ? 'desc' : 'asc');
