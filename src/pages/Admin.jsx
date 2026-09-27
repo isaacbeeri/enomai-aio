@@ -24,7 +24,8 @@ import {
   Globe,
   ExternalLink,
   ThumbsUp,
-  MessageSquare
+  MessageSquare,
+  Send
 } from 'lucide-react';
 
 export default function AdminPage() {
@@ -262,7 +263,10 @@ export default function AdminPage() {
 
   const handleOpenPublishPreview = (e) => {
     if (e && e.preventDefault) e.preventDefault();
-    if (!testMessage || !testMessage.trim()) return;
+    if (!testMessage || !testMessage.trim()) {
+      alert('Please enter commentary text or click "Generate Suggested Draft" first.');
+      return;
+    }
     setTestPublishResult('');
     setShowPublishPreview(true);
   };
@@ -1502,13 +1506,154 @@ export default function AdminPage() {
                     </div>
                   )}
 
-                  <button
-                    type="submit"
-                    disabled={!isDestinationConnected || publishingTest || !testMessage || !testMessage.trim()}
-                    className="w-full px-4 py-2.5 bg-primary hover:bg-primary/95 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold rounded-xl transition-all shadow-md flex items-center justify-center gap-2"
-                  >
-                    <span>Send Publication</span>
-                  </button>
+                  {!showPublishPreview ? (
+                    <button
+                      type="button"
+                      onClick={handleOpenPublishPreview}
+                      disabled={publishingTest}
+                      className="w-full px-4 py-2.5 bg-primary hover:bg-primary/95 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold rounded-xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>Send Publication</span>
+                    </button>
+                  ) : (() => {
+                    const destMeta = getDestinationMeta();
+                    const domain = getDomainFromUrl(testUrl);
+                    return (
+                      <div className="rounded-2xl border-2 border-primary/40 bg-white dark:bg-slate-900 p-4 shadow-xl space-y-3.5 animate-scale-up text-left">
+                        {/* Frame Header */}
+                        <div className="flex items-center justify-between pb-2.5 border-b border-slate-100 dark:border-white/10">
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] font-bold text-primary uppercase tracking-widest">
+                              Post Publication Preview
+                            </span>
+                            <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full ${destMeta.badgeColor}`}>
+                              {destMeta.platform}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setShowPublishPreview(false)}
+                            disabled={publishingTest}
+                            className="text-slate-400 hover:text-slate-600 dark:hover:text-white p-1 rounded-lg transition-colors"
+                            title="Cancel & close preview"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        {/* Realistic Social Post Frame */}
+                        <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-slate-950 p-3.5 space-y-3">
+                          {/* Account Header */}
+                          <div className="flex items-start gap-2.5">
+                            <div className={`w-9 h-9 rounded-full ${destMeta.iconBg} text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-sm uppercase`}>
+                              {destMeta.avatarText}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-bold text-xs text-slate-900 dark:text-slate-100 truncate">
+                                  {destMeta.accountName}
+                                </span>
+                                <span className="text-[10px] font-medium text-slate-400">• Just now</span>
+                              </div>
+                              <div className="text-[10px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                                <span>{destMeta.subtext}</span>
+                                <span>•</span>
+                                <Globe className="w-2.5 h-2.5 inline" />
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Commentary Text */}
+                          <div className="text-xs text-slate-800 dark:text-slate-200 whitespace-pre-wrap leading-relaxed select-text">
+                            {testMessage}
+                          </div>
+
+                          {/* Attached Link Card Preview */}
+                          {testUrl && testUrl.trim().length > 0 && (
+                            <div className="rounded-lg border border-slate-200 dark:border-white/10 overflow-hidden bg-white dark:bg-slate-900/60">
+                              <div className="h-24 bg-gradient-to-br from-slate-100 to-slate-200 dark:from-slate-800 dark:to-slate-900 flex flex-col items-center justify-center text-slate-400 border-b border-slate-200 dark:border-white/5 relative p-3 text-center">
+                                <div className="w-8 h-8 rounded-xl bg-white/90 dark:bg-slate-800 shadow-sm flex items-center justify-center mb-1 text-primary">
+                                  <Globe className="w-3.5 h-3.5" />
+                                </div>
+                                <span className="text-[10px] font-semibold text-slate-600 dark:text-slate-300 truncate max-w-full px-3">
+                                  {domain}
+                                </span>
+                              </div>
+                              <div className="p-2.5 space-y-0.5">
+                                <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">
+                                  {domain}
+                                </span>
+                                <a
+                                  href={testUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-[11px] font-semibold text-slate-800 dark:text-slate-200 hover:text-primary dark:hover:text-primary transition-colors flex items-center gap-1"
+                                >
+                                  <span className="truncate">{testUrl}</span>
+                                  <ExternalLink className="w-3 h-3 shrink-0 opacity-60" />
+                                </a>
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Social Reactions Bar */}
+                          <div className="pt-2 border-t border-slate-200/60 dark:border-white/5 flex items-center justify-around text-slate-400 dark:text-slate-500 text-[11px] select-none py-0.5">
+                            <div className="flex items-center gap-1.5 hover:text-primary transition-colors cursor-default">
+                              <ThumbsUp className="w-3.5 h-3.5" />
+                              <span>Like</span>
+                            </div>
+                            <div className="flex items-center gap-1.5 hover:text-primary transition-colors cursor-default">
+                              <MessageSquare className="w-3.5 h-3.5" />
+                              <span>Comment</span>
+                            </div>
+                            <div className="flex items-center gap-1.5 hover:text-primary transition-colors cursor-default">
+                              <Share2 className="w-3.5 h-3.5" />
+                              <span>Share</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Target Destination & Confirmation Notice */}
+                        <div className="p-2.5 rounded-xl bg-blue-50/70 dark:bg-blue-950/20 border border-blue-200/60 dark:border-blue-900/40 text-[11px] text-slate-600 dark:text-slate-300 flex items-center gap-2">
+                          <AlertCircle className="w-4 h-4 text-blue-500 shrink-0" />
+                          <span>
+                            Target destination: <strong>{destMeta.platform} ({destMeta.accountType})</strong>. Click Approve to publish live.
+                          </span>
+                        </div>
+
+                        {/* Action Buttons: Cancel and Approve Publication */}
+                        <div className="flex items-center justify-end gap-2.5 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => setShowPublishPreview(false)}
+                            disabled={publishingTest}
+                            className="px-4 py-2 border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 transition-all disabled:opacity-50"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleExecutePublish}
+                            disabled={publishingTest}
+                            className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl transition-all shadow-md flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            {publishingTest ? (
+                              <>
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                <span>Publishing Post...</span>
+                              </>
+                            ) : (
+                              <>
+                                <Check className="w-3.5 h-3.5" />
+                                <span>Approve Publication</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {testPublishResult && (
                     <div className={`p-3 rounded-xl text-[11px] leading-relaxed border ${
