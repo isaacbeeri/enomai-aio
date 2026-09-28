@@ -34,6 +34,7 @@ import {
   CartesianGrid
 } from 'recharts';
 import { jsPDF } from 'jspdf';
+import CompanyLogo, { OrbitalAnalysisLogo, extractCleanDomain } from '../components/CompanyLogo';
 
 const getBase64Image = (imgUrl) => {
   return new Promise((resolve, reject) => {
@@ -64,8 +65,9 @@ export default function GEOJourney() {
       const incomingUrl = location.state.url;
       setUrl(incomingUrl);
       try {
-        let domain = incomingUrl.trim().replace(/^https?:\/\//i, '').split('/')[0];
+        const domain = extractCleanDomain(incomingUrl);
         const initialLogo = `https://www.google.com/s2/favicons?domain=${domain}&sz=128`;
+        setLogoUrl(initialLogo);
         updateBrandTheme(domain, initialLogo, '#7c3aed');
       } catch (e) {
         console.error('Error parsing incoming URL domain:', e);
@@ -517,7 +519,7 @@ export default function GEOJourney() {
     setResult(null);
     setSolutions({});
 
-    let domain = url.trim().replace(/^https?:\/\//i, '').split('/')[0];
+    const domain = extractCleanDomain(url);
     const initialLogo = `https://www.google.com/s2/favicons?domain=${domain}&sz=128`;
     setLogoUrl(initialLogo);
 
@@ -534,10 +536,12 @@ export default function GEOJourney() {
         body: JSON.stringify({ url })
       });
       const previewData = await previewRes.json();
-      // Keep the URL company logo active throughout the analysis
-      setLogoUrl(initialLogo);
+      
+      // Use the actual scraped company logo if available, with robust fallback
+      const resolvedLogo = previewData.logo_url || initialLogo;
+      setLogoUrl(resolvedLogo);
       if (previewData.company_name) {
-        updateBrandTheme(previewData.company_name, initialLogo, previewData.primary_color);
+        updateBrandTheme(previewData.company_name, resolvedLogo, previewData.primary_color);
       }
 
       setCrawlingStage('Evaluating technical accessibility...');
@@ -575,10 +579,12 @@ export default function GEOJourney() {
 
       setResult(auditData);
       
+      const finalLogo = auditData.meta?.logo_url || previewData?.logo_url || initialLogo;
+      setLogoUrl(finalLogo);
       updateBrandTheme(
-        auditData.meta.company_name,
-        auditData.meta.logo_url,
-        auditData.meta.primary_color
+        auditData.meta?.company_name || previewData?.company_name || domain,
+        finalLogo,
+        auditData.meta?.primary_color || previewData?.primary_color
       );
 
     } catch (err) {
@@ -713,40 +719,81 @@ export default function GEOJourney() {
       </div>
 
       {loading && (
-        <div className="glass-panel rounded-2xl p-8 flex flex-col items-center justify-center space-y-6 animate-fade-in">
-          {logoUrl ? (
-            <img 
-              src={logoUrl} 
-              alt="Brand Logo" 
-              className="w-20 h-20 rounded-2xl object-contain animate-logo-spin shadow-2xl shadow-primary/25 border-2 border-primary/20"
-              onError={(e) => { 
-                e.target.onerror = null; 
-                const d = url.trim().replace(/^https?:\/\//i, '').split('/')[0];
-                e.target.src = `https://www.google.com/s2/favicons?domain=${d}&sz=128`; 
-              }}
-            />
-          ) : (
-            <div className="w-20 h-20 rounded-2xl bg-primary/20 flex items-center justify-center text-primary animate-spin">
-              <Loader2 className="w-8 h-8" />
-            </div>
-          )}
+        <div className="glass-panel rounded-2xl p-8 sm:p-10 flex flex-col items-center justify-center space-y-6 animate-fade-in shadow-xl border border-primary/20">
+          <OrbitalAnalysisLogo
+            url={url}
+            domain={extractCleanDomain(url)}
+            logoUrl={logoUrl || activeBrand?.logo_url}
+            companyName={activeBrand?.name || result?.company_name}
+            subBadgeText="RUNNING MULTI-MODEL GEO AUDIT"
+            size="md"
+          />
 
-          <div className="space-y-2 text-center">
-            <h4 className="text-lg font-bold text-slate-900 dark:text-white tracking-wide">{crawlingStage}</h4>
+          <div className="space-y-2 text-center max-w-md">
+            <h4 className="text-base font-bold text-slate-900 dark:text-white tracking-wide">{crawlingStage}</h4>
             <div className="flex items-center justify-center gap-2 text-slate-500 dark:text-slate-400 text-xs font-semibold">
               <Cpu className="w-3.5 h-3.5 text-primary" />
               <span>Active Agent: {activeEngine}</span>
             </div>
           </div>
 
-          <div className="w-full max-w-md h-1.5 bg-slate-200 dark:bg-slate-900 rounded-full overflow-hidden">
-            <div className="h-full bg-primary animate-[pulse_1.5s_infinite] rounded-full w-3/4" />
+          <div className="w-full max-w-md h-2 bg-slate-200 dark:bg-slate-900 rounded-full overflow-hidden shadow-inner">
+            <div className="h-full bg-gradient-to-r from-primary via-indigo-500 to-primary animate-[pulse_1.5s_infinite] rounded-full w-3/4" />
           </div>
         </div>
       )}
 
       {result && !loading && (
         <>
+          {/* Executive Company Banner Card */}
+          <div className="glass-panel rounded-2xl p-6 border-l-4 border-l-primary flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-lg mb-6">
+            <div className="flex items-center gap-4">
+              <div className="w-16 h-16 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 p-2 shadow-md flex items-center justify-center overflow-hidden shrink-0">
+                <CompanyLogo
+                  url={url}
+                  domain={extractCleanDomain(url)}
+                  logoUrl={logoUrl || result.meta?.logo_url || activeBrand?.logo_url}
+                  companyName={result.company_name || activeBrand?.name}
+                  className="w-12 h-12 object-contain"
+                />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
+                    Reviewed Brand
+                  </span>
+                  <span className="text-xs text-slate-400 font-mono">
+                    {new Date(result.audit_date || Date.now()).toLocaleDateString()}
+                  </span>
+                </div>
+                <h3 className="text-xl font-extrabold text-slate-900 dark:text-white tracking-tight mt-0.5">
+                  {result.company_name || activeBrand?.name || extractCleanDomain(url)}
+                </h3>
+                <a 
+                  href={url.startsWith('http') ? url : `https://${url}`} 
+                  target="_blank" 
+                  rel="noopener noreferrer" 
+                  className="text-xs text-slate-500 dark:text-slate-400 hover:text-primary transition-colors flex items-center gap-1 font-mono mt-0.5"
+                >
+                  <Globe className="w-3.5 h-3.5 text-primary" />
+                  <span>{url}</span>
+                </a>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-4 shrink-0 self-end sm:self-center">
+              <div className="text-right">
+                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">GEO Score</div>
+                <div className="text-2xl font-black text-primary">{result.geo_overall_score}/100</div>
+              </div>
+              <div className="h-8 w-px bg-slate-200 dark:bg-white/10" />
+              <div className="text-right">
+                <div className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Google Rating</div>
+                <div className="text-2xl font-black text-slate-800 dark:text-slate-200">{result.google_overall_score}/100</div>
+              </div>
+            </div>
+          </div>
+
           {/* VISION TOGGLE */}
           <div className="flex items-center justify-center mb-8">
             <div className="bg-slate-100 dark:bg-slate-800/50 p-1 rounded-xl flex items-center shadow-inner">

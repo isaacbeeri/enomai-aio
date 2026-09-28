@@ -22,12 +22,15 @@ import {
   FileCode
 } from 'lucide-react';
 import { useBrandTheme } from '../App';
+import CompanyLogo, { OrbitalAnalysisLogo, extractCleanDomain } from '../components/CompanyLogo';
 
 export default function BrandSafetyScanner() {
   const navigate = useNavigate();
   const { activeBrand, updateBrandTheme } = useBrandTheme();
   
   const [url, setUrl] = useState('');
+  const [brandLogo, setBrandLogo] = useState('');
+  const [companyName, setCompanyName] = useState('');
   const [step, setStep] = useState(1); // 1: Input URL, 2: Review Facts, 3: Results
   
   const [loading, setLoading] = useState(false);
@@ -55,16 +58,10 @@ export default function BrandSafetyScanner() {
   };
 
   const getDomain = (targetUrl) => {
-    try {
-      const clean = normalizeUrl(targetUrl);
-      return clean.replace(/^https?:\/\//i, '').split('/')[0];
-    } catch (e) {
-      return targetUrl || 'website';
-    }
+    return extractCleanDomain(targetUrl);
   };
 
   const currentDomain = getDomain(url || activeBrand?.domain || '');
-  const brandFavicon = currentDomain ? `https://www.google.com/s2/favicons?sz=128&domain=${currentDomain}` : '/logo.png';
 
   // Pipeline step definitions for both stages
   const suggestPipelineSteps = [
@@ -110,6 +107,7 @@ export default function BrandSafetyScanner() {
       setUrl(formatted);
       const domain = getDomain(formatted);
       const logo = `https://www.google.com/s2/favicons?domain=${domain}&sz=128`;
+      setBrandLogo(logo);
       updateBrandTheme(domain, logo, '#7c3aed');
     }
   };
@@ -123,6 +121,7 @@ export default function BrandSafetyScanner() {
     
     const domain = getDomain(formattedUrl);
     const initialLogo = `https://www.google.com/s2/favicons?domain=${domain}&sz=128`;
+    setBrandLogo(initialLogo);
     updateBrandTheme(domain, initialLogo, '#7c3aed');
 
     setLoading(true);
@@ -142,6 +141,13 @@ export default function BrandSafetyScanner() {
 
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to suggest facts');
+
+      if (data.meta) {
+        const resolvedLogo = data.meta.logo_url || initialLogo;
+        setBrandLogo(resolvedLogo);
+        if (data.meta.company_name) setCompanyName(data.meta.company_name);
+        updateBrandTheme(data.meta.company_name || domain, resolvedLogo, data.meta.primary_color);
+      }
 
       if (data.facts && data.facts.length > 0) {
         setFacts(data.facts);
@@ -197,6 +203,14 @@ export default function BrandSafetyScanner() {
 
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to run audit');
+
+      if (data.meta) {
+        const domain = getDomain(formattedUrl);
+        const finalLogo = data.meta.logo_url || brandLogo;
+        setBrandLogo(finalLogo);
+        if (data.meta.company_name) setCompanyName(data.meta.company_name);
+        updateBrandTheme(data.meta.company_name || domain, finalLogo, data.meta.primary_color);
+      }
 
       setResults(data.results || []);
       setStep(3);
@@ -273,45 +287,14 @@ export default function BrandSafetyScanner() {
       {/* SHARED LOADING SCREEN: STAGE 1 (DISCOVERY) & STAGE 2 (AUDIT) */}
       {loading && (
         <div className="glass-panel rounded-3xl p-10 sm:p-12 text-center flex flex-col items-center justify-center border border-slate-200 dark:border-white/5 gap-6 shadow-xl animate-fade-in">
-          {/* Orbital Revolving Brand Logo in a Circle */}
-          <div className="relative w-28 h-28 flex items-center justify-center my-2">
-            {/* Outer Revolving Orbit Ring */}
-            <div 
-              className="absolute inset-0 rounded-full border-2 border-dashed border-primary/50 animate-spin" 
-              style={{ animationDuration: '6s' }}
-            />
-            {/* Outer Pulsing Ping Ring */}
-            <div className="absolute inset-2 rounded-full border-2 border-primary/30 animate-ping opacity-75" />
-            
-            {/* Revolving Orbiting Satellite Marker */}
-            <div 
-              className="absolute inset-0 animate-spin flex items-start justify-center"
-              style={{ animationDuration: '3s' }}
-            >
-              <div className="w-3.5 h-3.5 rounded-full bg-primary shadow-lg shadow-primary/80 -mt-1.5" />
-            </div>
-
-            {/* Center Circular Brand Logo Container */}
-            <div className="w-20 h-20 rounded-full bg-white dark:bg-slate-900 border-2 border-primary shadow-2xl flex items-center justify-center overflow-hidden p-2.5 z-10">
-              <img 
-                src={brandFavicon} 
-                alt="Brand Logo" 
-                className="w-14 h-14 object-contain animate-logo-spin"
-                onError={(e) => { e.target.onerror = null; e.target.src = `https://www.google.com/s2/favicons?sz=128&domain=${currentDomain}`; }}
-              />
-            </div>
-          </div>
-
-          {/* Heading & Sandwatch moving badge */}
-          <div className="space-y-3 flex flex-col items-center">
-            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-primary/10 border border-primary/20 text-primary text-xs font-bold uppercase tracking-wider">
-              <Hourglass className="w-4 h-4 animate-[spin_4s_linear_infinite]" />
-              <span>{loadingStage === 'suggest' ? 'Discovering Brand Ground Truth' : 'Probing AI Engines For Hallucinations'}</span>
-            </div>
-            <h3 className="text-xl font-bold text-slate-900 dark:text-white">
-              {currentDomain}
-            </h3>
-          </div>
+          <OrbitalAnalysisLogo
+            url={url}
+            domain={currentDomain}
+            logoUrl={brandLogo || activeBrand?.logo_url}
+            companyName={companyName || activeBrand?.name}
+            subBadgeText={loadingStage === 'suggest' ? 'DISCOVERING BRAND GROUND TRUTH' : 'PROBING AI ENGINES FOR HALLUCINATIONS'}
+            size="md"
+          />
           
           {/* Sandwatch Progress Bar & Percentage */}
           <div className="w-full max-w-md space-y-2.5">
@@ -421,13 +404,24 @@ export default function BrandSafetyScanner() {
         <div className="space-y-6 animate-fade-in">
           <div className="glass-panel rounded-3xl p-8 border border-slate-200/50 dark:border-white/5 space-y-6">
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pb-4 border-b border-slate-200 dark:border-white/5">
-              <div>
-                <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  Step 2: Review & Edit Ground Truth Facts
-                </h2>
-                <p className="text-slate-600 dark:text-slate-400 text-sm mt-1">
-                  Target Domain: <span className="font-semibold text-primary">{currentDomain}</span>. Verify the probe questions and factual answers below.
-                </p>
+              <div className="flex items-center gap-3.5">
+                <div className="w-12 h-12 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 p-1.5 shadow-sm flex items-center justify-center overflow-hidden shrink-0">
+                  <CompanyLogo
+                    url={url}
+                    domain={currentDomain}
+                    logoUrl={brandLogo || activeBrand?.logo_url}
+                    companyName={companyName || activeBrand?.name}
+                    className="w-9 h-9 object-contain"
+                  />
+                </div>
+                <div>
+                  <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    Step 2: Review & Edit Ground Truth Facts
+                  </h2>
+                  <p className="text-slate-600 dark:text-slate-400 text-sm mt-0.5">
+                    Target Domain: <span className="font-semibold text-primary">{currentDomain}</span>. Verify the probe questions and factual answers below.
+                  </p>
+                </div>
               </div>
 
               <button
@@ -508,14 +502,25 @@ export default function BrandSafetyScanner() {
         <div className="space-y-8 animate-fade-in">
           {/* Header & Back Button */}
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-            <div>
-              <h2 className="text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
-                <span>Audit Results for</span>
-                <span className="text-primary">{currentDomain}</span>
-              </h2>
-              <p className="text-slate-500 dark:text-slate-400 text-sm mt-0.5">
-                Evaluation across generative engine knowledge bases against your ground truth.
-              </p>
+            <div className="flex items-center gap-3.5">
+              <div className="w-14 h-14 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 p-2 shadow-sm flex items-center justify-center overflow-hidden shrink-0">
+                <CompanyLogo
+                  url={url}
+                  domain={currentDomain}
+                  logoUrl={brandLogo || activeBrand?.logo_url}
+                  companyName={companyName || activeBrand?.name}
+                  className="w-10 h-10 object-contain"
+                />
+              </div>
+              <div>
+                <h2 className="text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
+                  <span>Audit Results for</span>
+                  <span className="text-primary">{companyName || currentDomain}</span>
+                </h2>
+                <p className="text-slate-500 dark:text-slate-400 text-sm mt-0.5 font-mono">
+                  {currentDomain} • Multi-engine hallucination verification
+                </p>
+              </div>
             </div>
             
             <button

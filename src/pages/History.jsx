@@ -8,6 +8,7 @@ import {
   PolarRadiusAxis, 
   ResponsiveContainer 
 } from 'recharts';
+import CompanyLogo, { extractCleanDomain } from '../components/CompanyLogo';
 
 export default function HistoryPage() {
   const [history, setHistory] = useState([]);
@@ -160,9 +161,16 @@ export default function HistoryPage() {
                       }`}
                     >
                       <div className="flex justify-between items-start gap-2">
-                        <span className="font-bold text-xs text-slate-900 dark:text-white truncate max-w-[200px]">
-                          {item.website_url}
-                        </span>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <CompanyLogo
+                            url={item.website_url}
+                            domain={extractCleanDomain(item.website_url)}
+                            className="w-5 h-5 rounded-md object-contain shrink-0"
+                          />
+                          <span className="font-bold text-xs text-slate-900 dark:text-white truncate max-w-[180px]">
+                            {item.website_url}
+                          </span>
+                        </div>
                         <span className="text-[9px] text-slate-500 flex items-center gap-1 shrink-0">
                           <Calendar className="w-3 h-3" />
                           {new Date(item.analysis_date).toLocaleDateString()}
@@ -215,12 +223,12 @@ export default function HistoryPage() {
               {/* Common Header */}
               <div className="flex justify-between items-center border-b border-slate-200 dark:border-white/5 pb-4">
                 <div className="flex items-center gap-3">
-                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${
-                    selectedAudit.type === 'journey' ? 'bg-violet-500/10 text-violet-500' :
-                    selectedAudit.type === 'qa' ? 'bg-amber-500/10 text-amber-500' :
-                    'bg-emerald-500/10 text-emerald-500'
-                  }`}>
-                    <Globe className="w-5 h-5" />
+                  <div className="w-12 h-12 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 p-1.5 shadow-sm flex items-center justify-center overflow-hidden shrink-0">
+                    <CompanyLogo
+                      url={selectedAudit.website_url}
+                      domain={extractCleanDomain(selectedAudit.website_url)}
+                      className="w-8 h-8 object-contain"
+                    />
                   </div>
                   <div>
                     <h3 className="font-bold text-base text-slate-900 dark:text-white truncate max-w-[280px]">
