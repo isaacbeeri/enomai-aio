@@ -35,8 +35,10 @@ import {
   AlertTriangle,
   RotateCcw,
   FileCode,
-  FileText
+  FileText,
+  Globe
 } from 'lucide-react';
+import CompanyLogo, { OrbitalAnalysisLogo, extractCleanDomain } from '../components/CompanyLogo';
 
 export default function GenerateQA() {
   const { user } = useAuth();
@@ -46,6 +48,8 @@ export default function GenerateQA() {
   const maxQuestions = isPremium ? 50 : 10;
 
   const [url, setUrl] = useState('');
+  const [targetLogo, setTargetLogo] = useState('');
+  const [companyName, setCompanyName] = useState('');
   const [numQuestions, setNumQuestions] = useState(3);
   const [focusAreas, setFocusAreas] = useState(['general']);
   const [languages, setLanguages] = useState(['english']);
@@ -197,6 +201,11 @@ export default function GenerateQA() {
     setQas([]);
     setError('');
 
+    const cleanDomain = extractCleanDomain(url);
+    const initialLogo = `https://www.google.com/s2/favicons?domain=${cleanDomain}&sz=128`;
+    setTargetLogo(initialLogo);
+    updateBrandTheme(cleanDomain, initialLogo, '#7c3aed');
+
     const token = localStorage.getItem('geo_token');
     const filteredTargets = targetQueries.filter(q => q.trim() !== '');
 
@@ -209,8 +218,11 @@ export default function GenerateQA() {
       });
       if (previewRes.ok) {
         const previewData = await previewRes.json();
+        const resolvedLogo = previewData.logo_url || initialLogo;
+        setTargetLogo(resolvedLogo);
         if (previewData.company_name) {
-          updateBrandTheme(previewData.company_name, previewData.logo_url, previewData.primary_color);
+          setCompanyName(previewData.company_name);
+          updateBrandTheme(previewData.company_name, resolvedLogo, previewData.primary_color);
         }
       }
     } catch (err) {
@@ -244,6 +256,13 @@ export default function GenerateQA() {
 
       if (!res.ok) {
         throw new Error(data.error || 'Q&A generation failed');
+      }
+
+      if (data.meta) {
+        const finalLogo = data.meta.logo_url || targetLogo || initialLogo;
+        setTargetLogo(finalLogo);
+        if (data.meta.company_name) setCompanyName(data.meta.company_name);
+        updateBrandTheme(data.meta.company_name || cleanDomain, finalLogo, data.meta.primary_color);
       }
 
       setQas(data.qa_pairs || []);
@@ -665,6 +684,35 @@ export default function GenerateQA() {
         <div className="lg:col-span-8 space-y-6">
           {qas.length > 0 && (
             <div className="space-y-4">
+              {/* Reviewed Company Brand Header */}
+              <div className="glass-panel rounded-2xl p-5 border-l-4 border-l-primary flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-md">
+                <div className="flex items-center gap-3.5">
+                  <div className="w-14 h-14 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 p-2 shadow-sm flex items-center justify-center overflow-hidden shrink-0">
+                    <CompanyLogo
+                      url={url}
+                      domain={extractCleanDomain(url)}
+                      logoUrl={targetLogo || activeBrand?.logo_url}
+                      companyName={companyName || activeBrand?.name}
+                      className="w-10 h-10 object-contain"
+                    />
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
+                      Reviewed Website
+                    </span>
+                    <h3 className="text-lg font-bold text-slate-900 dark:text-white mt-0.5">
+                      {companyName || activeBrand?.name || extractCleanDomain(url)}
+                    </h3>
+                    <p className="text-xs text-slate-500 font-mono">{url}</p>
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-3 py-1 rounded-full">
+                    {qas.length} Verified Pairs
+                  </span>
+                </div>
+              </div>
+
               <div className="glass-panel rounded-2xl p-4 flex items-center justify-between">
                 <span className="text-xs text-slate-500 dark:text-slate-400 font-semibold">{qas.length} generated pairs</span>
                 <div className="flex gap-2">
@@ -718,35 +766,15 @@ export default function GenerateQA() {
 
           <div className="space-y-4">
             {loading && (
-              <div className="glass-panel rounded-2xl p-12 text-center flex flex-col items-center justify-center border border-slate-200 dark:border-white/5 gap-6">
-                {/* Orbital Revolving Company Logo Animation */}
-                <div className="relative w-28 h-28 flex items-center justify-center my-2">
-                  {/* Outer Revolving Orbit Ring */}
-                  <div 
-                    className="absolute inset-0 rounded-full border-2 border-dashed border-primary/50 animate-spin" 
-                    style={{ animationDuration: '6s' }}
-                  />
-                  {/* Outer Pulsing Ping Ring */}
-                  <div className="absolute inset-2 rounded-full border-2 border-primary/30 animate-ping opacity-75" />
-                  
-                  {/* Revolving Orbiting Satellite Marker */}
-                  <div 
-                    className="absolute inset-0 animate-spin flex items-start justify-center"
-                    style={{ animationDuration: '3s' }}
-                  >
-                    <div className="w-3.5 h-3.5 rounded-full bg-primary shadow-lg shadow-primary/80 -mt-1.5" />
-                  </div>
-
-                  {/* Center Company Logo Container */}
-                  <div className="w-20 h-20 rounded-full bg-white dark:bg-slate-900 border-2 border-primary shadow-2xl flex items-center justify-center overflow-hidden p-2 z-10">
-                    <img 
-                      src={activeBrand?.logo_url || `https://www.google.com/s2/favicons?sz=128&domain=${url.toLowerCase().replace(/^(https?:\/\/)?(www\.)?/, '').split('/')[0]}`} 
-                      alt="Company Logo" 
-                      className="w-14 h-14 object-contain animate-pulse"
-                      onError={(e) => { e.target.src = '/logo.png'; }}
-                    />
-                  </div>
-                </div>
+              <div className="glass-panel rounded-2xl p-10 sm:p-12 text-center flex flex-col items-center justify-center border border-slate-200 dark:border-white/5 gap-6 shadow-xl animate-fade-in">
+                <OrbitalAnalysisLogo
+                  url={url}
+                  domain={extractCleanDomain(url)}
+                  logoUrl={targetLogo || activeBrand?.logo_url}
+                  companyName={companyName || activeBrand?.name}
+                  subBadgeText="GENERATING FACT-CHECKED Q&AS"
+                  size="md"
+                />
                 
                 {/* Progress bar and checklist */}
                 <div className="w-full max-w-md space-y-4">

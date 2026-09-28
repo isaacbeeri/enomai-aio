@@ -20,6 +20,7 @@ import {
   Legend, 
   ResponsiveContainer 
 } from 'recharts';
+import CompanyLogo, { OrbitalAnalysisLogo, extractCleanDomain } from '../components/CompanyLogo';
 
 const getBrandColor = (urlOrDomain) => {
   if (!urlOrDomain) return '#635BFF';
@@ -343,51 +344,50 @@ export default function CompetitiveMonitoring() {
           )}
 
           {loading && (
-            <div className="glass-panel rounded-2xl p-12 flex flex-col items-center justify-center text-slate-500 dark:text-slate-400 gap-6">
-              {/* Spinning Brand Logos */}
-              <div className="flex justify-center gap-6 mb-2">
-                <div className="flex flex-col items-center gap-1.5">
-                  <div className="relative">
-                    <img 
-                      src={`https://www.google.com/s2/favicons?sz=64&domain=${activeMonitor?.target_url}`} 
-                      alt={activeMonitor?.target_url} 
-                      className="w-12 h-12 rounded-full border border-slate-200 dark:border-white/10 p-2 bg-white shadow animate-spin object-contain"
-                      style={{ animationDuration: '3s' }}
-                      onError={(e) => { e.target.src = '/favicon.ico'; }}
-                    />
-                    <span className="absolute -top-1 -right-1 flex h-3 w-3"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75"></span><span className="relative inline-flex rounded-full h-3 w-3 bg-primary"></span></span>
+            <div className="glass-panel rounded-2xl p-8 sm:p-10 flex flex-col items-center justify-center text-slate-500 dark:text-slate-400 gap-6 shadow-xl animate-fade-in border border-primary/20">
+              <OrbitalAnalysisLogo
+                url={activeMonitor?.target_url}
+                domain={extractCleanDomain(activeMonitor?.target_url)}
+                companyName={activeMonitor?.name}
+                subBadgeText="SIMULATING COMPETITIVE CITATIONS"
+                size="md"
+              />
+
+              {/* Competitors being compared */}
+              {activeMonitor?.competitor_urls?.length > 0 && (
+                <div className="space-y-2 text-center w-full">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">
+                    Benchmarked Against Competitors
+                  </span>
+                  <div className="flex items-center justify-center gap-3 flex-wrap">
+                    {activeMonitor.competitor_urls.map(comp => (
+                      <div key={comp} className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-white/5 shadow-sm">
+                        <CompanyLogo
+                          url={comp}
+                          domain={extractCleanDomain(comp)}
+                          className="w-5 h-5 rounded-full object-contain"
+                        />
+                        <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 font-mono">
+                          {extractCleanDomain(comp)}
+                        </span>
+                      </div>
+                    ))}
                   </div>
-                  <span className="text-[10px] text-slate-500 font-semibold">{activeMonitor?.target_url}</span>
                 </div>
-                {activeMonitor?.competitor_urls?.map(comp => (
-                  <div key={comp} className="flex flex-col items-center gap-1.5">
-                    <div className="relative">
-                      <img 
-                        src={`https://www.google.com/s2/favicons?sz=64&domain=${comp}`} 
-                        alt={comp} 
-                        className="w-12 h-12 rounded-full border border-slate-200 dark:border-white/10 p-2 bg-white shadow animate-spin object-contain"
-                        style={{ animationDuration: '3s' }}
-                        onError={(e) => { e.target.src = '/favicon.ico'; }}
-                      />
-                      <span className="absolute -top-1 -right-1 flex h-3 w-3"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75"></span><span className="relative inline-flex rounded-full h-3 w-3 bg-primary"></span></span>
-                    </div>
-                    <span className="text-[10px] text-slate-500 font-semibold">{comp}</span>
-                  </div>
-                ))}
-              </div>
+              )}
 
               {/* Progress Bar & Log */}
-              <div className="w-full max-w-md mt-2 space-y-2 text-center">
-                <div className="w-full bg-slate-200 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
+              <div className="w-full max-w-md space-y-2 text-center">
+                <div className="w-full bg-slate-200 dark:bg-slate-800 rounded-full h-2 overflow-hidden shadow-inner">
                   <div 
-                    className="bg-primary h-1.5 transition-all duration-500 rounded-full" 
+                    className="bg-gradient-to-r from-primary via-indigo-500 to-primary h-2 transition-all duration-500 rounded-full shadow-md shadow-primary/30" 
                     style={{ width: `${((progressStep + 1) / progressStates.length) * 100}%` }}
                   ></div>
                 </div>
                 <p className="text-xs font-bold text-slate-800 dark:text-slate-200 animate-pulse">
                   {progressStates[progressStep]}
                 </p>
-                <span className="text-[9px] text-slate-455 uppercase tracking-widest block">
+                <span className="text-[10px] text-slate-400 uppercase tracking-widest block">
                   Step {progressStep + 1} of {progressStates.length}
                 </span>
               </div>
@@ -404,6 +404,31 @@ export default function CompetitiveMonitoring() {
 
           {activeResults && !loading && (
             <div className="space-y-6">
+              {/* Reviewed Target Brand Header */}
+              <div className="glass-panel rounded-2xl p-5 border-l-4 border-l-primary flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-md">
+                <div className="flex items-center gap-3.5">
+                  <div className="w-14 h-14 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 p-2 shadow-sm flex items-center justify-center overflow-hidden shrink-0">
+                    <CompanyLogo
+                      url={activeResults.monitor.target_url}
+                      domain={extractCleanDomain(activeResults.monitor.target_url)}
+                      companyName={activeResults.monitor.name}
+                      className="w-10 h-10 object-contain"
+                    />
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
+                      Reviewed Target Website
+                    </span>
+                    <h3 className="text-lg font-bold text-slate-900 dark:text-white mt-0.5">
+                      {activeResults.monitor.name || extractCleanDomain(activeResults.monitor.target_url)}
+                    </h3>
+                    <p className="text-xs text-slate-500 font-mono">
+                      Target Query: "{query}"
+                    </p>
+                  </div>
+                </div>
+              </div>
+
               <div className="glass-panel rounded-2xl p-6">
                 <div>
                   <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-wide">Comparative Citation Probabilities</h3>

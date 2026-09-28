@@ -41,6 +41,7 @@ import ContactUs from './pages/ContactUs';
 import Blog from './pages/Blog';
 import BlogPost from './pages/BlogPost';
 import Footer from './components/Footer';
+import CompanyLogo from './components/CompanyLogo';
 
 const AuthContext = createContext(null);
 export const useAuth = () => useContext(AuthContext);
@@ -152,11 +153,11 @@ function AuthenticatedLayout({ children }) {
             className="flex items-center gap-3 hover:opacity-90 transition-opacity min-w-0"
           >
             {activeBrand.logo_url ? (
-              <img 
-                src={activeBrand.logo_url} 
-                alt="Logo" 
-                className="w-8 h-8 rounded-lg object-contain"
-                onError={(e) => { e.target.src = '/logo.png'; }}
+              <CompanyLogo 
+                domain={activeBrand.name} 
+                logoUrl={activeBrand.logo_url} 
+                companyName={activeBrand.name} 
+                className="w-8 h-8 rounded-lg object-contain" 
               />
             ) : (
               <img 

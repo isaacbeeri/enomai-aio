@@ -2077,7 +2077,7 @@ Example Output:
       ];
     }
 
-    res.json({ facts: suggestedFacts });
+    res.json({ facts: suggestedFacts, meta });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -2196,7 +2196,7 @@ Respond ONLY with a JSON object: {"hallucinated": boolean, "reason": "short expl
       }
     }
 
-    res.json({ results });
+    res.json({ results, meta });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
