@@ -29,6 +29,7 @@ import { useAuth } from '../App';
 import CompanyLogo, { extractCleanDomain } from '../components/CompanyLogo';
 import { generateBrandSafetyPdf } from '../utils/brandSafetyPdf';
 import { generateGeoJourneyPdf } from '../utils/geoJourneyPdf';
+import { generateQaCompliancePdf } from '../utils/qaCompliancePdf';
 
 export default function HistoryPage() {
   const { user } = useAuth();
@@ -89,6 +90,25 @@ export default function HistoryPage() {
       });
     } catch (err) {
       console.error('Failed to download GEO Journey PDF:', err);
+      alert('Error downloading PDF: ' + err.message);
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
+  const handleDownloadHistoryQaPdf = async (audit) => {
+    if (!audit) return;
+    setDownloadingPdf(true);
+    try {
+      await generateQaCompliancePdf({
+        url: audit.website_url,
+        companyName: extractCleanDomain(audit.website_url),
+        qas: [audit],
+        user,
+        brandColor: '#7c3aed'
+      });
+    } catch (err) {
+      console.error('Failed to download Q&A PDF:', err);
       alert('Error downloading PDF: ' + err.message);
     } finally {
       setDownloadingPdf(false);
@@ -478,13 +498,23 @@ export default function HistoryPage() {
               {/* RENDER VIEW: Q&A WORKSPACE REPORT */}
               {selectedAudit.type === 'qa' && (
                 <div className="space-y-5">
-                  <div className="flex gap-2">
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[10px] font-bold">
-                      <CheckCircle2 className="w-3 h-3" /> Factual & Validated
-                    </span>
-                    <span className="text-[10px] text-slate-500 uppercase font-bold tracking-wider bg-slate-100 dark:bg-slate-900 px-2.5 py-0.5 rounded-lg border border-slate-200 dark:border-white/5">
-                      Language: {selectedAudit.language}
-                    </span>
+                  <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-slate-50 dark:bg-slate-900/60 p-4 rounded-xl border border-slate-200 dark:border-white/5 gap-3">
+                    <div className="flex gap-2 items-center flex-wrap">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[10px] font-bold">
+                        <CheckCircle2 className="w-3 h-3" /> Factual & Validated
+                      </span>
+                      <span className="text-[10px] text-slate-500 uppercase font-bold tracking-wider bg-slate-100 dark:bg-slate-900 px-2.5 py-0.5 rounded-lg border border-slate-200 dark:border-white/5">
+                        Language: {selectedAudit.language}
+                      </span>
+                    </div>
+                    <button
+                      onClick={() => handleDownloadHistoryQaPdf(selectedAudit)}
+                      disabled={downloadingPdf}
+                      className="px-3.5 py-2 rounded-xl bg-primary hover:bg-primary/90 text-white font-bold text-xs transition-all shadow-md flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                    >
+                      {downloadingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                      <span>Download Q&A Audit PDF</span>
+                    </button>
                   </div>
 
                   <div className="space-y-4">
