@@ -26,10 +26,14 @@ export async function runClaudeGeoAudit(url, companyName, crawlingIssues = [], l
   Crawling Issues reported: ${crawlingIssues.join(', ') || 'None'}.
 
   LIVE SIGNALS EXTRACTED FROM PAGE:
-  - Schemas: ${JSON.stringify(liveSignals.schemas)}
-  - Headings: ${JSON.stringify(liveSignals.headings)}
-  - Landmarks: ${JSON.stringify(liveSignals.landmarks)}
-  Do NOT include any example URLs from ${url} in your recommendations. ONLY list working, well-known external URLs (e.g. schema.org, google documentation) if examples are needed.
+  - Schemas: ${JSON.stringify(liveSignals.schemas || [])}
+  - Entity Grounding & Knowledge Graph Signals: ${JSON.stringify(liveSignals.entity_grounding || {})}
+  - Headings: ${JSON.stringify(liveSignals.headings || {})}
+  - Landmarks: ${JSON.stringify(liveSignals.landmarks || {})}
+
+  SCHEMA ONTOLOGY RULES:
+  - If the site uses an Organization subtype (such as 'NGO', 'Corporation', 'LocalBusiness', 'MedicalOrganization', 'Hospital'), recognize it as a valid Organization schema. Do not report it missing.
+  - Do NOT include any example URLs from ${url} in your recommendations. ONLY list working, well-known external URLs (e.g. schema.org, wikidata.org, google documentation) if examples are needed.
   `;
 
   const completion = await anthropic.messages.create({

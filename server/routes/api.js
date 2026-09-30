@@ -806,13 +806,19 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
 
 // Audit: Generate solution for an Action Item
 router.post('/journey/generate-solution', authenticateUser, async (req, res) => {
-  const { actionItem, url, companyName } = req.body;
+  const { actionItem, url, companyName, canonicalUrl, logoUrl, entityGrounding, detectedEntities } = req.body;
   if (!actionItem || !url) {
     return res.status(400).json({ error: 'actionItem and url are required' });
   }
 
   try {
-    const solution = await generateActionSolution(actionItem, url, companyName || 'Brand');
+    const context = {
+      canonicalUrl,
+      logoUrl,
+      entityGrounding,
+      detectedEntities
+    };
+    const solution = await generateActionSolution(actionItem, url, companyName || 'Brand', context);
     res.json(solution);
   } catch (err) {
     res.status(500).json({ error: err.message });

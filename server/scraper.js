@@ -66,6 +66,7 @@ export async function scrapeWebsiteMeta(url) {
   const result = {
     hostname,
     company_name: formattedBrand,
+    canonical_url: normalizedUrl,
     logo_url: `https://www.google.com/s2/favicons?domain=${hostname}&sz=128`,
     primary_color: '#0f172a', // Default Slate-900
     description: '',
@@ -165,32 +166,138 @@ export async function scrapeWebsiteMeta(url) {
       return result;
     }
 
+    // Extract Canonical Link
+    const rawCanonical = $('link[rel="canonical"]').attr('href');
+    result.canonical_url = rawCanonical ? (rawCanonical.startsWith('http') ? rawCanonical : new URL(rawCanonical, normalizedUrl).href) : normalizedUrl;
+
     // Extract Brand Name
     const ogSiteName = $('meta[property="og:site_name"]').attr('content');
-    // --- LIVE PAGE SIGNALS EXTRACTION (NEW) ---
-    const extracted_schemas = [];
-    let jsonLdName = null;
-    let jsonLdLogo = null;
 
+    // --- SCHEMA ONTOLOGY AND ENTITY GROUNDING EXTRACTION ---
+    const KNOWN_ORG_SUBTYPES = new Set([
+      'Organization',
+      'NGO',
+      'NonprofitOrganization',
+      'Corporation',
+      'LocalBusiness',
+      'MedicalOrganization',
+      'Hospital',
+      'EducationalOrganization',
+      'GovernmentOrganization',
+      'PerformingGroup',
+      'SportsTeam',
+      'FundingScheme',
+      'NewsMediaOrganization',
+      'Dentist',
+      'Physician',
+      'DiagnosticLab',
+      'CommunityHealth'
+    ]);
+
+    // Recursive JSON-LD extractor handling arrays, objects, and @graph nodes
+    const extractedEntities = [];
     const jsonLdScripts = $('script[type="application/ld+json"]');
     jsonLdScripts.each((_, script) => {
       try {
-        const json = JSON.parse($(script).html().trim());
-        const items = Array.isArray(json) ? json : [json];
-        
-        items.forEach(item => {
-          if (!item || !item['@type']) return;
-          extracted_schemas.push(item['@type']);
-          
-          if (item['@type'] === 'Organization' || item['@type'] === 'WebSite' || item['@type'] === 'NGO') {
-            if (!jsonLdName && item.name) jsonLdName = item.name;
-            if (!jsonLdLogo && item.logo) {
-              jsonLdLogo = typeof item.logo === 'string' ? item.logo : (item.logo?.url || null);
-            }
+        const rawContent = $(script).html();
+        if (!rawContent) return;
+        const parsed = JSON.parse(rawContent.trim());
+
+        const traverse = (node) => {
+          if (!node || typeof node !== 'object') return;
+          if (Array.isArray(node)) {
+            node.forEach(traverse);
+            return;
           }
-        });
+          if (node['@graph'] && Array.isArray(node['@graph'])) {
+            node['@graph'].forEach(traverse);
+          }
+          if (node['@type']) {
+            extractedEntities.push(node);
+          }
+        };
+
+        traverse(parsed);
       } catch (_) {}
     });
+
+    const detectedSchemas = [];
+    let detectedOrgEntity = null;
+    let jsonLdName = null;
+    let jsonLdLogo = null;
+
+    extractedEntities.forEach(item => {
+      const types = Array.isArray(item['@type']) ? item['@type'] : [item['@type']];
+      types.forEach(t => {
+        if (t) {
+          if (t !== 'Organization' && KNOWN_ORG_SUBTYPES.has(t)) {
+            detectedSchemas.push(`${t} (Schema.org Organization Subtype)`);
+          } else {
+            detectedSchemas.push(t);
+          }
+        }
+      });
+
+      const isOrg = types.some(t => KNOWN_ORG_SUBTYPES.has(t));
+      if (isOrg && !detectedOrgEntity) {
+        detectedOrgEntity = item;
+      }
+
+      if (isOrg || types.includes('WebSite')) {
+        if (!jsonLdName && (item.name || item.legalName)) {
+          jsonLdName = item.name || item.legalName;
+        }
+        if (!jsonLdLogo && item.logo) {
+          jsonLdLogo = typeof item.logo === 'string' ? item.logo : (item.logo?.url || null);
+        }
+      }
+    });
+
+    // Deep entity grounding analysis
+    const entityGrounding = {
+      has_organization_schema: !!detectedOrgEntity,
+      organization_type: detectedOrgEntity ? (Array.isArray(detectedOrgEntity['@type']) ? detectedOrgEntity['@type'].join(', ') : detectedOrgEntity['@type']) : null,
+      is_subclass: detectedOrgEntity ? detectedOrgEntity['@type'] !== 'Organization' && KNOWN_ORG_SUBTYPES.has(Array.isArray(detectedOrgEntity['@type']) ? detectedOrgEntity['@type'][0] : detectedOrgEntity['@type']) : false,
+      legal_name: detectedOrgEntity?.legalName || detectedOrgEntity?.name || null,
+      tax_id: detectedOrgEntity?.taxID || detectedOrgEntity?.vatID || detectedOrgEntity?.leiCode || null,
+      has_certifications: Array.isArray(detectedOrgEntity?.hasCertification) 
+        ? detectedOrgEntity.hasCertification 
+        : (detectedOrgEntity?.hasCertification ? [detectedOrgEntity.hasCertification] : []),
+      wikidata_url: null,
+      wikipedia_url: null,
+      same_as_links: [],
+      knows_about: Array.isArray(detectedOrgEntity?.knowsAbout) ? detectedOrgEntity.knowsAbout : (detectedOrgEntity?.knowsAbout ? [detectedOrgEntity.knowsAbout] : []),
+      related_entities: [],
+      entity_grounding_score: 0
+    };
+
+    if (detectedOrgEntity) {
+      // Process sameAs links
+      let rawSameAs = detectedOrgEntity.sameAs || [];
+      if (typeof rawSameAs === 'string') rawSameAs = [rawSameAs];
+      if (Array.isArray(rawSameAs)) {
+        entityGrounding.same_as_links = rawSameAs.filter(link => typeof link === 'string');
+        const wikidata = entityGrounding.same_as_links.find(l => l.includes('wikidata.org'));
+        const wikipedia = entityGrounding.same_as_links.find(l => l.includes('wikipedia.org'));
+        if (wikidata) entityGrounding.wikidata_url = wikidata;
+        if (wikipedia) entityGrounding.wikipedia_url = wikipedia;
+      }
+
+      // Check related entities
+      if (detectedOrgEntity.parentOrganization) entityGrounding.related_entities.push('parentOrganization');
+      if (detectedOrgEntity.subOrganization) entityGrounding.related_entities.push('subOrganization');
+      if (detectedOrgEntity.relatedTo) entityGrounding.related_entities.push('relatedTo');
+
+      // Calculate an Entity Grounding Score (0 - 100)
+      let score = 25; // Base for having valid Organization / Subtype schema
+      if (entityGrounding.is_subclass) score += 10; // Bonus for specific domain ontology (e.g. NGO, Hospital)
+      if (entityGrounding.wikidata_url) score += 25; // Disambiguation via Wikidata QID is gold-standard GEO
+      if (entityGrounding.wikipedia_url) score += 15; // Wikipedia citation authority
+      if (entityGrounding.tax_id) score += 10; // Verified government / legal identifier
+      if (entityGrounding.knows_about.length > 0) score += 10; // Explicit topical authority
+      if (entityGrounding.same_as_links.length >= 2) score += 5; // Multi-profile social proof
+      entityGrounding.entity_grounding_score = Math.min(100, score);
+    }
 
     const headings = {
       h1: $('h1').length,
@@ -223,7 +330,9 @@ export async function scrapeWebsiteMeta(url) {
       .substring(0, 3000); 
 
     result.live_signals = {
-      schemas: [...new Set(extracted_schemas)],
+      schemas: [...new Set(detectedSchemas)],
+      entity_grounding: entityGrounding,
+      detected_entities: extractedEntities.slice(0, 5), // Keep top 5 entities for context
       headings,
       landmarks,
       images: { with_alt: imagesWithAlt, without_alt: imagesWithoutAlt },
