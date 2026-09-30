@@ -13,95 +13,73 @@ import {
   TrendingUp, 
   Languages,
   Mail,
-  MessageSquare
+  MessageSquare,
+  ShieldAlert,
+  FileCode,
+  FileText,
+  Download,
+  CheckCircle2,
+  XCircle,
+  AlertTriangle,
+  Sparkles,
+  Copy,
+  Check,
+  Globe,
+  ExternalLink,
+  Cpu,
+  Code,
+  Terminal,
+  Share2,
+  Eye,
+  ShieldCheck,
+  Zap,
+  Info
 } from 'lucide-react';
 
 const TRANSLATIONS = {
   english: {
     dir: 'ltr',
     title: "Help & Documentation Center",
-    subtitle: "Master the art of Generative Engine Optimization (GEO) and optimize your brand's presence in AI search engines.",
-    searchPlaceholder: "Search documentation, features, or FAQs...",
+    subtitle: "Master the art of Generative Engine Optimization (GEO). Complete guides, technical architecture, and best practices for dominating AI search engines.",
+    searchPlaceholder: "Search documentation, features, schemas, or FAQs...",
     languageLabel: "Page Language",
     tocTitle: "Table of Contents",
     sections: {
       platform: {
-        title: "1. About Enomai AIO Platform",
-        content: "Enomai AIO is a state-of-the-art Generative Engine Optimization (GEO) platform. Just as traditional SEO optimized your website for keyword indexers like Google, Enomai AIO optimizes your brand's visibility, mention rate, and citation density across AI-powered search engines, including Gemini, ChatGPT, Copilot, and Grok. We analyze how AI engines crawl, summarize, and cite your domain, providing real-time technical and content scorecards."
+        title: "1. The Generative Engine Optimization (GEO) Paradigm",
+        desc: "Why traditional SEO is no longer enough and how AI search engines evaluate your brand."
       },
-      marketingValue: {
-        title: "2. Value Derived for Marketing Teams",
-        content: "AI search engines answer user queries directly, reducing traditional search click-through rates. By using Enomai AIO, marketing teams can: secure brand citations in high-authority AI summary answers, protect brand equity from competitive hallucination, keep a constant watch on competitive visibility share, and generate fact-checked schema markups that AI engines prioritize."
+      traits: {
+        title: "2. The 5-Trait GEO Framework & Google Signals",
+        desc: "Deep dive into Technical Accessibility, Snippability, Semantic Relevance, Topical Authority, and Brand Citations."
       },
-      features: {
-        title: "3. Main Features & Usage Guide",
-        items: [
-          {
-            title: "GEO Journey Audit",
-            icon: Compass,
-            desc: "Conducts multi-engine audits to check technical accessibility, content snippability, topical authority, and semantic relevance.",
-            example: "Example: Submit your homepage URL (e.g. stripe.com). The system simulates crawls and returns an aggregated GEO score card (0-100), highlighted action plans, and cross-checks from Gemini, OpenAI, and Claude."
-          },
-          {
-            title: "Q&A Workspace",
-            icon: BrainCircuit,
-            desc: "Generates semantic Q&A pairs specifically written and fact-checked to satisfy AI engine search retrieval models.",
-            example: "Example: Supply your product URL and specify focus areas. The AI generates target questions and cited answers. You can export these as structured JSON FAQ schemas or txt documents."
-          },
-          {
-            title: "Competitive Track",
-            icon: Layers,
-            desc: "Allows you to monitor your brand's citation probability percentages side-by-side with industry competitors on key search terms.",
-            example: "Example: Create a campaign comparing 'stripe.com' against 'paypal.com' and 'adyen.com' for the query 'best online payments platform'."
-          },
-          {
-            title: "Developer API",
-            icon: KeyRound,
-            desc: "Integrate Enomai AIO's engine simulation and metric scores directly into your marketing CI/CD pipelines.",
-            example: "Example: Query the /api/journey/run endpoint with a curl post request to automate website health checks."
-          }
-        ]
+      journey: {
+        title: "3. GEO Journey Audit Guide",
+        desc: "End-to-end walkthrough for conducting multi-model audits, knowledge graph grounding, and executive PDF reporting."
+      },
+      brandSafety: {
+        title: "4. Brand Safety Scanner & Hallucination Defense",
+        desc: "Probing AI engines against verified ground truth to eliminate data voids, false claims, and competitor substitutions."
+      },
+      qaWorkspace: {
+        title: "5. Fact-Checked Q&A Workspace",
+        desc: "Mining high-intent semantic inquiries, 9-language localization, citation locking, and Schema.org FAQPage generation."
+      },
+      competitive: {
+        title: "6. Competitive Track & Share of Voice",
+        desc: "Monitoring citation probabilities and displacing competitor references across generative answer engines."
+      },
+      reports: {
+        title: "7. Executive PDF Reports & Audit History",
+        desc: "Audit ledger, historical radar tracking, and multi-page UTF-8 executive deliverables."
+      },
+      developerApi: {
+        title: "8. Developer API & CI/CD Automation",
+        desc: "Programmatic endpoints to automate website GEO audits and hallucination monitoring."
       },
       faq: {
-        title: "4. Frequently Asked Questions (FAQ)",
-        items: [
-          {
-            q: "What is Generative Engine Optimization (GEO)?",
-            a: "GEO is the practice of optimizing content to be easily retrieved, summarized, and cited by Large Language Models (LLMs) and search assistants."
-          },
-          {
-            q: "How does the Consensus Scorer work?",
-            a: "It aggregates evaluations from multiple model endpoints (Gemini, GPT-4o-mini, and Claude) to average out endpoint-specific bias."
-          },
-          {
-            q: "How do I embed the generated schemas?",
-            a: "Copy the FAQ JSON-LD markup and paste it inside the <head> block of the respective page on your site."
-          },
-          {
-            q: "Why do my scores differ across different AI engines (Gemini vs. ChatGPT)?",
-            a: "Google Gemini relies heavily on structured schema data, entity links, and high-authority page indexing, whereas OpenAI's ChatGPT weights real-time web-scraping consensus and user-generated citations (like Reddit, forums, or Trustpilot reviews) more heavily."
-          },
-          {
-            q: "What is a 'Good' GEO visibility score?",
-            a: "A score between 0-50 indicates high citation vulnerability, 50-70 is a moderate benchmark, 70-85 represents a strong optimized presence, and 85+ is the market-leading threshold where a brand is consistently referenced as a primary recommendation."
-          },
-          {
-            q: "How often should I run a GEO Journey Audit?",
-            a: "We recommend running audits weekly or immediately following major content updates/PR campaigns to verify that the AI models' crawl states and citation weights have adjusted to the changes."
-          },
-          {
-            q: "How does the Token System and Admin access work?",
-            a: "Standard registered accounts receive 5 tokens with monthly automated resets. Super Admin accounts (isaac.beeri@gmail.com) receive unlimited tokens (999,999) and access to the /admin Portal."
-          },
-          {
-            q: "What is the Live System Debugger widget?",
-            a: "The floating '🐛 Live Debug Window' at the bottom-right corner of your screen provides real-time diagnostics for your session email, admin role status, token balance, and HTTP API call events."
-          },
-          {
-            q: "Does Enomai support multi-lingual optimization?",
-            a: "Yes, the platform fully scrapes, generates, and validates Q&As and Schema structures across all 9 supported languages to secure international citation footprints."
-          }
-        ]
+        title: "9. Frequently Asked Questions (FAQ)",
+        desc: "Practical answers to common technical, scoring, and implementation questions."
       }
     }
   },
@@ -114,74 +92,40 @@ const TRANSLATIONS = {
     tocTitle: "Tabla de Contenidos",
     sections: {
       platform: {
-        title: "1. Sobre la plataforma Enomai AIO",
-        content: "Enomai AIO es una plataforma avanzada de Optimización de Motores Generativos (GEO). Al igual que el SEO tradicional optimiza su sitio para indexadores de palabras clave como Google, Enomai AIO optimiza la visibilidad de su marca, la tasa de menciones y la densidad de citas en los motores de búsqueda impulsados por IA, como Gemini, ChatGPT, Copilot y Grok."
+        title: "1. El paradigma de la Optimización para Motores Generativos (GEO)",
+        desc: "Por qué el SEO tradicional ya no basta y cómo los motores de IA evalúan su marca."
       },
-      marketingValue: {
-        title: "2. Valor para los Equipos de Marketing",
-        content: "Los motores de búsqueda de IA responden directamente a las consultas, reduciendo las tasas de clics tradicionales. Al usar Enomai AIO, los equipos de marketing pueden: asegurar citas de marca en resúmenes de IA, proteger el valor de marca contra alucinaciones competitivas, y generar marcado de esquemas que los motores priorizan."
+      traits: {
+        title: "2. El marco de 5 rasgos GEO y señales de Google",
+        desc: "Análisis de accesibilidad técnica, facilidad de fragmentación, relevancia semántica, autoridad temática y citas."
       },
-      features: {
-        title: "3. Funciones Principales y Guía de Uso",
-        items: [
-          {
-            title: "Auditoría GEO Journey",
-            icon: Compass,
-            desc: "Realiza auditorías de múltiples motores para verificar la accesibilidad técnica, la facilidad de fragmentación, la autoridad temática y la relevancia semántica.",
-            example: "Ejemplo: Envíe la URL de su página de inicio (ej. stripe.com). El sistema simula rastreos y devuelve una puntuación GEO agregada (0-100) y planes de acción."
-          },
-          {
-            title: "Espacio de Trabajo Q&A",
-            icon: BrainCircuit,
-            desc: "Genera pares de preguntas y respuestas semánticas escritas y verificadas para satisfacer los modelos de recuperación de IA.",
-            example: "Ejemplo: Ingrese la URL de su producto. La IA genera preguntas y respuestas citadas que puede exportar como esquemas FAQ JSON-LD o archivos TXT."
-          },
-          {
-            title: "Seguimiento Competitivo",
-            icon: Layers,
-            desc: "Le permite monitorear el porcentaje de probabilidad de citas de su marca lado a lado con sus competidores.",
-            example: "Ejemplo: Cree una campaña comparando 'stripe.com' con 'paypal.com' para la consulta 'mejor plataforma de pagos'."
-          },
-          {
-            title: "API de Desarrollador",
-            icon: KeyRound,
-            desc: "Integre las puntuaciones de Enomai AIO directamente en sus pipelines de marketing.",
-            example: "Ejemplo: Consulte el endpoint /api/journey/run mediante una solicitud curl POST para automatizar las auditorías."
-          }
-        ]
+      journey: {
+        title: "3. Guía de Auditoría GEO Journey",
+        desc: "Guía completa para auditorías multimodelo, anclaje de grafos de conocimiento e informes PDF ejecutivos."
+      },
+      brandSafety: {
+        title: "4. Brand Safety Scanner y Defensa contra Alucinaciones",
+        desc: "Pruebas de modelos de IA contra verdades verificadas para eliminar vacíos de datos y sustitución de competidores."
+      },
+      qaWorkspace: {
+        title: "5. Espacio de Trabajo Q&A Verificado",
+        desc: "Generación de consultas semánticas, localización en 9 idiomas y generación de esquemas FAQPage."
+      },
+      competitive: {
+        title: "6. Seguimiento Competitivo y Cuota de Voz",
+        desc: "Monitoreo de probabilidades de citación frente a competidores en motores de respuesta generativa."
+      },
+      reports: {
+        title: "7. Informes PDF Ejecutivos e Historial",
+        desc: "Registro de auditorías, seguimiento histórico y entregables en PDF con codificación UTF-8."
+      },
+      developerApi: {
+        title: "8. API para Desarrolladores y Automatización",
+        desc: "Endpoints programáticos para integrar auditorías en flujos CI/CD."
       },
       faq: {
-        title: "4. Preguntas Frecuentes (FAQ)",
-        items: [
-          {
-            q: "¿Qué es la Optimización de Motores Generativos (GEO)?",
-            a: "GEO es la práctica de optimizar el contenido para que los modelos de lenguaje (LLM) lo recuperen, resuman y citen fácilmente."
-          },
-          {
-            q: "¿Cómo funciona el Consensus Scorer?",
-            a: "Agrupa evaluaciones de múltiples modelos (Gemini, GPT, Claude) para eliminar el sesgo de un solo proveedor."
-          },
-          {
-            q: "¿Cómo inserto los esquemas generados?",
-            a: "Copie el código FAQ JSON-LD generado y péguelo dentro del bloque <head> de la página respectiva en su sitio."
-          },
-          {
-            q: "¿Por qué difieren mis puntuaciones entre diferentes motores de IA (Gemini vs. ChatGPT)?",
-            a: "Google Gemini se basa en gran medida en datos de esquemas estructurados, enlaces de entidades e indexación de páginas de alta autoridad, mientras que ChatGPT de OpenAI pondera más el consenso de raspado web en tiempo real y las citas generadas por los usuarios (como Reddit, foros o reseñas de Trustpilot)."
-          },
-          {
-            q: "¿Qué es una 'Buena' puntuación de visibilidad GEO?",
-            a: "Una puntuación entre 0-50 indica alta vulnerabilidad de citas, 50-70 es un punto de referencia moderado, 70-85 representa una presencia optimizada sólida y 85+ es el umbral líder del mercado donde una marca se referencia constantemente como recomendación principal."
-          },
-          {
-            q: "¿Con qué frecuencia debo realizar una auditoría GEO Journey?",
-            a: "Recomendamos realizar auditorías semanalmente o inmediatamente después de actualizaciones de contenido importantes o campañas de relaciones públicas para verificar que los estados de rastreo de los modelos de IA y los pesos de las citas se hayan adaptado a los cambios."
-          },
-          {
-            q: "¿Admite Enomai la optimización multilingüe?",
-            a: "Sí, la plataforma rastrea, genera y valida por completo estructuras de preguntas y respuestas y esquemas en los 9 idiomas admitidos para asegurar la presencia de citas internacionales."
-          }
-        ]
+        title: "9. Preguntas Frecuentes (FAQ)",
+        desc: "Respuestas prácticas sobre puntuaciones, esquemas y buenas prácticas."
       }
     }
   },
@@ -194,74 +138,40 @@ const TRANSLATIONS = {
     tocTitle: "Table des Matières",
     sections: {
       platform: {
-        title: "1. À propos de la plateforme Enomai AIO",
-        content: "Enomai AIO est une plateforme de pointe pour l'optimisation pour moteurs génératifs (GEO). Tout comme le SEO traditionnel optimise votre site pour des indexeurs comme Google, Enomai AIO optimise la visibilité, le taux de mention et la densité de citation de votre marque sur les moteurs IA (Gemini, ChatGPT, Copilot, Grok)."
+        title: "1. Le paradigme de l'optimisation pour moteurs génératifs (GEO)",
+        desc: "Pourquoi le SEO classique ne suffit plus et comment l'IA évalue votre marque."
       },
-      marketingValue: {
-        title: "2. Valeur pour les Équipes Marketing",
-        content: "Les moteurs IA répondent directement aux requêtes, réduisant les clics traditionnels. Avec Enomai AIO, les équipes marketing sécurisent les citations dans les synthèses IA, protègent leur réputation et génèrent des balises de schéma prioritaires."
+      traits: {
+        title: "2. Les 5 piliers GEO & Signaux Google",
+        desc: "Accessibilité technique, snippabilité, pertinence sémantique, autorité thématique et citations."
       },
-      features: {
-        title: "3. Fonctionnalités Principales & Guide d'Utilisation",
-        items: [
-          {
-            title: "GEO Journey Audit",
-            icon: Compass,
-            desc: "Effectue des audits multi-modèles pour vérifier l'accessibilité technique, la pertinence sémantique et l'autorité thématique.",
-            example: "Exemple : Soumettez l'URL de votre site (ex: stripe.com) pour obtenir un score GEO global (0-100) et des recommandations."
-          },
-          {
-            title: "Espace de travail Q&A",
-            icon: BrainCircuit,
-            desc: "Génère des paires Q&A sémantiques rédigées et vérifiées pour optimiser les réponses des moteurs IA.",
-            example: "Exemple : Saisissez l'URL de votre produit. L'IA génère des questions cibles et réponses citées exportables en FAQ JSON-LD."
-          },
-          {
-            title: "Suivi Concurrentiel",
-            icon: Layers,
-            desc: "Comparez la probabilité de citation de votre marque à celle de vos concurrents sur des mots-clés clés.",
-            example: "Exemple : Créez une campagne comparant 'stripe.com' à 'paypal.com' pour la requête 'meilleure plateforme de paiement'."
-          },
-          {
-            title: "API Développeur",
-            icon: KeyRound,
-            desc: "Intégrez les scores de simulation d'Enomai AIO directement dans vos pipelines de marketing digital.",
-            example: "Exemple : Interrogez le point d'accès /api/journey/run via une requête POST curl."
-          }
-        ]
+      journey: {
+        title: "3. Guide d'Audit GEO Journey",
+        desc: "Guide complet pour l'audit multi-moteurs, le graphe de connaissances et les rapports PDF."
+      },
+      brandSafety: {
+        title: "4. Brand Safety Scanner & Défense Anti-Hallucinations",
+        desc: "Tester les IA contre les faits vérifiés pour éliminer les vides de données et substitutions de concurrents."
+      },
+      qaWorkspace: {
+        title: "5. Espace de travail Q&A vérifié",
+        desc: "Questions-réponses sémantiques, localisation en 9 langues et génération de schémas FAQPage."
+      },
+      competitive: {
+        title: "6. Suivi Concurrentiel & Part de Voix",
+        desc: "Surveiller les probabilités de citation et devancer les concurrents dans les réponses IA."
+      },
+      reports: {
+        title: "7. Rapports PDF Exécutifs & Historique",
+        desc: "Registre d'audits, radar comparatif et documents PDF haute précision."
+      },
+      developerApi: {
+        title: "8. API Développeur & Automatisation CI/CD",
+        desc: "Points de terminaison pour automatiser les audits GEO."
       },
       faq: {
-        title: "4. Foire Aux Questions (FAQ)",
-        items: [
-          {
-            q: "Qu'est-ce que l'optimisation pour moteurs génératifs (GEO) ?",
-            a: "La GEO consiste à optimiser le contenu pour qu'il soit facilement extrait, résumé et cité par les grands modèles de langage (LLM)."
-          },
-          {
-            q: "Comment fonctionne le Consensus Scorer ?",
-            a: "Il combine les évaluations de Gemini, GPT et Claude pour éliminer les biais d'un seul modèle."
-          },
-          {
-            q: "Comment intégrer les schémas FAQ générés ?",
-            a: "Copiez le code JSON-LD et collez-le dans la balise <head> de la page correspondante de votre site."
-          },
-          {
-            q: "Pourquoi mes scores diffèrent-ils selon les moteurs d'IA (Gemini vs. ChatGPT) ?",
-            a: "Google Gemini s'appuie fortement sur les données de schéma structurées, les liens d'entités et l'indexation des pages à haute autorité, tandis que ChatGPT d'OpenAI privilégie le consensus du web-scraping en temps réel et les citations d'utilisateurs (comme Reddit, les forums ou les avis Trustpilot)."
-          },
-          {
-            q: "Qu'est-ce qu'un 'Bon' score de visibilité GEO ?",
-            a: "Un score de 0 à 50 indique une forte vulnérabilité des citations, 50 à 70 est un indicateur modéré, 70 à 85 représente une solide présence optimisée, et 85+ est le seuil de leader du marché où une marque est systématiquement citée comme recommandation principale."
-          },
-          {
-            q: "À quelle fréquence dois-je lancer un audit GEO Journey ?",
-            a: "Nous recommandons de lancer des audits chaque semaine ou immédiatement après des mises à jour majeures du contenu ou des campagnes de relations publiques, afin de vérifier que l'indexation des modèles d'IA et le poids des citations se sont adaptés."
-          },
-          {
-            q: "Enomai prend-il en charge l'optimisation multilingue ?",
-            a: "Oui, la plateforme extrait, génère et valide entièrement les paires Q&A et les structures de schéma dans les 9 langues prises en charge pour garantir votre visibilité internationale."
-          }
-        ]
+        title: "9. Foire Aux Questions (FAQ)",
+        desc: "Réponses aux questions courantes sur l'optimisation pour l'IA."
       }
     }
   },
@@ -274,74 +184,40 @@ const TRANSLATIONS = {
     tocTitle: "Inhaltsverzeichnis",
     sections: {
       platform: {
-        title: "1. Über die Enomai AIO Plattform",
-        content: "Enomai AIO ist eine hochmoderne GEO-Plattform (Generative Engine Optimization). Genauso wie klassisches SEO Ihre Website für Keyword-Suchmaschinen wie Google optimiert, optimiert Enomai AIO die Sichtbarkeit und Zitierrate Ihrer Marke in KI-Suchmaschinen wie Gemini, ChatGPT, Copilot und Grok."
+        title: "1. Das Paradigma der Generative Engine Optimization (GEO)",
+        desc: "Warum klassisches SEO nicht mehr ausreicht und wie KI-Modelle Ihre Marke bewerten."
       },
-      marketingValue: {
-        title: "2. Nutzen für Marketingteams",
-        content: "KI-Suchmaschinen beantworten Fragen direkt, was die Klickraten klassischer Suchen senkt. Mit Enomai AIO können Marketingteams Markenzitate in KI-Zusammenfassungen sichern, den Markenwert schützen und strukturierte Daten erzeugen."
+      traits: {
+        title: "2. Das 5-Säulen-GEO-Framework & Google-Signale",
+        desc: "Technische Zugänglichkeit, Snippability, semantische Relevanz, thematische Autorität und Markenzitate."
       },
-      features: {
-        title: "3. Hauptfunktionen & Nutzungsleitfaden",
-        items: [
-          {
-            title: "GEO Journey Audit",
-            icon: Compass,
-            desc: "Führt Audits durch, um Barrierefreiheit, Snippability, thematische Autorität und semantische Relevanz zu bewerten.",
-            example: "Beispiel: Geben Sie Ihre Homepage-URL ein (z. B. stripe.com). Das System simuliert Crawls und liefert einen GEO-Score (0-100)."
-          },
-          {
-            title: "Q&A Arbeitsbereich",
-            icon: BrainCircuit,
-            desc: "Erstellt semantische Q&A-Paare, die KI-Suchmodelle optimal ansprechen.",
-            example: "Beispiel: Produkt-URL eingeben. Die KI generiert Fragen und Antworten, die als JSON-LD FAQ exportiert werden können."
-          },
-          {
-            title: "Wettbewerber-Tracking",
-            icon: Layers,
-            desc: "Vergleichen Sie die Wahrscheinlichkeit von Markenzitaten direkt mit Ihren Mitbewerbern.",
-            example: "Beispiel: Kampagne erstellen, die 'stripe.com' mit 'paypal.com' für die Anfrage 'Beste Zahlungsplattform' vergleicht."
-          },
-          {
-            title: "Entwickler-API",
-            icon: KeyRound,
-            desc: "Integrieren Sie die GEO-Bewertungen direkt in Ihre Marketing-Pipelines.",
-            example: "Beispiel: Senden Sie eine curl POST-Anfrage an /api/journey/run zur automatisierten Prüfung."
-          }
-        ]
+      journey: {
+        title: "3. GEO Journey Audit Leitfaden",
+        desc: "Multi-Modell-Audits, Knowledge-Graph-Verankerung und Executive PDF-Berichte."
+      },
+      brandSafety: {
+        title: "4. Brand Safety Scanner & Halluzinationsabwehr",
+        desc: "KI-Modelle gegen verifizierte Fakten prüfen und Datenlücken schließen."
+      },
+      qaWorkspace: {
+        title: "5. Faktengeprüfter Q&A-Arbeitsbereich",
+        desc: "Semantische Fragen und Antworten in 9 Sprachen mit Schema.org FAQ-Export."
+      },
+      competitive: {
+        title: "6. Wettbewerbs-Tracking & Share of Voice",
+        desc: "Zitierwahrscheinlichkeiten im Vergleich zu Mitbewerbern überwachen."
+      },
+      reports: {
+        title: "7. Executive PDF-Berichte & Audit-Historie",
+        desc: "Vollständiges Audit-Journal und mehrseitige PDF-Exporte."
+      },
+      developerApi: {
+        title: "8. Entwickler-API & CI/CD-Automatisierung",
+        desc: "Programmatischer Zugriff auf GEO-Scores und Audit-Pipelines."
       },
       faq: {
-        title: "4. Häufig gestellte Fragen (FAQ)",
-        items: [
-          {
-            q: "Was ist Generative Engine Optimization (GEO)?",
-            a: "GEO bezeichnet die Optimierung von Inhalten, um von LLMs leicht erfasst, zusammengefasst und zitiert zu werden."
-          },
-          {
-            q: "Wie funktioniert der Consensus Scorer?",
-            a: "Er berechnet den Durchschnitt der Ergebnisse von Gemini, GPT und Claude, um Verzerrungen zu vermeiden."
-          },
-          {
-            q: "Wie binde ich die FAQ-Schemata ein?",
-            a: "Kopieren Sie den JSON-LD Code und fügen Sie ihn in den <head>-Bereich Ihrer Webseite ein."
-          },
-          {
-            q: "Warum unterscheiden sich meine Ergebnisse zwischen verschiedenen KI-Engines (Gemini vs. ChatGPT)?",
-            a: "Google Gemini stützt sich stark auf strukturierte Schema-Daten, Entity-Links und die Indexierung von Seiten mit hoher Autorität, während ChatGPT von OpenAI den Echtzeit-Web-Scraping-Konsens und nutzergenerierte Zitate (wie Reddit, Foren oder Trustpilot-Bewertungen) stärker gewichtet."
-          },
-          {
-            q: "Was ist ein 'guter' GEO-Sichtbarkeitsscore?",
-            a: "Ein Score von 0-50 weist auf eine hohe Zitatanfälligkeit hin, 50-70 ist ein moderater Benchmark, 70-85 steht für eine starke optimierte Präsenz und 85+ ist die marktführende Schwelle, bei der eine Marke konsistent als Hauptempfehlung genannt wird."
-          },
-          {
-            q: "Wie oft sollte ich ein GEO Journey Audit durchführen?",
-            a: "Wir empfehlen, Audits wöchentlich oder direkt nach größeren Inhaltsaktualisierungen/PR-Kampagnen durchzuführen, um zu überprüfen, ob sich die Crawl-Zustände und Zitiergewichte der KI-Modelle angepasst haben."
-          },
-          {
-            q: "Unterstützt Enomai mehrsprachige Optimierung?",
-            a: "Ja, die Plattform crawlt, generiert und validiert Q&As und Schema-Strukturen in allen 9 unterstützten Sprachen vollständig, um internationale Zitat-Footprints zu sichern."
-          }
-        ]
+        title: "9. Häufig gestellte Fragen (FAQ)",
+        desc: "Antworten zu technischer Umsetzung, Schemata und Scoring."
       }
     }
   },
@@ -354,74 +230,40 @@ const TRANSLATIONS = {
     tocTitle: "Inhoudsopgave",
     sections: {
       platform: {
-        title: "1. Over het Enomai AIO Platform",
-        content: "Enomai AIO is een geavanceerd platform voor Generative Engine Optimization (GEO). Waar traditionele SEO uw website optimaliseert voor zoekmachines zoals Google, optimaliseert Enomai AIO de zichtbaarheid en citatiegraad van uw merk in AI-zoekmachines zoals Gemini, ChatGPT, Copilot en Grok."
+        title: "1. Het Generative Engine Optimization (GEO) Paradigma",
+        desc: "Waarom traditionele SEO niet meer volstaat en hoe AI uw merk beoordeelt."
       },
-      marketingValue: {
-        title: "2. Waarde voor Marketingteams",
-        content: "AI-zoekmachines beantwoorden vragen direct, waardoor de doorklikratio afneemt. Met Enomai AIO kunnen marketeers merkreferenties in AI-samenvattingen veiligstellen, merkreputatie beschermen en gestructureerde gegevens genereren."
+      traits: {
+        title: "2. Het 5-Pijler GEO Framework & Google Signalen",
+        desc: "Technische toegankelijkheid, snippability, semantische relevantie, autoriteit en citaten."
       },
-      features: {
-        title: "3. Belangrijkste Functies & Gebruikshandleiding",
-        items: [
-          {
-            title: "GEO Journey Audit",
-            icon: Compass,
-            desc: "Voert multi-model audits uit om de technische toegankelijkheid, snippability, autoriteit en semantische relevantie te testen.",
-            example: "Voorbeeld: Voer uw homepage-URL in (bijv. stripe.com). Het systeem simuleert crawls en geeft een GEO-score (0-100)."
-          },
-          {
-            title: "Q&A Werkruimte",
-            icon: BrainCircuit,
-            desc: "Genereert semantische Q&A-paren die specifiek zijn ontworpen om door AI-zoekmodellen te worden opgepikt.",
-            example: "Voorbeeld: Voer uw product-URL in. De AI genereert gerichte vragen en geciteerde antwoorden, exporteerbaar als FAQ JSON-LD."
-          },
-          {
-            title: "Concurrentieopsporing",
-            icon: Layers,
-            desc: "Monitor de kans dat uw merk wordt geciteerd naast die van concurrenten voor belangrijke zoektermen.",
-            example: "Voorbeeld: Maak een campagne aan om 'stripe.com' met 'paypal.com' te vergelijken op de zoekopdracht 'beste betaalplatform'."
-          },
-          {
-            title: "Ontwikkelaars-API",
-            icon: KeyRound,
-            desc: "Integreer de GEO-scores rechtstreeks in uw marketing CI/CD-pipelines.",
-            example: "Voorbeeld: Roep het endpoint /api/journey/run aan via een curl POST-verzoek."
-          }
-        ]
+      journey: {
+        title: "3. GEO Journey Audit Handleiding",
+        desc: "Multi-model audits, knowledge graph grounding en PDF rapportages."
+      },
+      brandSafety: {
+        title: "4. Brand Safety Scanner & Hallucinatie Defensie",
+        desc: "AI-modellen toetsen aan geverifieerde feiten om data voids te elimineren."
+      },
+      qaWorkspace: {
+        title: "5. Fact-Checked Q&A Werkruimte",
+        desc: "Semantische vraag-antwoordparen in 9 talen met FAQPage schema's."
+      },
+      competitive: {
+        title: "6. Concurrentiemonitoring & Share of Voice",
+        desc: "Citatiekansen vergelijken met branchegenoten in generatieve antwoorden."
+      },
+      reports: {
+        title: "7. Executive PDF Rapporten & Geschiedenis",
+        desc: "Auditregister, historische radar grafieken en complete PDF exports."
+      },
+      developerApi: {
+        title: "8. Ontwikkelaars-API & CI/CD Automatisering",
+        desc: "REST-endpoints om GEO-audits te automatiseren."
       },
       faq: {
-        title: "4. Veelgestelde Vragen (FAQ)",
-        items: [
-          {
-            q: "Wat is Generative Engine Optimization (GEO)?",
-            a: "GEO is het optimaliseren van content om gemakkelijk te worden gevonden, samengevat en geciteerd door grote taalmodellen (LLM's)."
-          },
-          {
-            q: "Hoe werkt de Consensus Scorer?",
-            a: "Het aggregeert evaluaties van Gemini, GPT en Claude om specifieke model-bias te elimineren."
-          },
-          {
-            q: "Hoe integreer ik de gegenereerde schema's?",
-            a: "Kopieer de FAQ JSON-LD code en plak deze in de <head>-sectie van de betreffende pagina op uw site."
-          },
-          {
-            q: "Waarom verschillen mijn scores tussen verschillende AI-engines (Gemini vs. ChatGPT)?",
-            a: "Google Gemini leunt zwaar op gestructureerde schemagegevens, entiteitskoppelingen en paginaindexering met hoge autoriteit, terwijl ChatGPT van OpenAI meer gewicht toekent aan realtime webscraping-consensus en door gebruikers gegenereerde citaten (zoals Reddit, forums of Trustpilot-beoordelingen)."
-          },
-          {
-            q: "Wat is een 'goede' GEO-zichtbaarheidsscore?",
-            a: "Een score tussen 0-50 geeft een hoge citatiekwetsbaarheid aan, 50-70 is een gematigde benchmark, 70-85 vertegenwoordigt een sterke geoptimaliseerde aanwezigheid en 85+ is de marktleidende drempel waarbij een merk consistent als primaire aanbeveling wordt genoemd."
-          },
-          {
-            q: "Hoe vaak moet ik een GEO Journey Audit uitvoeren?",
-            a: "We raden aan om wekelijks audits uit te voeren of onmiddellijk na belangrijke contentupdates of PR-campagnes om te verifiëren of de AI-modellen hun citatiegewichten hebben aangepast."
-          },
-          {
-            q: "Ondersteunt Enomai meertalige optimalisatie?",
-            a: "Ja, het platform crawlt, genereert en valideert Q&A's en schemastructuren in alle 9 ondersteunde talen volledig om internationale citatie-footprints te garanderen."
-          }
-        ]
+        title: "9. Veelgestelde Vragen (FAQ)",
+        desc: "Antwoorden op vragen over ranking, schema's en audits."
       }
     }
   },
@@ -434,74 +276,40 @@ const TRANSLATIONS = {
     tocTitle: "目次",
     sections: {
       platform: {
-        title: "1. Enomai AIOプラットフォームについて",
-        content: "Enomai AIOは、最先端の生成エンジン最適化（GEO）プラットフォームです。従来のSEOがGoogleなどのキーワードベースの検索エンジンに向けてウェブサイトを最適化したように、Enomai AIOはGemini、ChatGPT、Copilot、GrokなどのAI検索エンジンにおけるブランドの露出度、言及率、および引用密度を最適化します。"
+        title: "1. 生成エンジン最適化（GEO）のパラダイム",
+        desc: "従来のSEOとの違いと、AI検索エンジンがブランドを評価する仕組み。"
       },
-      marketingValue: {
-        title: "2. マーケティングチームにもたらす価値",
-        content: "AI検索エンジンはユーザーの質問に直接回答するため、従来の検索エンジンのクリック率が低下しています。Enomai AIOを使用することで、マーケティングチームはAI回答内のブランド引用を確保し、競合他社によるAIの誤情報を防ぎ、検索結果のシェアを維持できます。"
+      traits: {
+        title: "2. 5大GEO特性フレームワークとGoogleシグナル",
+        desc: "アクセシビリティ、スニップ性、意味的関連性、トピック権威性、ブランド引用の詳細。"
       },
-      features: {
-        title: "3. 主な機能と利用ガイド",
-        items: [
-          {
-            title: "GEOジャーニー監査",
-            icon: Compass,
-            desc: "マルチモデル監査を実施し、アクセシビリティ、スニップのしやすさ、トピックの専門性、および意味的関連性を評価します。",
-            example: "例: ホームページのURL（例：stripe.com）を入力すると、システムがクロールをシミュレートし、GEOスコア（0〜100）を返します。"
-          },
-          {
-            title: "Q&Aワークスペース",
-            icon: BrainCircuit,
-            desc: "AI検索エンジンモデルのデータ検索アルゴリズムに最適化されたQ&Aペアを自動生成します。",
-            example: "例: 製品URLを入力すると、AIが引用元付きのQ&Aペアを生成し、FAQ JSON-LDやTXT形式で書き出せます。"
-          },
-          {
-            title: "競合トラック",
-            icon: Layers,
-            desc: "主要な検索キーワードにおける、自社と競合のAI引用確率をダッシュボード上で並べて比較・監視します。",
-            example: "例: 「最適なオンライン決済プラットフォーム」という質問に対し、stripe.comとpaypal.comを比較するキャンペーンを作成します。"
-          },
-          {
-            title: "開発者向けAPI",
-            icon: KeyRound,
-            desc: "Enomai AIOのエンジンシミュレーションスコアを、マーケティングCI/CDラインに直接統合します。",
-            example: "例: curlを使用したPOSTリクエストで /api/journey/run エンドポイントを呼び出し、ヘルスチェックを自動化します。"
-          }
-        ]
+      journey: {
+        title: "3. GEOジャーニー監査ガイド",
+        desc: "マルチモデル監査、ナレッジグラフ接地、およびエグゼクティブPDFレポート。"
+      },
+      brandSafety: {
+        title: "4. ブランドセーフティ＆ハルシネーション防御",
+        desc: "検証済み事実とAI回答を照合し、データボイドや競合他社への置換を排除。"
+      },
+      qaWorkspace: {
+        title: "5. ファクトチェック済みQ&Aワークスペース",
+        desc: "9言語対応、引用ロック、およびSchema.org FAQPage自動生成。"
+      },
+      competitive: {
+        title: "6. 競合トラッキングとシェア・オブ・ボイス",
+        desc: "AI検索回答における引用獲得確率を競合他社と比較・監視。"
+      },
+      reports: {
+        title: "7. エグゼクティブPDFレポートと監査履歴",
+        desc: "監査元帳、過去レーダーチャート、およびUTF-8多言語PDF。"
+      },
+      developerApi: {
+        title: "8. 開発者向けAPIとCI/CD連携",
+        desc: "自動化された監査を実現するRESTエンドポイント。"
       },
       faq: {
-        title: "4. よくある質問 (FAQ)",
-        items: [
-          {
-            q: "生成エンジン最適化（GEO）とは何ですか？",
-            a: "GEOとは、大規模言語モデル（LLM）やAIアシスタントに情報が抽出・要約・引用されやすくなるよう、コンテンツを最適化することです。"
-          },
-          {
-            q: "コンセンサススコアラーはどのように機能しますか？",
-            a: "Gemini、GPT、Claudeの評価データを統合し、特定のAIモデルに依存する偏りを排除して平均値を算出します。"
-          },
-          {
-            q: "生成されたスキーマを埋め込むにはどうすればよいですか？",
-            a: "生成されたFAQのJSON-LDコードをコピーし、ウェブサイトの該当ページの<head>タグ内に貼り付けてください。"
-          },
-          {
-            q: "AIエンジン（GeminiとChatGPTなど）によってGEOスコアが異なるのはなぜですか？",
-            a: "Google Geminiは、構造化スキーマデータ、エンティティのリンク、およびドメインの権威性を重視しますが、OpenAIのChatGPTは、リアルタイムウェブスクレイピングのコンセンサスやユーザー生成コンテンツ（Reddit、フォーラム、Trustpilotのレビューなど）の引用比重を高く評価するためです。"
-          },
-          {
-            q: "「良い」GEOスコアの基準は何ですか？",
-            a: "0〜50は引用の露出度が非常に低く脆弱な状態、50〜70は一般的な標準ベンチマーク、70〜85は最適化が十分に機能している状態、85以上は業界トップクラスの推奨ソースとしてAI検索に選ばれている状態を示します。"
-          },
-          {
-            q: "GEOジャーニー監査はどのくらいの頻度で実行すべきですか？",
-            a: "AIモデルのクロール状態や引用重みがコンテンツの変更に追従しているか検証するため、毎週の実行、または主要なコンテンツ更新やPRキャンペーンの直後に実行することをお勧めします。"
-          },
-          {
-            q: "Enomaiは多言語での最適化をサポートしていますか？",
-            a: "はい、当プラットフォームはサポートされている9つの言語すべてにおいて、Q&Aペアの抽出、生成、およびスキーマの検証を完全にサポートし、グローバルな引用獲得を支援します。"
-          }
-        ]
+        title: "9. よくある質問 (FAQ)",
+        desc: "スコアリング、スキーマ配置、および実装に関する回答。"
       }
     }
   },
@@ -514,243 +322,201 @@ const TRANSLATIONS = {
     tocTitle: "目录导航",
     sections: {
       platform: {
-        title: "1. 关于 Enomai AIO 平台",
-        content: "Enomai AIO 是一个前沿的生成式引擎优化（GEO）平台。正如传统 SEO 针对 Google 等关键词索引引擎优化网站一样，Enomai AIO 旨在优化品牌在人工智能搜索引擎（包括 Gemini, ChatGPT, Copilot, Grok）中的曝光率、品牌提及率及引用密度。"
+        title: "1. 生成式引擎优化 (GEO) 的核心范式",
+        desc: "为什么传统 SEO 不再足够，以及 AI 搜索引擎如何评估您的品牌。"
       },
-      marketingValue: {
-        title: "2. 营销团队的核心价值",
-        content: "AI 引擎能直接回答用户查询，使得传统搜索的点击率下降。使用 Enomai AIO，营销团队可以：在 AI 的摘要回答中锁定品牌引用，防止竞品误导，持续监控竞争对手的 AI 引用占比，并生成 AI 引擎优先收录的结构化数据。"
+      traits: {
+        title: "2. 5大 GEO 核心特征矩阵与 Google 信号",
+        desc: "深入解析技术可访问性、内容易剪辑度、语义相关性、主题权威性及品牌引用。"
       },
-      features: {
-        title: "3. 核心功能及使用指南",
-        items: [
-          {
-            title: "GEO 旅程审计 (GEO Journey)",
-            icon: Compass,
-            desc: "进行多模型技术审计，评估技术可访问性、内容易剪辑度、主题权威性及语义相关性。",
-            example: "示例：提交您的官网地址（如 stripe.com），系统将模拟爬取并返回综合 GEO 评分卡（0-100）及优化方案。"
-          },
-          {
-            title: "智能问答空间 (Q&A Workspace)",
-            icon: BrainCircuit,
-            desc: "生成专为 AI 检索模型设计的语义化问答对，并经过事实校验。",
-            example: "示例：输入产品链接。AI 会生成包含引用来源的问答对，支持一键导出为 FAQ JSON-LD 或 TXT 格式。"
-          },
-          {
-            title: "竞争对手监控 (Competitive Track)",
-            icon: Layers,
-            desc: "在关键搜索词下，实时监测您与行业竞品的 AI 引用率概率对比。",
-            example: "示例：创建一个比较 'stripe.com' 与 'paypal.com' 在查询词 '最佳在线支付平台' 下的引用率监测项目。"
-          },
-          {
-            title: "开发者 API",
-            icon: KeyRound,
-            desc: "将 Enomai AIO 的引擎仿真打分系统无缝嵌入您的营销工作流与代码中。",
-            example: "示例：通过 POST 请求调用 /api/journey/run 接口，实现全自动化日常健康检查。"
-          }
-        ]
+      journey: {
+        title: "3. GEO 旅程审计全流程指南",
+        desc: "多模型交叉验证、知识图谱实体消歧及高管级 PDF 报告。"
+      },
+      brandSafety: {
+        title: "4. 品牌安全扫描仪与 AI 幻觉防御",
+        desc: "对比权威基准事实，消除 AI 数据真空与竞品替代风险。"
+      },
+      qaWorkspace: {
+        title: "5. 事实校验问答空间 (Q&A Workspace)",
+        desc: "9国语言本地化、引用锁定及 Schema.org FAQPage 自动生成。"
+      },
+      competitive: {
+        title: "6. 竞争追踪与 AI 声音份额 (Share of Voice)",
+        desc: "实时监控高意图搜索词下与竞品的 AI 引用率对比与替代策略。"
+      },
+      reports: {
+        title: "7. 高管级 PDF 报告系统与历史台账",
+        desc: "历史雷达图对比、多页 UTF-8 导出及标准命名机制。"
+      },
+      developerApi: {
+        title: "8. 开发者 API 与 CI/CD 自动化集成",
+        desc: "通过程序化接口自动化执行 GEO 健康检查。"
       },
       faq: {
-        title: "4. 常见问题 (FAQ)",
-        items: [
-          {
-            q: "什么是生成式引擎优化 (GEO)？",
-            a: "GEO 是指优化网站内容结构，使其更容易被大语言模型（LLM）提取、概括并列为来源引用。"
-          },
-          {
-            q: "共识打分器 (Consensus Scorer) 是如何工作的？",
-            a: "它综合了 Gemini、GPT 和 Claude 的评分结果，平均误差，排除单一模型的偏见。"
-          },
-          {
-            q: "如何植入生成的 FAQ 结构化数据？",
-            a: "复制生成的 FAQ JSON-LD 标签，并将其粘贴进您网站相应页面的 <head> 标签中。"
-          },
-          {
-            q: "为什么我的得分在不同的 AI 引擎中存在差异（例如 Gemini 与 ChatGPT）？",
-            a: "Google Gemini 极度依赖结构化 Schema 数据、实体链接和高权威域名页面收录；而 OpenAI 的 ChatGPT 则更看重实时网络爬取的社会共识和用户生成内容引用（如 Reddit 社区讨论、行业论坛或 Trustpilot 评分）。"
-          },
-          {
-            q: "怎样的 GEO 可见度得分才算是一个“好”的分数？",
-            a: "0-50 分表示品牌引用极易被竞争对手替代；50-70 分为标准基准水平；70-85 分代表品牌建立了稳固的优化存在感；85 分以上则是市场领先门槛，品牌会被 AI 搜索引擎持续作为首选权威推荐。"
-          },
-          {
-            q: "我应该多频繁地运行一次 GEO 旅程审计？",
-            a: "我们建议每周运行一次审计，或在重大官网内容更新、公关营销活动结束后立即运行，以验证各 AI 模型的索引状态和引用权重是否已对更新做出调整。"
-          },
-          {
-            q: "Enomai 是否支持多语言优化？",
-            a: "是的，平台完全支持在全部 9 种支持的语言下抓取、生成和校验 Q&A 问答对与 Schema 结构，以锁定国际化的 AI 引用版图。"
-          }
-        ]
+        title: "9. 常见问题解答 (FAQ)",
+        desc: "关于评分标准、结构化数据落地与最佳实践的技术解答。"
       }
     }
   },
   hebrew: {
     dir: 'rtl',
     title: "מרכז תמיכה ותיעוד",
-    subtitle: "למדו את אומנות האופטימיזציה למנועי בינה מלאכותית (GEO) ושפרו את נוכחות המותג שלכם בתוצאות החיפוש של AI.",
+    subtitle: "למדו את אומנות האופטימיזציה למנועי בינה מלאכותית (GEO). מדריכים מקיפים, ארכיטקטורה טכנולוגית ושיטות עבודה מומלצות.",
     searchPlaceholder: "חפש בתיעוד, תכונות או שאלות נפוצות...",
     languageLabel: "שפת הדף",
     tocTitle: "תוכן העניינים",
     sections: {
       platform: {
-        title: "1. אודות פלטפורמת Enomai AIO",
-        content: "Enomai AIO היא פלטפורמה מתקדמת לאופטימיזציה למנועי בינה מלאכותית (GEO). בדיוק כפי ש-SEO מסורתי ביצע אופטימיזציה לאתרים עבור מנועי מילות מפתח כמו גוגל, Enomai AIO משפרת את החשיפה, שיעור האזכור וצפיפות הציטוטים של המותג שלכם במנועי חיפוש מבוססי AI כגון Gemini, ChatGPT, Copilot ו-Grok."
+        title: "1. פרדיגמת ה-GEO (אופטימיזציה למנועי בינה מלאכותית)",
+        desc: "מדוע SEO מסורתי כבר אינו מספיק וכיצד מנועי AI מעריכים את המותג שלכם."
       },
-      marketingValue: {
-        title: "2. הערך המופק לצוותי שיווק",
-        content: "מנועי חיפוש מבוססי AI עונים ישירות על שאילתות משתמשים, דבר המפחית את שיעורי הקליקים המסורתיים. בעזרת Enomai AIO, צוותי שיווק יכולים: להבטיח אזכורים וציטוטים של המותג בסיכומים של ה-AI, להגן על מוניטין המותג מפני הזיות של מודלים מתחרים, ולייצר סכמות מובנות שהמנועים מעדיפים."
+      traits: {
+        title: "2. מודל 5 התכונות של GEO ואותות גוגל",
+        desc: "נגישות טכנולוגית, גזירות תוכן, רלוונטיות סמנטית, סמכות נושאית וציטוטי מותג."
       },
-      features: {
-        title: "3. תכונות עיקריות ומדריך שימוש",
-        items: [
-          {
-            title: "ביקורת GEO Journey",
-            icon: Compass,
-            desc: "מבצע ביקורות רב-מנועיות לבדיקת נגישות טכנולוגית, יכולת גזירת תוכן, סמכות נושאית ורלוונטיות סמנטית.",
-            example: "דוגמה: שלחו את כתובת אתר הבית שלכם (למשל stripe.com). המערכת תבצע הדמיה ותחזיר כרטיס ניקוד GEO משולב (0-100) והמלצות לפעולה."
-          },
-          {
-            title: "סביבת עבודה לשאלות ותשובות (Q&A)",
-            icon: BrainCircuit,
-            desc: "מייצר זוגות שאלות ותשובות סמנטיות שנבדקו עובדתית במיוחד כדי להתאים למודלי השליפה של מנועי AI.",
-            example: "דוגמה: ספקו כתובת אתר של מוצר. ה-AI ייצור שאלות יעד ותשובות עם מקורות, שתוכלו לייצא כסכמות FAQ JSON-LD או קבצי טקסט."
-          },
-          {
-            title: "מעקב תחרותי",
-            icon: Layers,
-            desc: "מאפשר לכם לנטר את הסתברות הציטוט של המותג שלכם לצד המתחרים בתעשייה על שאילתות מפתח.",
-            example: "דוגמה: צרו קמפיין המשווה בין 'stripe.com' לבין 'paypal.com' עבור השאילתה 'פלטפורמת התשלומים המקוונת הטובה ביותר'."
-          },
-          {
-            title: "API למפתחים",
-            icon: KeyRound,
-            desc: "שלבו את סימולציית המנוע וציוני המדדים של Enomai AIO ישירות בתהליכי הפיתוח והשיווק שלכם.",
-            example: "דוגמה: פנו אל נקודת הקצה /api/journey/run באמצעות בקשת POST ב-curl כדי לאוטם בדיקות תקינות."
-          }
-        ]
+      journey: {
+        title: "3. מדריך ביקורת GEO Journey",
+        desc: "ביקורת רב-מנועית, עיגון בגרף הידע והפקת דוחות PDF מנהליים."
+      },
+      brandSafety: {
+        title: "4. סורק בטיחות מותג והגנה מפני הזיות AI",
+        desc: "בדיקת מודלים אל מול עובדות מאומתות לחיסול חללי מידע והחלפות מתחרים."
+      },
+      qaWorkspace: {
+        title: "5. סביבת עבודה לשאלות ותשובות מאומתות עובדתית",
+        desc: "כריית שאילתות סמנטיות ב-9 שפות, נעילת ציטוטים והפקת FAQPage Schema."
+      },
+      competitive: {
+        title: "6. מעקב תחרותי ונתח קול ב-AI",
+        desc: "ניטור הסתברויות ציטוט ודחיקת מתחרים בתוצאות חיפוש מבוססות AI."
+      },
+      reports: {
+        title: "7. דוחות PDF מנהליים והיסטוריית פעילות",
+        desc: "ספר ביקורות, מעקב רדאר היסטורי ודוחות מרובי עמודים עם תמיכת UTF-8."
+      },
+      developerApi: {
+        title: "8. API למפתחים ואוטומציה ב-CI/CD",
+        desc: "נקודות קצה פרוגרמטיות לביצוע ביקורות GEO אוטומטיות."
       },
       faq: {
-        title: "4. שאלות נפוצות (FAQ)",
-        items: [
-          {
-            q: "מה זה אופטימיזציה למנועי בינה מלאכותית (GEO)?",
-            a: "GEO היא הפרקטיקה של התאמת תוכן כך שמודלי שפה גדולים (LLMs) ועוזרי חיפוש יוכלו לשלוף, לסכם ולצטט אותו בקלות."
-          },
-          {
-            q: "כיצד עובד ה-Consensus Scorer?",
-            a: "הוא מאחד וממוצע את הערכות הניקוד ממספר נקודות קצה של מודלים (Gemini, GPT ו-Claude) כדי למנוע הטיות ספציפיות למודל בודד."
-          },
-          {
-            q: "כיצד אני מטמיע את הסכמות שנוצרו?",
-            a: "העתיקו את קוד ה-FAQ JSON-LD שנוצר והדביקו אותו בתוך תגית ה-<head> של הדף הרלוונטי באתר שלכם."
-          },
-          {
-            q: "מדוע הציונים שלי שונים בין מנועי AI שונים (Gemini לעומת ChatGPT)?",
-            a: "Google Gemini מסתמך במידה רבה על נתוני סכמה מובנים, קישורי ישויות ואינדוקס דפים בעלי סמכות גבוהה, בעוד ש-ChatGPT של OpenAI מעניק משקל רב יותר לקונצנזוס סריקה בזמן אמת וציטוטי גולשים (כמו Reddit, פורומים או חוות דעת ב-Trustpilot)."
-          },
-          {
-            q: "מה נחשב לציון נראות GEO 'טוב'?",
-            a: "ציון בין 0-50 מצביע על פגיעות ציטוט גבוהה, 50-70 הוא מדד ממוצע, 70-85 מייצג נוכחות מותאמת חזקה, ו-85+ הוא רף מוביל שבו המותג מוזכר באופן עקבי כהמלצה ראשית."
-          },
-          {
-            q: "באיזו תדירות מומלץ להריץ ביקורת GEO Journey?",
-            a: "אנו ממליצים להריץ ביקורות על בסיס שבוعي או מיד לאחר עדכוני תוכן גדולים וקמפיינים יחסי ציבור כדי לוודא שאינדקס מודלי ה-AI ומשקلي הציטוטים התעדכנו בהתאם."
-          },
-          {
-            q: "האם Enomai תומכת באופטימיזציה רב-לשונית?",
-            a: "כן, הפלטפורמה סורקת, מייצרת ומאמתת באופן מלא שאלות ותשובות ומבני סכמה בכל 9 השפות הנתמכות כדי להבטיح נוכחות ציטوتים בינלאומית."
-          }
-        ]
+        title: "9. שאלות נפוצות (FAQ)",
+        desc: "תשובות מעשיות לגבי ציונים, סכמות ושיטות הטמעה."
       }
     }
   },
   arabic: {
     dir: 'rtl',
     title: "مركز الدعم والتوثيق",
-    subtitle: "أتقن فن تحسين محركات البحث التوليدية (GEO) وعزز حضور علامتك التجارية في محركات البحث الذكية.",
+    subtitle: "أتقن فن تحسين محركات البحث التوليدية (GEO). أدلة شاملة، هندسة فنية، وأفضل الممارسات لتصدر نتائج الذكاء الاصطناعي.",
     searchPlaceholder: "ابحث في المستندات، الميزات، أو الأسئلة الشائعة...",
     languageLabel: "لغة الصفحة",
     tocTitle: "جدول المحتويات",
     sections: {
       platform: {
-        title: "1. حول منصة Enomai AIO",
-        content: "منصة Enomai AIO هي نظام متطور لتحسين محركات البحث التوليدية (GEO). تماماً كما عمل الـ SEO التقليدي على تهيئة موقعك لمحركات الكلمات المفتاحية مثل Google، تعمل منصتنا على تحسين ظهور علامتك التجارية ومعدل ذكرها وكثافة الاقتباسات في محركات البحث المدعومة بالذكاء الاصطناعي مثل Gemini وChatGPT وCopilot وGrok."
+        title: "1. مفهوم تحسين محركات البحث التوليدية (GEO)",
+        desc: "لماذا لم يعد الـ SEO التقليدي كافياً وكيف تقيّم محركات الذكاء الاصطناعي علامتك التجارية."
       },
-      marketingValue: {
-        title: "2. القيمة المضافة لفرق التسويق",
-        content: "تجيب محركات الذكاء الاصطناعي على أسئلة المستخدمين مباشرة، مما يقلل معدل النقرات التقليدي. باستخدام Enomai AIO، يمكن لفرق التسويق: تأمين اقتباسات العلامة التجارية في ملخصات الذكاء الاصطناعي، حماية سمعة العلامة التجارية من الهلوسة التنافسية، وإنشاء مخططات البيانات الهيكلية المفضلة للمحركات."
+      traits: {
+        title: "2. إطار عمل سمات GEO الخمس وإشارات Google",
+        desc: "إمكانية الوصول الفني، قابلية الاقتطاف، الملاءمة الدلالية، سلطة الموضوع، واقتباسات العلامة."
       },
-      features: {
-        title: "3. الميزات الرئيسية ودليل الاستخدام",
-        items: [
-          {
-            title: "تدقيق رحلة GEO (GEO Journey)",
-            icon: Compass,
-            desc: "إجراء تدقيق متعدد النماذج لفحص إمكانية الوصول الفني، وقابلية الاقتطاف، وسلطة الموضوع، والملاءمة الدلالية.",
-            example: "مثال: أدخل رابط صفحتك الرئيسية (مثل stripe.com). يقوم النظام بمحاكاة الزحف وإرجاع بطاقة نقاط GEO شاملة (0-100) وخطط العمل المقترحة."
-          },
-          {
-            title: "مساحة عمل الأسئلة والأجوبة (Q&A)",
-            icon: BrainCircuit,
-            desc: "إنشاء أزواج أسئلة وأجوبة دلالية تم التحقق من صحتها خصيصاً لتلبية متطلبات محركات الذكاء الاصطناعي.",
-            example: "مثال: قدم رابط المنتج الخاص بك. سيقوم الذكاء الاصطناعي بإنشاء أسئلة وأجوبة مقتبسة يمكنك تصديرها كأكواد FAQ JSON-LD أو ملفات نصية."
-          },
-          {
-            title: "التتبع التنافسي",
-            icon: Layers,
-            desc: "مراقبة نسبة احتمالية اقتباس علامتك التجارية جنباً إلى جنب مع المنافسين لطلبات البحث الرئيسية.",
-            example: "مثال: أنشئ حملة لمقارنة 'stripe.com' مع 'paypal.com' عند البحث عن 'أفضل منصة دفع إلكتروني'."
-          },
-          {
-            title: "واجهة برمجة التطبيقات للمطورين (API)",
-            icon: KeyRound,
-            desc: "دمج محاكاة محركات البحث ونقاط المقاييس من Enomai AIO مباشرة في خطوط عمل التسويق الرقمي الخاصة بك.",
-            example: "مثال: استعلم عن نقطة النهاية /api/journey/run عبر طلب POST باستخدام curl لأتمتة فحوصات الصحة الدورية."
-          }
-        ]
+      journey: {
+        title: "3. دليل تدقيق رحلة GEO (GEO Journey)",
+        desc: "تدقيق متعدد النماذج، ربط الرسم البياني المعرفي، وتقارير PDF التنفيذية."
+      },
+      brandSafety: {
+        title: "4. ماسح أمان العلامة التجارية والدفاع ضد الهلوسة",
+        desc: "فحص نماذج الذكاء الاصطناعي ضد الحقائق المعتمدة للقضاء على فجوات البيانات."
+      },
+      qaWorkspace: {
+        title: "5. مساحة عمل الأسئلة والأجوبة المحققة",
+        desc: "استخراج الاستفسارات الدلالية، الدعم بـ 9 لغات، وتوليد مخططات FAQPage."
+      },
+      competitive: {
+        title: "6. التتبع التنافسي وحصة الصوت",
+        desc: "مراقبة احتمالات الاقتباس واستبدال المنافسين في إجابات الذكاء الاصطناعي."
+      },
+      reports: {
+        title: "7. تقارير PDF التنفيذية وسجل التدقيق",
+        desc: "سجل كامل للعمليات، مخططات الرادار التاريخية، وتقارير PDF عالية الدقة."
+      },
+      developerApi: {
+        title: "8. واجهة برمجة التطبيقات (API) والأتمتة",
+        desc: "نقاط نهاية برمجية لتضمين عمليات التدقيق في خطوط الإنتاج."
       },
       faq: {
-        title: "4. الأسئلة الشائعة (FAQ)",
-        items: [
-          {
-            q: "ما هو تحسين محركات البحث التوليدية (GEO)؟",
-            a: "GEO هو ممارسة تهيئة وتنسيق المحتوى ليسهل استرجاعه وتلخيصه والاقتباس منه بواسطة نماذج اللغة الكبيرة (LLMs) ومساعدي البحث الذكي."
-          },
-          {
-            q: "كيف يعمل مقيم التوافق (Consensus Scorer)؟",
-            a: "يقوم بتجميع متوسط نتائج التقييم من نماذج متعددة (Gemini وGPT وClaude) لإلغاء أي تحيز خاص بنموذج فردي."
-          },
-          {
-            q: "كيف أقوم بدمج المخططات الناتجة؟",
-            a: "انسخ كود FAQ JSON-LD الناتج والصقه داخل وسم <head> للصفحة المقابلة في موقعك."
-          },
-          {
-            q: "لماذا تختلف درجاتي باختلاف محركات الذكاء الاصطناعي (Gemini مقابل ChatGPT)؟",
-            a: "يعتمد Google Gemini بشكل كبير على بيانات المخطط المنظم (Schema)، وروابط الكيانات، وفهرسة الصفحات ذات السلطة العالية، بينما يعطي ChatGPT من OpenAI وزناً أكبر للاقتباسات التوليدية من الويب وتوصيات المستخدمين (مثل Reddit، المنتديات، وتقييمات Trustpilot)."
-          },
-          {
-            q: "ما هي الدرجة التي تعتبر 'جيدة' لظهور GEO؟",
-            a: "تشير الدرجة بين 0-50 إلى ضعف شديد في الاقتباس، ومن 50-70 تعتبر معياراً متوسطاً، وتمثل الدرجة من 70-85 حضوراً قوياً ومحسناً، وتعتبر 85+ عتبة ريادية في السوق حيث يتم ترشيح العلامة التجارية باستمرار كأولوية."
-          },
-          {
-            q: "كم مرة يجب أن أقوم بإجراء تدقيق رحلة GEO؟",
-            a: "نوصي بإجراء عمليات التدقيق أسبوعياً أو فوراً بعد تحديثات المحتوى الرئيسية أو الحملات الإعلانية للتحقق من أن خوارزميات محركات الذكاء الاصطناعي قد استوعبت التعديلات الجغرافية."
-          },
-          {
-            q: "هل تدعم منصة Enomai تحسين المحتوى متعدد اللغات؟",
-            a: "نعم، تقوم المنصة بسحب وتوليد والتحقق من صحة الأسئلة والأجوبة ومخططات البيانات الهيكلية بجميع اللغات التسع المدعومة لتأمين حصتك من الاقتباسات الدولية."
-          }
-        ]
+        title: "9. الأسئلة الشائعة (FAQ)",
+        desc: "إجابات عملية حول الدرجات والمخططات الهيكلية وأفضل ممارسات التنفيذ."
       }
     }
   }
 };
 
+const DETAILED_FAQS = [
+  {
+    category: "Concepts & Fundamentals",
+    q: "What is Generative Engine Optimization (GEO) and how does it differ from traditional SEO?",
+    a: "Traditional SEO focuses on reverse-engineering search index ranking algorithms (Google, Bing) using backlinks and keyword frequencies to win clicks to a website. In contrast, Generative Engine Optimization (GEO) optimizes content structure, entity disambiguation, and factual clarity so that Large Language Models (LLMs) such as Google Gemini, OpenAI ChatGPT, Anthropic Claude, and Microsoft Copilot extract, summarize, and explicitly cite your domain as an authoritative source in conversational search answers."
+  },
+  {
+    category: "Concepts & Fundamentals",
+    q: "Why are traditional website clicks dropping while AI citations are rising?",
+    a: "AI search engines synthesize multi-source answers directly in AI Overviews, SearchGPT, and Copilot chats. Users obtain the answer immediately without necessarily clicking through traditional blue links. To capture traffic and retain brand equity, brands must ensure they are named, recommended, and hyperlinked within the synthesized answer itself."
+  },
+  {
+    category: "Scoring & Methodology",
+    q: "How does the Enomai Consensus Scorer work?",
+    a: "Rather than testing a single AI model, Enomai AIO queries multiple independent model endpoints (Google Gemini, OpenAI GPT-4o-mini, Anthropic Claude 3.5, and Microsoft Copilot) across randomized prompt variations and temperatures (0.2–0.7). The Consensus Scorer normalizes their evaluations to eliminate vendor-specific biases and output an objective GEO Visibility Score (0–100)."
+  },
+  {
+    category: "Scoring & Methodology",
+    q: "What do the GEO scores mean (0 to 100)?",
+    a: "• 0–50 (Vulnerable): The brand suffers from major Data Voids, missing schemas, or weak entity links. AI engines either omit the brand or substitute competitor recommendations.\n• 50–70 (Moderate Benchmark): The site has basic crawl signals and brand presence, but lacks structured FAQPage data or Knowledge Graph authority.\n• 70–85 (Strong Optimization): Content is cleanly snippable, factually unambiguous, and consistently referenced in conversational summaries.\n• 85+ (Market Leader): The domain is recognized as an authoritative primary source with dominant citation share and zero detected hallucinations."
+  },
+  {
+    category: "Brand Safety & Hallucinations",
+    q: "What is an AI Hallucination and a 'Data Void'?",
+    a: "An AI hallucination occurs when an LLM generates inaccurate, fabricated, or competitor-slanted information about your company (e.g. false pricing, incorrect locations, or naming a competitor as your product owner). A 'Data Void' is the root cause: an absence of unambiguous, machine-readable structured facts on your domain, forcing the LLM to statistically guess or extrapolate."
+  },
+  {
+    category: "Brand Safety & Hallucinations",
+    q: "How does the Brand Safety Scanner protect brand equity?",
+    a: "The Scanner extracts authoritative ground truth facts from your website (founding date, pricing models, official services, security certifications) and sends natural consumer probes to Gemini, ChatGPT, and Claude. It flags every divergence, calculates a Brand Safety Index %, and generates instant Schema.org JSON-LD and /llms.txt code snippets to anchor the knowledge vector and eliminate the data void."
+  },
+  {
+    category: "Technical Implementation",
+    q: "How do I embed the generated Schema.org JSON-LD code?",
+    a: "Copy the JSON-LD script block generated by the GEO Journey, Brand Safety Scanner, or Q&A Workspace, and paste it inside the <head>...</head> or near the closing </body> tag of your website HTML. Validate the deployment using Google's public Rich Results Test Tool (search.google.com/test/rich-results)."
+  },
+  {
+    category: "Technical Implementation",
+    q: "What is /llms.txt and why should I publish one?",
+    a: "The /llms.txt standard (inspired by robots.txt) provides a standardized, plain-markdown file located at your root domain (e.g. https://yourdomain.com/llms.txt). It provides AI crawlers with canonical facts, product descriptions, pricing tiers, and official entity declarations, drastically improving retrieval fidelity."
+  },
+  {
+    category: "Technical Implementation",
+    q: "Why do Google Gemini and ChatGPT scores differ for the same URL?",
+    a: "Google Gemini heavily prioritizes structured JSON-LD schemas, Google Knowledge Graph grounding, and official corporate registries. OpenAI ChatGPT places greater weight on broad web-scraped consensus, user-generated discussions (Reddit, forums), and digital PR citations. Enomai AIO tests both so you achieve multi-engine dominance."
+  },
+  {
+    category: "Reports & Auditing",
+    q: "How often should I run audits, and what is included in the PDF reports?",
+    a: "We recommend running GEO Journey audits weekly and immediately after major site releases or PR campaigns. The downloadable PDF reports are executive-ready, multi-page documents rendered with 100% UTF-8 Unicode support, complete with logo, KPI scorecards, entity graph grounding, crawler signals, multi-engine breakdown, and ready-to-deploy code solutions."
+  },
+  {
+    category: "Account & Tokens",
+    q: "How does the Token System and monthly reset operate?",
+    a: "Standard accounts receive 5 complimentary monthly tokens, which automatically refresh every 30 days. Running a GEO Journey audit or a Brand Safety scan consumes 1 token. Super Admin accounts enjoy unlimited tokens (999,999) and access to the /admin analytics dashboard."
+  }
+];
+
 export default function HelpPage() {
   const [lang, setLang] = useState('english');
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('all');
   const [expandedFaq, setExpandedFaq] = useState({});
+  const [copiedCode, setCopiedCode] = useState(false);
 
   const t = TRANSLATIONS[lang] || TRANSLATIONS.english;
   const isRTL = t.dir === 'rtl';
@@ -759,241 +525,754 @@ export default function HelpPage() {
     setExpandedFaq(prev => ({ ...prev, [index]: !prev[index] }));
   };
 
-  // Filter content based on search query
-  const filteredFeatures = useMemo(() => {
-    const baseItems = t.sections.features.items.filter(item => item.icon !== Layers && item.icon !== KeyRound);
-    if (!searchQuery.trim()) return baseItems;
-    const query = searchQuery.toLowerCase();
-    return baseItems.filter(item => 
-      item.title.toLowerCase().includes(query) || 
-      item.desc.toLowerCase().includes(query) ||
-      item.example.toLowerCase().includes(query)
-    );
-  }, [searchQuery, t]);
-
-  const filteredFaqs = useMemo(() => {
-    if (!searchQuery.trim()) return t.sections.faq.items;
-    const query = searchQuery.toLowerCase();
-    return t.sections.faq.items.filter(item => 
-      item.q.toLowerCase().includes(query) || 
-      item.a.toLowerCase().includes(query)
-    );
-  }, [searchQuery, t]);
+  const handleCopySampleSchema = () => {
+    const sample = `<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "What is Enomai AIO?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Enomai AIO is an enterprise Generative Engine Optimization platform auditing brand visibility across AI search engines."
+      }
+    }
+  ]
+}
+</script>`;
+    navigator.clipboard.writeText(sample);
+    setCopiedCode(true);
+    setTimeout(() => setCopiedCode(false), 2500);
+  };
 
   const handleScrollTo = (id) => {
     const el = document.getElementById(id);
     if (el) {
-      el.scrollIntoView({ behavior: 'smooth' });
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   };
 
+  // Filter FAQs based on search and category
+  const filteredFaqs = useMemo(() => {
+    let list = DETAILED_FAQS;
+    if (selectedCategory !== 'all') {
+      list = list.filter(f => f.category === selectedCategory);
+    }
+    if (!searchQuery.trim()) return list;
+    const q = searchQuery.toLowerCase();
+    return list.filter(f => 
+      f.q.toLowerCase().includes(q) || 
+      f.a.toLowerCase().includes(q) ||
+      f.category.toLowerCase().includes(q)
+    );
+  }, [searchQuery, selectedCategory]);
+
   return (
-    <div className="space-y-8 text-left" dir={isRTL ? 'rtl' : 'ltr'}>
-      {/* Header and Language Selector */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200/80 dark:border-white/5 pb-6">
-        <div className="space-y-1 max-w-xl">
-          <h1 className="text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight flex items-center gap-3">
-            <HelpCircle className="w-8 h-8 text-primary" />
-            {t.title}
-          </h1>
-          <p className="text-slate-500 dark:text-slate-400 text-sm">
-            {t.subtitle}
-          </p>
+    <div className="space-y-10 text-left max-w-7xl mx-auto pb-16" dir={isRTL ? 'rtl' : 'ltr'}>
+      
+      {/* ========================================================================= */}
+      {/* 1. HERO HEADER & LANGUAGE SELECTOR */}
+      {/* ========================================================================= */}
+      <div className="glass-panel rounded-3xl p-8 sm:p-10 border border-slate-200 dark:border-white/10 bg-gradient-to-br from-primary/10 via-primary/5 to-transparent relative overflow-hidden shadow-xl">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative z-10">
+          <div className="space-y-3 max-w-2xl">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/20 text-primary text-xs font-bold uppercase tracking-wider">
+              <Sparkles className="w-3.5 h-3.5" />
+              Enterprise Knowledge Base & Documentation
+            </div>
+            <h1 className="text-3xl sm:text-4xl font-black text-slate-900 dark:text-white tracking-tight leading-tight">
+              {t.title}
+            </h1>
+            <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+              {t.subtitle}
+            </p>
+          </div>
+
+          {/* Language selector & Quick Badge */}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
+            <div className="flex items-center gap-2.5 bg-white dark:bg-slate-900 p-3 rounded-2xl border border-slate-200 dark:border-white/10 shadow-sm">
+              <Languages className="w-4 h-4 text-primary shrink-0" />
+              <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">{t.languageLabel}:</span>
+              <select 
+                value={lang} 
+                onChange={(e) => {
+                  setLang(e.target.value);
+                  setSearchQuery('');
+                }}
+                className="bg-transparent text-xs font-bold text-slate-900 dark:text-slate-100 focus:outline-none cursor-pointer pr-2"
+              >
+                <option value="english" className="bg-white dark:bg-slate-900">English</option>
+                <option value="spanish" className="bg-white dark:bg-slate-900">Español</option>
+                <option value="french" className="bg-white dark:bg-slate-900">Français</option>
+                <option value="german" className="bg-white dark:bg-slate-900">Deutsch</option>
+                <option value="dutch" className="bg-white dark:bg-slate-900">Nederlands</option>
+                <option value="japanese" className="bg-white dark:bg-slate-900">日本語</option>
+                <option value="mandarin" className="bg-white dark:bg-slate-900">简体中文</option>
+                <option value="hebrew" className="bg-white dark:bg-slate-900">עברית</option>
+                <option value="arabic" className="bg-white dark:bg-slate-900">العربية</option>
+              </select>
+            </div>
+          </div>
         </div>
 
-        {/* Language selector */}
-        <div className="flex items-center gap-2 bg-white dark:bg-slate-900 p-2.5 rounded-xl border border-slate-200 dark:border-white/10 shrink-0">
-          <Languages className="w-4 h-4 text-primary shrink-0" />
-          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">{t.languageLabel}:</span>
-          <select 
-            value={lang} 
-            onChange={(e) => {
-              setLang(e.target.value);
-              setSearchQuery('');
-            }}
-            className="bg-transparent text-xs font-bold text-slate-800 dark:text-slate-200 focus:outline-none cursor-pointer pr-4"
-          >
-            <option value="english" className="bg-white dark:bg-slate-900">English</option>
-            <option value="spanish" className="bg-white dark:bg-slate-900">Español</option>
-            <option value="french" className="bg-white dark:bg-slate-900">Français</option>
-            <option value="german" className="bg-white dark:bg-slate-900">Deutsch</option>
-            <option value="dutch" className="bg-white dark:bg-slate-900">Nederlands</option>
-            <option value="japanese" className="bg-white dark:bg-slate-900">日本語</option>
-            <option value="mandarin" className="bg-white dark:bg-slate-900">简体中文</option>
-            <option value="hebrew" className="bg-white dark:bg-slate-900">עברית</option>
-            <option value="arabic" className="bg-white dark:bg-slate-900">العربية</option>
-          </select>
+        {/* Live Search Input */}
+        <div className="mt-8 relative max-w-3xl">
+          <Search className={`absolute ${isRTL ? 'right-4' : 'left-4'} top-3.5 w-5 h-5 text-slate-400`} />
+          <input 
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={t.searchPlaceholder}
+            className={`w-full bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-white/10 rounded-2xl py-3.5 ${isRTL ? 'pr-12 pl-4' : 'pl-12 pr-4'} text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all shadow-md`}
+          />
         </div>
       </div>
 
-      {/* Main Grid: Index (TOC) and Content */}
+      {/* ========================================================================= */}
+      {/* 2. MAIN GRID: SIDEBAR TOC + CONTENT PANELS */}
+      {/* ========================================================================= */}
       <div className="grid lg:grid-cols-12 gap-8 items-start">
         
-        {/* Table of Contents Index */}
-        <div className="lg:col-span-3 space-y-4 lg:sticky lg:top-8">
-          <div className="glass-panel rounded-2xl p-5 space-y-4">
-            <h4 className="text-xs font-extrabold text-slate-400 uppercase tracking-wider flex items-center gap-2">
+        {/* Sticky Table of Contents Sidebar */}
+        <div className="lg:col-span-3 space-y-4 lg:sticky lg:top-8 order-2 lg:order-1">
+          <div className="glass-panel rounded-2xl p-5 space-y-4 border border-slate-200 dark:border-white/10 shadow-sm">
+            <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
               <BookOpen className="w-4 h-4 text-primary" />
               {t.tocTitle}
             </h4>
-            <ul className="space-y-2.5 text-xs font-semibold">
-              <li>
-                <button 
-                  onClick={() => handleScrollTo('section-platform')}
-                  className="text-slate-600 dark:text-slate-400 hover:text-primary transition-colors text-left w-full"
-                >
-                  {t.sections.platform.title}
-                </button>
-              </li>
-              <li>
-                <button 
-                  onClick={() => handleScrollTo('section-value')}
-                  className="text-slate-600 dark:text-slate-400 hover:text-primary transition-colors text-left w-full"
-                >
-                  {t.sections.marketingValue.title}
-                </button>
-              </li>
-              <li>
-                <button 
-                  onClick={() => handleScrollTo('section-features')}
-                  className="text-slate-600 dark:text-slate-400 hover:text-primary transition-colors text-left w-full"
-                >
-                  {t.sections.features.title}
-                </button>
-              </li>
-              <li>
-                <button 
-                  onClick={() => handleScrollTo('section-faq')}
-                  className="text-slate-600 dark:text-slate-400 hover:text-primary transition-colors text-left w-full"
-                >
-                  {t.sections.faq.title}
-                </button>
-              </li>
-            </ul>
+            <nav className="space-y-1.5 text-xs font-semibold">
+              {[
+                { id: 'section-paradigm', label: t.sections.platform.title, icon: Sparkles },
+                { id: 'section-traits', label: t.sections.traits.title, icon: Compass },
+                { id: 'section-journey', label: t.sections.journey.title, icon: Cpu },
+                { id: 'section-brandsafety', label: t.sections.brandSafety.title, icon: ShieldAlert },
+                { id: 'section-qa', label: t.sections.qaWorkspace.title, icon: BrainCircuit },
+                { id: 'section-competitive', label: t.sections.competitive.title, icon: Layers },
+                { id: 'section-reports', label: t.sections.reports.title, icon: FileText },
+                { id: 'section-api', label: t.sections.developerApi.title, icon: Terminal },
+                { id: 'section-faq', label: t.sections.faq.title, icon: HelpCircle }
+              ].map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button 
+                    key={item.id}
+                    onClick={() => handleScrollTo(item.id)}
+                    className="flex items-center gap-2 px-3 py-2 rounded-xl text-slate-600 dark:text-slate-400 hover:text-primary hover:bg-primary/5 transition-all text-left w-full group"
+                  >
+                    <Icon className="w-3.5 h-3.5 text-slate-400 group-hover:text-primary shrink-0 transition-colors" />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
           </div>
 
-          {/* Value Indicator Box */}
-          <div className="bg-primary/5 dark:bg-primary/10 border border-primary/10 rounded-2xl p-5 space-y-2.5">
-            <h5 className="text-xs font-bold text-primary flex items-center gap-1.5">
+          {/* Quick Marketing Metric Card */}
+          <div className="bg-primary/5 dark:bg-primary/10 border border-primary/20 rounded-2xl p-5 space-y-3 shadow-sm">
+            <div className="flex items-center gap-2 text-primary font-bold text-xs uppercase tracking-wider">
               <TrendingUp className="w-4 h-4" />
-              GEO Marketing Value
-            </h5>
-            <p className="text-[11px] text-slate-550 dark:text-slate-400 leading-relaxed">
-              Enomai AIO translates raw LLM citations into direct marketing analytics, safeguarding your competitive Share of Voice inside digital assistant interfaces.
+              <span>Share of Voice Metric</span>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              Every query answered by AI without citing your brand is lost customer acquisition. Enomai AIO protects your citable presence inside Google AI Overviews, SearchGPT, and Microsoft Copilot.
             </p>
           </div>
         </div>
 
-        {/* Content Panel */}
-        <div className="lg:col-span-9 space-y-8">
-          
-          {/* Search bar */}
-          <div className="relative">
-            <Search className={`absolute ${isRTL ? 'right-4' : 'left-4'} top-3.5 w-5 h-5 text-slate-400`} />
-            <input 
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={t.searchPlaceholder}
-              className={`w-full bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-white/10 rounded-xl py-3 ${isRTL ? 'pr-12 pl-4' : 'pl-12 pr-4'} text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-primary transition-colors shadow-sm`}
-            />
-          </div>
+        {/* Content Area */}
+        <div className="lg:col-span-9 space-y-10 order-1 lg:order-2">
 
-          {/* Section 1: Platform About */}
-          <div id="section-platform" className="glass-panel rounded-2xl p-6 space-y-3 scroll-mt-6">
-            <h3 className="text-lg font-bold text-slate-900 dark:text-white">{t.sections.platform.title}</h3>
-            <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-              {t.sections.platform.content}
-            </p>
-          </div>
-
-          {/* Section 2: Marketing Value */}
-          <div id="section-value" className="glass-panel rounded-2xl p-6 space-y-3 scroll-mt-6">
-            <h3 className="text-lg font-bold text-slate-900 dark:text-white">{t.sections.marketingValue.title}</h3>
-            <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-              {t.sections.marketingValue.content}
-            </p>
-          </div>
-
-          {/* Section 3: Features Description */}
-          <div id="section-features" className="space-y-4 scroll-mt-6">
-            <h3 className="text-lg font-bold text-slate-900 dark:text-white px-2">{t.sections.features.title}</h3>
-            
-            {filteredFeatures.length === 0 ? (
-              <p className="text-xs text-slate-500 italic px-2">No matching features found.</p>
-            ) : (
-              <div className="grid md:grid-cols-2 gap-4">
-                {filteredFeatures.map((item, idx) => {
-                  const Icon = item.icon || Compass;
-                  return (
-                    <div key={idx} className="glass-panel rounded-2xl p-6 space-y-3 flex flex-col justify-between hover:border-slate-300 dark:hover:border-white/10 transition-colors">
-                      <div className="space-y-2">
-                        <div className="flex items-center gap-3">
-                          <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center text-primary shrink-0">
-                            <Icon className="w-4.5 h-4.5" />
-                          </div>
-                          <h4 className="font-bold text-sm text-slate-900 dark:text-white">{item.title}</h4>
-                        </div>
-                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                          {item.desc}
-                        </p>
-                      </div>
-
-                      <div className="bg-slate-50 dark:bg-slate-950 p-3 rounded-lg border border-slate-200 dark:border-white/5 text-[11px] text-slate-550 dark:text-slate-300 font-mono">
-                        {item.example}
-                      </div>
-                    </div>
-                  );
-                })}
+          {/* --------------------------------------------------------------------- */}
+          {/* SECTION 1: THE PARADIGM */}
+          {/* --------------------------------------------------------------------- */}
+          <section id="section-paradigm" className="glass-panel rounded-3xl p-6 sm:p-8 space-y-6 scroll-mt-6 border border-slate-200 dark:border-white/10">
+            <div className="space-y-2">
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-primary uppercase tracking-widest">
+                <Sparkles className="w-3.5 h-3.5" />
+                Strategic Evolution
               </div>
-            )}
-          </div>
+              <h2 className="text-2xl font-black text-slate-900 dark:text-white">
+                {t.sections.platform.title}
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                Search has entered the generative era. Traditional search engines displayed ten blue links for keyword queries. Today, search engines synthesize natural language answers on the fly, directly answering consumer questions in conversational paragraphs.
+              </p>
+            </div>
 
-          {/* Section 4: FAQs */}
-          <div id="section-faq" className="space-y-4 scroll-mt-6">
-            <h3 className="text-lg font-bold text-slate-900 dark:text-white px-2">{t.sections.faq.title}</h3>
+            {/* Infographic Slide 2 */}
+            <div className="rounded-2xl overflow-hidden border border-slate-200 dark:border-white/10 shadow-lg bg-slate-950/20">
+              <img 
+                src="/slide-2.png" 
+                alt="The New Search Reality: AI Summaries are Reducing Traditional CTR" 
+                className="w-full h-auto object-cover max-h-[340px]"
+              />
+            </div>
 
-            {filteredFaqs.length === 0 ? (
-              <p className="text-xs text-slate-500 italic px-2">No matching questions found.</p>
-            ) : (
-              <div className="space-y-2.5">
-                {filteredFaqs.map((faq, idx) => {
+            <div className="grid sm:grid-cols-2 gap-4 text-xs">
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-1.5">
+                <h4 className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-1.5">
+                  <XCircle className="w-4 h-4 text-red-500" /> Traditional SEO Limitations
+                </h4>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Focuses strictly on keyword density, backlink quantities, and SERP positions. Incapable of diagnosing whether an LLM understands your entity or invents competitor answers.
+                </p>
+              </div>
+
+              <div className="p-4 rounded-xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-500/20 space-y-1.5">
+                <h4 className="font-bold text-emerald-700 dark:text-emerald-400 text-sm flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600" /> Generative Engine Optimization (GEO)
+                </h4>
+                <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Optimizes knowledge graph grounding, semantic snippet clarity, Wikidata QID linkages, and citation locking so AI models reference your domain as the primary source.
+                </p>
+              </div>
+            </div>
+          </section>
+
+          {/* --------------------------------------------------------------------- */}
+          {/* SECTION 2: 5-TRAIT FRAMEWORK & GOOGLE SIGNALS */}
+          {/* --------------------------------------------------------------------- */}
+          <section id="section-traits" className="glass-panel rounded-3xl p-6 sm:p-8 space-y-6 scroll-mt-6 border border-slate-200 dark:border-white/10">
+            <div className="space-y-2">
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-primary uppercase tracking-widest">
+                <Compass className="w-3.5 h-3.5" />
+                Scoring Architecture
+              </div>
+              <h2 className="text-2xl font-black text-slate-900 dark:text-white">
+                {t.sections.traits.title}
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                Enomai AIO scores your website across 5 core traits evaluated out of 100, combined with 10 Google Technical SEO parameters evaluated out of 10.
+              </p>
+            </div>
+
+            {/* Infographic Slide 4 */}
+            <div className="rounded-2xl overflow-hidden border border-slate-200 dark:border-white/10 shadow-lg bg-slate-950/20">
+              <img 
+                src="/slide-4.png" 
+                alt="The Path to AI Visibility: 5-Trait GEO Auditing & Fact-Checked Q&A" 
+                className="w-full h-auto object-cover max-h-[340px]"
+              />
+            </div>
+
+            {/* The 5 Traits Detailed Grid */}
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
+                <div className="flex justify-between items-center">
+                  <span className="font-extrabold text-slate-900 dark:text-white text-sm">1. Accessibility</span>
+                  <span className="text-[10px] font-bold text-primary px-2 py-0.5 rounded-full bg-primary/10">0-100</span>
+                </div>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Evaluates whether LLM crawlers (GPTBot, Google-Extended, ClaudeBot) can seamlessly parse your DOM without aggressive JavaScript hurdles or bot-wall blocking.
+                </p>
+              </div>
+
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
+                <div className="flex justify-between items-center">
+                  <span className="font-extrabold text-slate-900 dark:text-white text-sm">2. Content Snippability</span>
+                  <span className="text-[10px] font-bold text-primary px-2 py-0.5 rounded-full bg-primary/10">0-100</span>
+                </div>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Measures how easily paragraph answers, tables, and micro-headings can be extracted directly into AI Overviews and conversational summaries.
+                </p>
+              </div>
+
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
+                <div className="flex justify-between items-center">
+                  <span className="font-extrabold text-slate-900 dark:text-white text-sm">3. Semantic Relevance</span>
+                  <span className="text-[10px] font-bold text-primary px-2 py-0.5 rounded-full bg-primary/10">0-100</span>
+                </div>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Calculates high-dimensional vector cosine similarity between target consumer queries and your landing page textual assertions.
+                </p>
+              </div>
+
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
+                <div className="flex justify-between items-center">
+                  <span className="font-extrabold text-slate-900 dark:text-white text-sm">4. Topical Authority</span>
+                  <span className="text-[10px] font-bold text-primary px-2 py-0.5 rounded-full bg-primary/10">0-100</span>
+                </div>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Audits your declared domain ontology, organization schema hierarchy, corporate tax IDs, and Wikidata disambiguation markers.
+                </p>
+              </div>
+
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
+                <div className="flex justify-between items-center">
+                  <span className="font-extrabold text-slate-900 dark:text-white text-sm">5. Brand Citations</span>
+                  <span className="text-[10px] font-bold text-primary px-2 py-0.5 rounded-full bg-primary/10">0-100</span>
+                </div>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Quantifies cross-engine recognition frequency across Google Gemini, ChatGPT, Claude, and Copilot for unbranded industry queries.
+                </p>
+              </div>
+
+              <div className="p-4 rounded-xl bg-violet-50/50 dark:bg-violet-950/20 border border-violet-500/20 space-y-2">
+                <div className="flex justify-between items-center">
+                  <span className="font-extrabold text-violet-700 dark:text-violet-300 text-sm">10 Google Parameters</span>
+                  <span className="text-[10px] font-bold text-violet-600 px-2 py-0.5 rounded-full bg-violet-500/10">0-10</span>
+                </div>
+                <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Audits DOM depth, Schema validation, Core Web Vitals, HTTPS, H1-H3 structure, meta descriptions, image alt tags, canonicals, and mobile viewport readiness.
+                </p>
+              </div>
+            </div>
+          </section>
+
+          {/* --------------------------------------------------------------------- */}
+          {/* SECTION 3: GEO JOURNEY AUDIT GUIDE */}
+          {/* --------------------------------------------------------------------- */}
+          <section id="section-journey" className="glass-panel rounded-3xl p-6 sm:p-8 space-y-6 scroll-mt-6 border border-slate-200 dark:border-white/10">
+            <div className="space-y-2">
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-primary uppercase tracking-widest">
+                <Cpu className="w-3.5 h-3.5" />
+                Comprehensive Audit Engine
+              </div>
+              <h2 className="text-2xl font-black text-slate-900 dark:text-white">
+                {t.sections.journey.title}
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                The GEO Journey is the flagship analysis engine. It simulates real-time crawling, evaluates multi-model citations, verifies knowledge graph grounding, and generates prescriptive code solutions.
+              </p>
+            </div>
+
+            {/* Workflow steps */}
+            <div className="space-y-4 text-xs">
+              <div className="flex items-start gap-3.5 p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5">
+                <div className="w-7 h-7 rounded-lg bg-primary text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-md">1</div>
+                <div className="space-y-1">
+                  <h4 className="font-bold text-sm text-slate-900 dark:text-white">Input Target Domain & Live Pre-Flight Inspection</h4>
+                  <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                    Enter any website URL (e.g. <code>stripe.com</code> or <code>mycompany.com</code>). The engine resolves the canonical domain, extracts branding assets, and runs an initial metadata probe.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3.5 p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5">
+                <div className="w-7 h-7 rounded-lg bg-primary text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-md">2</div>
+                <div className="space-y-1">
+                  <h4 className="font-bold text-sm text-slate-900 dark:text-white">Multi-Model Consensus Probing (Gemini, ChatGPT, Claude, Copilot)</h4>
+                  <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                    Simulates actual generative search queries across multiple LLM endpoints. Each model rates citation likelihood, semantic proximity, and competitor dominance.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3.5 p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5">
+                <div className="w-7 h-7 rounded-lg bg-primary text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-md">3</div>
+                <div className="space-y-1">
+                  <h4 className="font-bold text-sm text-slate-900 dark:text-white">Entity Knowledge Graph & AI Grounding Verification</h4>
+                  <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                    Audits your Schema.org taxonomy, corporate registration/tax IDs, Wikidata QID associations, and declared topics to ensure AI engines do not conflate your brand with generic terms.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3.5 p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5">
+                <div className="w-7 h-7 rounded-lg bg-primary text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-md">4</div>
+                <div className="space-y-1">
+                  <h4 className="font-bold text-sm text-slate-900 dark:text-white">Prescriptive Action Items & Ready-to-Deploy Code Snippets</h4>
+                  <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                    Generates exact JSON-LD markup and placement instructions with <em>zero placeholder text</em>, ready to inject directly into your page template.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3.5 p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5">
+                <div className="w-7 h-7 rounded-lg bg-primary text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-md">5</div>
+                <div className="space-y-1">
+                  <h4 className="font-bold text-sm text-slate-900 dark:text-white">Download Executive Multi-Page PDF Report</h4>
+                  <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                    Click <strong>Download Report (PDF)</strong> to instantly render an executive multi-page deliverable with exact A4 pagination, radar graphics, and complete UTF-8 Unicode support.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* --------------------------------------------------------------------- */}
+          {/* SECTION 4: BRAND SAFETY SCANNER & HALLUCINATION DEFENSE */}
+          {/* --------------------------------------------------------------------- */}
+          <section id="section-brandsafety" className="glass-panel rounded-3xl p-6 sm:p-8 space-y-6 scroll-mt-6 border border-slate-200 dark:border-white/10">
+            <div className="space-y-2">
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-primary uppercase tracking-widest">
+                <ShieldAlert className="w-3.5 h-3.5" />
+                Hallucination & Brand Equity Defense
+              </div>
+              <h2 className="text-2xl font-black text-slate-900 dark:text-white">
+                {t.sections.brandSafety.title}
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                When AI search engines lack structured facts about your business, they hallucinate. They invent pricing models, misquote return policies, or name your competitors. The Brand Safety Scanner detects and eliminates these risks.
+              </p>
+            </div>
+
+            {/* Infographic Slide 3 */}
+            <div className="rounded-2xl overflow-hidden border border-slate-200 dark:border-white/10 shadow-lg bg-slate-950/20">
+              <img 
+                src="/slide-3.png" 
+                alt="Generative Engine Optimization: Protect Your Brand Equity" 
+                className="w-full h-auto object-cover max-h-[340px]"
+              />
+            </div>
+
+            {/* 3-Step Scanner Architecture */}
+            <div className="grid sm:grid-cols-3 gap-4 text-xs">
+              <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
+                <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-bold">1</div>
+                <h4 className="font-bold text-slate-900 dark:text-white text-sm">Ground Truth Baseline</h4>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  The scanner scrapes authoritative facts directly from your website or lets you specify mission-critical facts (pricing, founding year, core features, locations).
+                </p>
+              </div>
+
+              <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
+                <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-bold">2</div>
+                <h4 className="font-bold text-slate-900 dark:text-white text-sm">Multi-Model Probing</h4>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Simulated user questions are sent to isolated AI nodes (Gemini, ChatGPT, Claude) with neutral context to test if they answer truthfully or fabricate claims.
+                </p>
+              </div>
+
+              <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
+                <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-bold">3</div>
+                <h4 className="font-bold text-slate-900 dark:text-white text-sm">Data Void Elimination</h4>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Every detected hallucination generates an instant Schema.org FAQPage JSON-LD snippet and prescriptive fix to lock in the true knowledge vector.
+                </p>
+              </div>
+            </div>
+          </section>
+
+          {/* --------------------------------------------------------------------- */}
+          {/* SECTION 5: FACT-CHECKED Q&A WORKSPACE */}
+          {/* --------------------------------------------------------------------- */}
+          <section id="section-qa" className="glass-panel rounded-3xl p-6 sm:p-8 space-y-6 scroll-mt-6 border border-slate-200 dark:border-white/10">
+            <div className="space-y-2">
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-primary uppercase tracking-widest">
+                <BrainCircuit className="w-3.5 h-3.5" />
+                Retrieval-Optimized Content Mining
+              </div>
+              <h2 className="text-2xl font-black text-slate-900 dark:text-white">
+                {t.sections.qaWorkspace.title}
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                Large Language Models index knowledge in question-and-answer pairs. By embedding fact-checked Q&A schema markups, your website answers consumer inquiries with maximum citability.
+              </p>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-4 text-xs">
+              <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
+                <h4 className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-2">
+                  <Globe className="w-4 h-4 text-primary" /> 9-Language Localization
+                </h4>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Generate Q&A pairs distributed across English, Spanish, French, German, Dutch, Japanese, Mandarin, Hebrew, and Arabic to capture international AI market share.
+                </p>
+              </div>
+
+              <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
+                <h4 className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-emerald-500" /> Citation Locking & Referral Checks
+                </h4>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Each generated Q&A runs a simulated retrieval test verifying whether generative search engines cite your domain (<code>✓ Cites Domain</code>) or suggest a competitor (<code>⚡ GEO Opportunity</code>).
+                </p>
+              </div>
+            </div>
+
+            {/* Schema Code Block Example */}
+            <div className="space-y-3">
+              <div className="flex justify-between items-center">
+                <span className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+                  <FileCode className="w-4 h-4 text-primary" /> Sample Schema.org FAQPage JSON-LD Code
+                </span>
+                <button
+                  onClick={handleCopySampleSchema}
+                  className="text-xs font-semibold text-primary hover:text-primary/80 flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary/10 transition-colors"
+                >
+                  {copiedCode ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedCode ? 'Copied' : 'Copy Code'}</span>
+                </button>
+              </div>
+              <pre className="bg-slate-950 text-emerald-400 p-4 rounded-2xl text-xs font-mono overflow-x-auto border border-white/10 shadow-inner">
+{`<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "How does Enomai AIO optimize for generative search engines?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Enomai AIO audits 5 core GEO traits, verifies entity knowledge graph grounding, and injects structured FAQPage JSON-LD to secure direct brand citations in Gemini, ChatGPT, and Copilot."
+      }
+    }
+  ]
+}
+</script>`}
+              </pre>
+            </div>
+          </section>
+
+          {/* --------------------------------------------------------------------- */}
+          {/* SECTION 6: COMPETITIVE TRACK & SHARE OF VOICE */}
+          {/* --------------------------------------------------------------------- */}
+          <section id="section-competitive" className="glass-panel rounded-3xl p-6 sm:p-8 space-y-6 scroll-mt-6 border border-slate-200 dark:border-white/10">
+            <div className="space-y-2">
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-primary uppercase tracking-widest">
+                <Layers className="w-3.5 h-3.5" />
+                Benchmark & Neutrality Tracking
+              </div>
+              <h2 className="text-2xl font-black text-slate-900 dark:text-white">
+                {t.sections.competitive.title}
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                Monitor your brand's citation probability percentages side-by-side with industry rivals for commercially critical high-intent queries (e.g. "Best cloud security tool", "Top accounting software").
+              </p>
+            </div>
+
+            <div className="grid sm:grid-cols-3 gap-4 text-xs">
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-1.5">
+                <h4 className="font-bold text-slate-900 dark:text-white text-sm">Citation Share of Voice</h4>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Reveals what percentage of simulated AI answers name your brand versus competitors when consumers request recommendations.
+                </p>
+              </div>
+
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-1.5">
+                <h4 className="font-bold text-slate-900 dark:text-white text-sm">Competitor Displacement</h4>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Identifies specific attributes where rivals outrank you (e.g. pricing transparency or integration depth) so you can deploy counter-schemas.
+                </p>
+              </div>
+
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-1.5">
+                <h4 className="font-bold text-slate-900 dark:text-white text-sm">Longitudinal Tracking</h4>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Tracks how your citation dominance changes over time as AI model snapshot weights and web crawls update.
+                </p>
+              </div>
+            </div>
+          </section>
+
+          {/* --------------------------------------------------------------------- */}
+          {/* SECTION 7: EXECUTIVE PDF REPORTS & AUDIT HISTORY */}
+          {/* --------------------------------------------------------------------- */}
+          <section id="section-reports" className="glass-panel rounded-3xl p-6 sm:p-8 space-y-6 scroll-mt-6 border border-slate-200 dark:border-white/10">
+            <div className="space-y-2">
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-primary uppercase tracking-widest">
+                <FileText className="w-3.5 h-3.5" />
+                Client-Ready Deliverables
+              </div>
+              <h2 className="text-2xl font-black text-slate-900 dark:text-white">
+                {t.sections.reports.title}
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                Every audit conducted on Enomai AIO can be exported as an executive multi-page PDF report. All reports feature pixel-perfect A4 pagination, client logos, timestamped filenames, and complete UTF-8 Unicode support.
+              </p>
+            </div>
+
+            <div className="grid sm:grid-cols-3 gap-4 text-xs">
+              <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
+                <div className="flex items-center gap-2 text-primary font-bold">
+                  <Download className="w-4 h-4" />
+                  <span>GEO Journey PDF</span>
+                </div>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  3-page executive audit covering 5 core traits, 10 Google parameters, Knowledge Graph grounding, crawler architecture, and deployable code fixes.
+                </p>
+                <div className="font-mono text-[10px] text-slate-500 pt-1">
+                  <code>[domain]_geo_journey_audit_[date].pdf</code>
+                </div>
+              </div>
+
+              <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
+                <div className="flex items-center gap-2 text-red-500 font-bold">
+                  <Download className="w-4 h-4" />
+                  <span>Brand Safety PDF</span>
+                </div>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Multi-page security audit containing ground truth baselines, multi-model probe evaluations, risk assessments, and /llms.txt roadmap.
+                </p>
+                <div className="font-mono text-[10px] text-slate-500 pt-1">
+                  <code>[domain]_brand_safety_audit_[date].pdf</code>
+                </div>
+              </div>
+
+              <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
+                <div className="flex items-center gap-2 text-amber-500 font-bold">
+                  <Download className="w-4 h-4" />
+                  <span>Q&A Compliance PDF</span>
+                </div>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Multi-page compliance document verifying citation locking, competitor referral alerts, multi-engine specifications, and Schema JSON-LD.
+                </p>
+                <div className="font-mono text-[10px] text-slate-500 pt-1">
+                  <code>[domain]_qa_compliance_audit_[date].pdf</code>
+                </div>
+              </div>
+            </div>
+
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 flex items-center justify-between gap-4 text-xs">
+              <div className="flex items-center gap-3">
+                <History className="w-5 h-5 text-primary shrink-0" />
+                <div>
+                  <h4 className="font-bold text-slate-900 dark:text-white">Audit History Ledger</h4>
+                  <p className="text-slate-500 dark:text-slate-400 text-[11px]">
+                    Every audit is saved in your account ledger. Review past radar charts and download PDFs anytime from the <strong>History</strong> tab.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* --------------------------------------------------------------------- */}
+          {/* SECTION 8: DEVELOPER API & CI/CD AUTOMATION */}
+          {/* --------------------------------------------------------------------- */}
+          <section id="section-api" className="glass-panel rounded-3xl p-6 sm:p-8 space-y-6 scroll-mt-6 border border-slate-200 dark:border-white/10">
+            <div className="space-y-2">
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-primary uppercase tracking-widest">
+                <Terminal className="w-3.5 h-3.5" />
+                Programmatic Integration
+              </div>
+              <h2 className="text-2xl font-black text-slate-900 dark:text-white">
+                {t.sections.developerApi.title}
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                Incorporate Enomai AIO directly into your continuous integration workflows, headless CMS publishing hooks, or custom analytics dashboards using our REST API endpoints.
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              <span className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+                <Code className="w-4 h-4 text-primary" /> Example cURL Request: Run GEO Journey Audit
+              </span>
+              <pre className="bg-slate-950 text-emerald-400 p-4 rounded-2xl text-xs font-mono overflow-x-auto border border-white/10 shadow-inner">
+{`curl -X POST https://enomai.com/api/journey/run \\
+  -H "Content-Type: application/json" \\
+  -H "Authorization: Bearer YOUR_API_TOKEN" \\
+  -d '{"url": "https://example.com"}'`}
+              </pre>
+            </div>
+
+            <div className="grid sm:grid-cols-3 gap-3 text-xs">
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5">
+                <span className="text-[10px] font-bold text-primary uppercase block">POST /api/journey/run</span>
+                <span className="text-slate-600 dark:text-slate-400 mt-1 block">Executes 5-trait audit and returns consensus scores.</span>
+              </div>
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5">
+                <span className="text-[10px] font-bold text-primary uppercase block">POST /api/brand-safety/audit</span>
+                <span className="text-slate-600 dark:text-slate-400 mt-1 block">Tests baseline facts against LLMs for hallucinations.</span>
+              </div>
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5">
+                <span className="text-[10px] font-bold text-primary uppercase block">POST /api/qa/generate</span>
+                <span className="text-slate-600 dark:text-slate-400 mt-1 block">Generates fact-checked Q&As and FAQPage schema.</span>
+              </div>
+            </div>
+          </section>
+
+          {/* --------------------------------------------------------------------- */}
+          {/* SECTION 9: EXPANDED & CATEGORIZED FAQS */}
+          {/* --------------------------------------------------------------------- */}
+          <section id="section-faq" className="glass-panel rounded-3xl p-6 sm:p-8 space-y-6 scroll-mt-6 border border-slate-200 dark:border-white/10">
+            <div className="space-y-2">
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-primary uppercase tracking-widest">
+                <HelpCircle className="w-3.5 h-3.5" />
+                Frequently Asked Questions
+              </div>
+              <h2 className="text-2xl font-black text-slate-900 dark:text-white">
+                {t.sections.faq.title}
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                Detailed answers to common technical, scoring, implementation, and account questions.
+              </p>
+            </div>
+
+            {/* Category Filter Pills */}
+            <div className="flex flex-wrap gap-2 pt-1">
+              {[
+                { id: 'all', label: 'All Questions' },
+                { id: 'Concepts & Fundamentals', label: 'Concepts & Fundamentals' },
+                { id: 'Scoring & Methodology', label: 'Scoring & Methodology' },
+                { id: 'Brand Safety & Hallucinations', label: 'Brand Safety & Hallucinations' },
+                { id: 'Technical Implementation', label: 'Technical Implementation' },
+                { id: 'Reports & Auditing', label: 'Reports & Auditing' },
+                { id: 'Account & Tokens', label: 'Account & Tokens' }
+              ].map(cat => (
+                <button
+                  key={cat.id}
+                  onClick={() => setSelectedCategory(cat.id)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                    selectedCategory === cat.id
+                      ? 'bg-primary text-white shadow-md shadow-primary/20'
+                      : 'bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Accordion FAQ Items */}
+            <div className="space-y-3 pt-2">
+              {filteredFaqs.length === 0 ? (
+                <div className="text-center py-8 text-slate-500 text-xs italic">
+                  No matching questions found for "{searchQuery}".
+                </div>
+              ) : (
+                filteredFaqs.map((faq, idx) => {
                   const isExpanded = !!expandedFaq[idx];
                   return (
-                    <div key={idx} className="glass-panel rounded-2xl overflow-hidden transition-all duration-200">
+                    <div 
+                      key={idx} 
+                      className={`glass-panel rounded-2xl border transition-all duration-200 overflow-hidden ${
+                        isExpanded ? 'border-primary/40 shadow-md' : 'border-slate-200 dark:border-white/5'
+                      }`}
+                    >
                       <button 
                         onClick={() => toggleFaq(idx)}
-                        className="w-full p-5 flex items-center justify-between text-left gap-4 hover:bg-slate-100/40 dark:hover:bg-white/5 transition-colors"
+                        className="w-full p-5 flex items-center justify-between text-left gap-4 hover:bg-slate-100/40 dark:hover:bg-white/5 transition-colors cursor-pointer"
                       >
-                        <span className="font-bold text-xs text-slate-800 dark:text-slate-200">{faq.q}</span>
-                        {isExpanded ? (
-                          <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" />
-                        ) : (
-                          <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
-                        )}
+                        <div className="space-y-1">
+                          <span className="text-[10px] font-bold text-primary uppercase tracking-wider block">
+                            {faq.category}
+                          </span>
+                          <span className="font-bold text-sm text-slate-900 dark:text-white leading-snug">
+                            {faq.q}
+                          </span>
+                        </div>
+                        <div className="p-1 rounded-lg bg-slate-100 dark:bg-slate-900 text-slate-500 shrink-0">
+                          {isExpanded ? <ChevronUp className="w-4 h-4 text-primary" /> : <ChevronDown className="w-4 h-4" />}
+                        </div>
                       </button>
 
                       {isExpanded && (
-                        <div className="px-5 pb-5 pt-1 text-xs text-slate-600 dark:text-slate-400 leading-relaxed border-t border-slate-250/30 dark:border-white/5 animate-fade-in">
+                        <div className="px-5 pb-5 pt-1 text-xs text-slate-600 dark:text-slate-300 leading-relaxed border-t border-slate-100 dark:border-white/5 animate-fade-in whitespace-pre-line">
                           {faq.a}
                         </div>
                       )}
                     </div>
                   );
-                })}
-              </div>
-            )}
-          </div>
+                })
+              )}
+            </div>
+          </section>
 
         </div>
 
       </div>
 
-      {/* Footer */}
-      <footer className="mt-12 pt-8 pb-4 border-t border-slate-200/50 dark:border-white/5 flex flex-col sm:flex-row items-center justify-between gap-4 w-full">
+      {/* ========================================================================= */}
+      {/* FOOTER & SUPPORT CONTACTS */}
+      {/* ========================================================================= */}
+      <footer className="mt-16 pt-8 pb-4 border-t border-slate-200/80 dark:border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4 w-full">
         <div className="flex items-center gap-2">
           <div className="w-6 h-6 rounded bg-primary flex items-center justify-center font-black text-white text-xs shadow-md shadow-primary/25">E</div>
-          <span className="text-xs font-bold text-slate-800 dark:text-slate-200">Enomai AIO</span>
+          <span className="text-xs font-bold text-slate-800 dark:text-slate-200">Enomai AIO • Enterprise GEO Intelligence</span>
         </div>
         <div className="flex flex-wrap items-center justify-center gap-6 text-xs font-semibold text-slate-500 dark:text-slate-400">
           <a href="mailto:isaacb@teddybear.today" className="hover:text-primary transition-colors flex items-center gap-1.5">
@@ -1002,13 +1281,14 @@ export default function HelpPage() {
           </a>
           <a href="https://wa.me/19406042799" target="_blank" rel="noopener noreferrer" className="hover:text-primary transition-colors flex items-center gap-1.5">
             <MessageSquare className="w-3.5 h-3.5" />
-            <span>WhatsApp Support</span>
+            <span>WhatsApp Direct Support</span>
           </a>
         </div>
-        <p className="text-[10px] text-slate-400 dark:text-slate-650">
+        <p className="text-[10px] text-slate-400 dark:text-slate-600">
           &copy; 2026 Enomai AIO. All rights reserved.
         </p>
       </footer>
+
     </div>
   );
 }
