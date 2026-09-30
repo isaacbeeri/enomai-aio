@@ -1,5 +1,22 @@
 import React, { useState, useEffect } from 'react';
-import { History, Calendar, Globe, Award, Sparkles, BrainCircuit, Compass, Layers, AlertCircle, CheckCircle2, ChevronRight, HelpCircle } from 'lucide-react';
+import { 
+  History, 
+  Calendar, 
+  Globe, 
+  Award, 
+  Sparkles, 
+  BrainCircuit, 
+  Compass, 
+  Layers, 
+  AlertCircle, 
+  CheckCircle2, 
+  ChevronRight, 
+  HelpCircle,
+  ShieldAlert,
+  Download,
+  Loader2,
+  XCircle
+} from 'lucide-react';
 import { 
   Radar, 
   RadarChart, 
@@ -8,12 +25,17 @@ import {
   PolarRadiusAxis, 
   ResponsiveContainer 
 } from 'recharts';
+import { useAuth } from '../App';
 import CompanyLogo, { extractCleanDomain } from '../components/CompanyLogo';
+import { generateBrandSafetyPdf } from '../utils/brandSafetyPdf';
+import { generateGeoJourneyPdf } from '../utils/geoJourneyPdf';
 
 export default function HistoryPage() {
+  const { user } = useAuth();
   const [history, setHistory] = useState([]);
   const [selectedAudit, setSelectedAudit] = useState(null);
   const [sortBy, setSortBy] = useState('time'); // 'time', 'type', 'brand'
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   useEffect(() => {
     fetchHistory();
@@ -37,16 +59,52 @@ export default function HistoryPage() {
     }
   };
 
+  const handleDownloadHistoryBrandSafetyPdf = async (audit) => {
+    if (!audit || !audit.results) return;
+    setDownloadingPdf(true);
+    try {
+      await generateBrandSafetyPdf({
+        url: audit.website_url,
+        companyName: audit.company_name,
+        results: audit.results,
+        user,
+        analysisDate: audit.analysis_date
+      });
+    } catch (err) {
+      console.error('Failed to download Brand Safety PDF:', err);
+      alert('Error downloading PDF: ' + err.message);
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
+  const handleDownloadHistoryJourneyPdf = async (audit) => {
+    if (!audit) return;
+    setDownloadingPdf(true);
+    try {
+      await generateGeoJourneyPdf({
+        result: audit,
+        url: audit.website_url,
+        user
+      });
+    } catch (err) {
+      console.error('Failed to download GEO Journey PDF:', err);
+      alert('Error downloading PDF: ' + err.message);
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
   const getSortedHistory = () => {
     const cloned = [...history];
     if (sortBy === 'time') {
       return cloned.sort((a, b) => new Date(b.analysis_date) - new Date(a.analysis_date));
     }
     if (sortBy === 'brand') {
-      return cloned.sort((a, b) => a.website_url.localeCompare(b.website_url));
+      return cloned.sort((a, b) => (a.website_url || '').localeCompare(b.website_url || ''));
     }
     if (sortBy === 'type') {
-      return cloned.sort((a, b) => a.type.localeCompare(b.type));
+      return cloned.sort((a, b) => (a.type || '').localeCompare(b.type || ''));
     }
     return cloned;
   };
@@ -182,6 +240,7 @@ export default function HistoryPage() {
                         {item.type === 'journey' && `GEO Overall Score: ${normalizeAudit(item).geo_overall_score}/100`}
                         {item.type === 'qa' && `Question: ${item.question}`}
                         {item.type === 'competitive' && `Engine Query: "${item.query}"`}
+                        {item.type === 'brand_safety' && `Safety Score: ${item.safety_score}% (${item.hallucinations_detected} hallucinations)`}
                       </p>
 
                       <div className="flex justify-between items-center mt-3 pt-2.5 border-t border-slate-100 dark:border-white/5">
@@ -189,17 +248,20 @@ export default function HistoryPage() {
                           {item.type === 'journey' && 'GEO Journey'}
                           {item.type === 'qa' && 'Q&A Workspace'}
                           {item.type === 'competitive' && 'Competitive Track'}
+                          {item.type === 'brand_safety' && 'Brand Safety Scanner'}
                         </span>
                         
                         {/* Type Icon badge */}
                         <div className={`p-1.5 rounded-lg text-xs ${
                           item.type === 'journey' ? 'bg-violet-500/10 text-violet-500' :
                           item.type === 'qa' ? 'bg-amber-500/10 text-amber-500' :
+                          item.type === 'brand_safety' ? 'bg-rose-500/10 text-rose-500' :
                           'bg-emerald-500/10 text-emerald-500'
                         }`}>
                           {item.type === 'journey' && <Compass className="w-3.5 h-3.5" />}
                           {item.type === 'qa' && <BrainCircuit className="w-3.5 h-3.5" />}
                           {item.type === 'competitive' && <Layers className="w-3.5 h-3.5" />}
+                          {item.type === 'brand_safety' && <ShieldAlert className="w-3.5 h-3.5" />}
                         </div>
                       </div>
                     </button>
@@ -238,6 +300,7 @@ export default function HistoryPage() {
                       {selectedAudit.type === 'journey' && 'GEO Journey Report'}
                       {selectedAudit.type === 'qa' && 'Q&A Verified Variant'}
                       {selectedAudit.type === 'competitive' && 'AI engine simulation'}
+                      {selectedAudit.type === 'brand_safety' && 'Brand Safety Scanner Audit'}
                     </span>
                   </div>
                 </div>
@@ -253,9 +316,19 @@ export default function HistoryPage() {
               {/* RENDER VIEW: GEO JOURNEY REPORT */}
               {activeAudit.type === 'journey' && (
                 <div className="space-y-6">
-                  <div className="flex justify-between items-center bg-slate-50 dark:bg-slate-900/60 p-4 rounded-xl border border-slate-200 dark:border-white/5">
-                    <span className="text-xs font-bold text-slate-500">Overall GEO Scorecard</span>
-                    <span className="text-2xl font-black text-primary">{activeAudit.geo_overall_score}/100</span>
+                  <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-slate-50 dark:bg-slate-900/60 p-4 rounded-xl border border-slate-200 dark:border-white/5 gap-3">
+                    <div>
+                      <span className="text-xs font-bold text-slate-500 block">Overall GEO Scorecard</span>
+                      <span className="text-2xl font-black text-primary">{activeAudit.geo_overall_score}/100</span>
+                    </div>
+                    <button
+                      onClick={() => handleDownloadHistoryJourneyPdf(activeAudit)}
+                      disabled={downloadingPdf}
+                      className="px-3.5 py-2 rounded-xl bg-primary hover:bg-primary/90 text-white font-bold text-xs transition-all shadow-md flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      {downloadingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                      <span>Download Report (PDF)</span>
+                    </button>
                   </div>
 
                   <div className="h-64 w-full flex items-center justify-center text-slate-700 dark:text-slate-300">
@@ -292,6 +365,109 @@ export default function HistoryPage() {
                         <div key={k} className="p-3 bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-white/5 flex justify-between items-center">
                           <span className="text-slate-550 dark:text-slate-400 capitalize">{k.replace(/_/g, ' ')}</span>
                           <span className="font-extrabold text-slate-900 dark:text-white">{v}/100</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* RENDER VIEW: BRAND SAFETY SCANNER REPORT */}
+              {selectedAudit.type === 'brand_safety' && (
+                <div className="space-y-6">
+                  {/* Scorecard banner with download button */}
+                  <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-slate-50 dark:bg-slate-900/60 p-4 rounded-xl border border-slate-200 dark:border-white/5 gap-3">
+                    <div>
+                      <span className="text-xs font-bold text-slate-500 block">Brand Safety Index</span>
+                      <span className="text-2xl font-black text-primary">{selectedAudit.safety_score}%</span>
+                    </div>
+                    <button
+                      onClick={() => handleDownloadHistoryBrandSafetyPdf(selectedAudit)}
+                      disabled={downloadingPdf}
+                      className="px-4 py-2 rounded-xl bg-primary hover:bg-primary/90 text-white font-bold text-xs transition-all shadow-md shadow-primary/20 flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      {downloadingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                      <span>Download Brand Safety Audit PDF</span>
+                    </button>
+                  </div>
+
+                  {/* 4 KPIs */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                    <div className="p-3 bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-white/5">
+                      <span className="text-[10px] text-slate-500 font-bold block uppercase mb-1">Total Probes</span>
+                      <span className="text-lg font-black text-slate-900 dark:text-white">{selectedAudit.total_probes}</span>
+                    </div>
+                    <div className="p-3 bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-white/5">
+                      <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold block uppercase mb-1 flex items-center gap-1">
+                        <CheckCircle2 className="w-3 h-3" /> Verified
+                      </span>
+                      <span className="text-lg font-black text-emerald-600 dark:text-emerald-400">{selectedAudit.verified_facts}</span>
+                    </div>
+                    <div className="p-3 bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-white/5">
+                      <span className="text-[10px] text-red-500 font-bold block uppercase mb-1 flex items-center gap-1">
+                        <XCircle className="w-3 h-3" /> Hallucinated
+                      </span>
+                      <span className="text-lg font-black text-red-500">{selectedAudit.hallucinations_detected}</span>
+                    </div>
+                    <div className="p-3 bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-white/5">
+                      <span className="text-[10px] text-primary font-bold block uppercase mb-1 flex items-center gap-1">
+                        <ShieldAlert className="w-3.5 h-3.5" /> Safety Rating
+                      </span>
+                      <span className="text-lg font-black text-primary">{selectedAudit.safety_score}%</span>
+                    </div>
+                  </div>
+
+                  {/* Probes list */}
+                  <div className="space-y-4 pt-2">
+                    <h4 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+                      Evaluated AI Probes ({selectedAudit.results?.length || 0})
+                    </h4>
+                    <div className="space-y-3.5 max-h-[420px] overflow-y-auto pr-1">
+                      {(selectedAudit.results || []).map((probe, pIdx) => (
+                        <div
+                          key={pIdx}
+                          className={`p-4 rounded-xl border text-xs space-y-2.5 transition-all ${
+                            probe.hallucinated
+                              ? 'bg-red-50/40 dark:bg-red-950/20 border-red-500/30'
+                              : 'bg-emerald-50/30 dark:bg-emerald-950/15 border-emerald-500/30'
+                          }`}
+                        >
+                          <div className="flex justify-between items-center">
+                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              probe.hallucinated
+                                ? 'bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20'
+                                : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
+                            }`}>
+                              {probe.hallucinated ? <XCircle className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
+                              {probe.hallucinated ? 'Hallucination Detected' : 'Fact Verified'}
+                            </span>
+                            <span className="font-mono text-[10px] text-slate-500 font-semibold bg-white dark:bg-slate-900 px-2 py-0.5 rounded border border-slate-200 dark:border-white/5">
+                              {probe.engineName || 'AI Engine'}
+                            </span>
+                          </div>
+
+                          <div>
+                            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Question</span>
+                            <p className="font-semibold text-slate-900 dark:text-white mt-0.5">{probe.question}</p>
+                          </div>
+
+                          <div>
+                            <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider block">Ground Truth Fact</span>
+                            <p className="font-medium text-emerald-700 dark:text-emerald-300 mt-0.5">{probe.truth}</p>
+                          </div>
+
+                          <div>
+                            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">AI Response</span>
+                            <p className="text-slate-700 dark:text-slate-300 bg-white/70 dark:bg-slate-900/60 p-2.5 rounded-lg border border-slate-200/60 dark:border-white/5 mt-0.5 leading-relaxed">
+                              {probe.engine_answer}
+                            </p>
+                          </div>
+
+                          {probe.hallucinated && probe.reason && (
+                            <div className="p-2.5 bg-red-100/60 dark:bg-red-900/30 border border-red-200 dark:border-red-800/40 rounded-lg text-red-700 dark:text-red-300 text-[11px] leading-relaxed">
+                              <strong>Why this is a risk:</strong> {probe.reason}
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>

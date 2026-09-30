@@ -19,13 +19,16 @@ import {
   RotateCcw,
   Sparkles,
   Compass,
-  FileCode
+  FileCode,
+  Download
 } from 'lucide-react';
-import { useBrandTheme } from '../App';
+import { useBrandTheme, useAuth } from '../App';
 import CompanyLogo, { OrbitalAnalysisLogo, extractCleanDomain } from '../components/CompanyLogo';
+import { generateBrandSafetyPdf } from '../utils/brandSafetyPdf';
 
 export default function BrandSafetyScanner() {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const { activeBrand, updateBrandTheme } = useBrandTheme();
   
   const [url, setUrl] = useState('');
@@ -38,6 +41,7 @@ export default function BrandSafetyScanner() {
   const [progressStep, setProgressStep] = useState(0);
   const [error, setError] = useState('');
   const [copiedIndex, setCopiedIndex] = useState(null);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
   
   const [facts, setFacts] = useState([
     { question: 'What is the starting price of the core product or service?', truth: '' },
@@ -242,6 +246,27 @@ export default function BrandSafetyScanner() {
   const handleMoveToGeoJourney = () => {
     const cleanUrl = normalizeUrl(url);
     navigate('/journey', { state: { url: cleanUrl } });
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!results || results.length === 0) return;
+    setDownloadingPdf(true);
+    try {
+      await generateBrandSafetyPdf({
+        url,
+        companyName: companyName || activeBrand?.name || currentDomain,
+        results,
+        meta: { company_name: companyName, logo_url: brandLogo },
+        user,
+        brandColor: activeBrand?.primary_color || '#7c3aed',
+        analysisDate: new Date()
+      });
+    } catch (err) {
+      console.error('Failed to generate Brand Safety PDF:', err);
+      alert('Error generating PDF: ' + err.message);
+    } finally {
+      setDownloadingPdf(false);
+    }
   };
 
   // Metrics for step 3
@@ -523,12 +548,23 @@ export default function BrandSafetyScanner() {
               </div>
             </div>
             
-            <button
-              onClick={() => setStep(2)}
-              className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-semibold text-xs transition-all flex items-center gap-2"
-            >
-              ← Back to Fact Editor
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                onClick={handleDownloadPdf}
+                disabled={downloadingPdf}
+                className="px-4 py-2.5 rounded-xl bg-primary hover:bg-primary/90 text-white font-bold text-xs transition-all shadow-md shadow-primary/20 flex items-center gap-2 disabled:opacity-50"
+              >
+                {downloadingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                <span>Download Brand Safety Audit PDF</span>
+              </button>
+
+              <button
+                onClick={() => setStep(2)}
+                className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-semibold text-xs transition-all flex items-center gap-2"
+              >
+                ← Back to Fact Editor
+              </button>
+            </div>
           </div>
 
           {/* Metric Scorecards Summary */}
@@ -695,13 +731,23 @@ export default function BrandSafetyScanner() {
                 </p>
               </div>
 
-              <button
-                onClick={handleMoveToGeoJourney}
-                className="w-full md:w-auto px-7 py-4 rounded-xl bg-primary hover:bg-primary/90 text-white font-bold text-sm transition-all shadow-xl shadow-primary/30 flex items-center justify-center gap-2.5 shrink-0 group hover:scale-[1.02]"
-              >
-                <span>Launch Full GEO Journey</span>
-                <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
-              </button>
+              <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto">
+                <button
+                  onClick={handleDownloadPdf}
+                  disabled={downloadingPdf}
+                  className="w-full sm:w-auto px-6 py-4 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 font-bold text-sm transition-all shadow-lg flex items-center justify-center gap-2 shrink-0 disabled:opacity-50"
+                >
+                  {downloadingPdf ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+                  <span>Download Brand Safety Audit PDF</span>
+                </button>
+                <button
+                  onClick={handleMoveToGeoJourney}
+                  className="w-full sm:w-auto px-7 py-4 rounded-xl bg-primary hover:bg-primary/90 text-white font-bold text-sm transition-all shadow-xl shadow-primary/30 flex items-center justify-center gap-2.5 shrink-0 group hover:scale-[1.02]"
+                >
+                  <span>Launch Full GEO Journey</span>
+                  <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
+                </button>
+              </div>
             </div>
           </div>
         </div>
