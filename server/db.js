@@ -270,6 +270,25 @@ export const initDb = async () => {
     )
   `);
 
+  // 5.c Brand Safety Run History table
+  await dbRun(`
+    CREATE TABLE IF NOT EXISTS brand_safety_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER,
+      website_url TEXT NOT NULL,
+      company_name TEXT,
+      logo_url TEXT,
+      total_probes INTEGER DEFAULT 0,
+      verified_facts INTEGER DEFAULT 0,
+      hallucinations_detected INTEGER DEFAULT 0,
+      safety_score INTEGER DEFAULT 100,
+      results TEXT, -- JSON array
+      analysis_date TEXT,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+    )
+  `);
+
   // 6. Public Try Usage log
   await dbRun(`
     CREATE TABLE IF NOT EXISTS try_usage (

@@ -1005,6 +1005,8 @@ export default function AdminPage() {
                       try {
                         if (log.action === 'GEO_AUDIT') {
                           summary = `Website: ${log.details.website_url} (Score: ${log.details.geo_overall_score})`;
+                        } else if (log.action === 'BRAND_SAFETY_SCAN') {
+                          summary = `Website: ${log.details.url || log.details.website_url} (Safety: ${log.details.safety_score}%, Hallucinations: ${log.details.hallucinations_detected}/${log.details.total_probes})`;
                         } else if (log.action === 'QA_GENERATE') {
                           summary = `Website: ${log.details.website_url} (Count: ${log.details.count})`;
                         } else if (log.action === 'BILLING_CHECKOUT') {

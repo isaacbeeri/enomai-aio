@@ -828,14 +828,30 @@ router.post('/journey/generate-solution', authenticateUser, async (req, res) => 
 // Audit: Get History
 router.get('/journey/history', authenticateUser, async (req, res) => {
   try {
-    const journeys = await dbAll('SELECT * FROM analysis_history WHERE user_id = ?', [req.user.id]);
-    const qas = await dbAll('SELECT * FROM qa_pairs WHERE user_id = ?', [req.user.id]);
+    const journeys = await dbAll('SELECT * FROM analysis_history WHERE user_id = ? ORDER BY id DESC', [req.user.id]);
+    const qas = await dbAll('SELECT * FROM qa_pairs WHERE user_id = ? ORDER BY id DESC', [req.user.id]);
+    
+    let brandSafeties = [];
+    try {
+      brandSafeties = await dbAll('SELECT * FROM brand_safety_history WHERE user_id = ? ORDER BY id DESC', [req.user.id]);
+    } catch (e) {
+      console.warn('Could not read brand_safety_history:', e.message);
+    }
+
+    let competitiveRuns = [];
+    try {
+      competitiveRuns = await dbAll('SELECT * FROM competitive_history WHERE user_id = ? ORDER BY id DESC', [req.user.id]);
+    } catch (e) {
+      console.warn('Could not read competitive_history:', e.message);
+    }
 
     const formattedJourneys = journeys.map(j => ({
       id: `journey-${j.id}`,
       dbId: j.id,
       type: 'journey',
       website_url: j.website_url,
+      company_name: j.company_name,
+      logo_url: j.logo_url,
       analysis_date: j.analysis_date,
       geo_traits: JSON.parse(j.geo_traits || '{}'),
       geo_overall_score: j.geo_overall_score,
@@ -858,7 +874,33 @@ router.get('/journey/history', authenticateUser, async (req, res) => {
       referral_check: JSON.parse(q.referral_check || 'null')
     }));
 
-    const unifiedHistory = [...formattedJourneys, ...formattedQas];
+    const formattedBrandSafeties = brandSafeties.map(b => ({
+      id: `brand_safety-${b.id}`,
+      dbId: b.id,
+      type: 'brand_safety',
+      website_url: b.website_url,
+      company_name: b.company_name,
+      logo_url: b.logo_url,
+      analysis_date: b.analysis_date || b.created_at || new Date().toISOString(),
+      total_probes: b.total_probes || 0,
+      verified_facts: b.verified_facts || 0,
+      hallucinations_detected: b.hallucinations_detected || 0,
+      safety_score: b.safety_score !== undefined ? b.safety_score : 100,
+      results: JSON.parse(b.results || '[]')
+    }));
+
+    const formattedCompetitive = competitiveRuns.map(c => ({
+      id: `competitive-${c.id}`,
+      dbId: c.id,
+      type: 'competitive',
+      website_url: c.website_url,
+      query: c.query,
+      competitor_urls: JSON.parse(c.competitor_urls || '[]'),
+      simulations: JSON.parse(c.simulations || '{}'),
+      analysis_date: c.analysis_date || new Date().toISOString()
+    }));
+
+    const unifiedHistory = [...formattedJourneys, ...formattedQas, ...formattedBrandSafeties, ...formattedCompetitive];
     res.json(unifiedHistory);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -2202,7 +2244,60 @@ Respond ONLY with a JSON object: {"hallucinated": boolean, "reason": "short expl
       }
     }
 
-    res.json({ results, meta });
+    const total_probes = results.length;
+    const hallucinations_detected = results.filter(r => r.hallucinated).length;
+    const verified_facts = total_probes - hallucinations_detected;
+    const safety_score = total_probes > 0 ? Math.round((verified_facts / total_probes) * 100) : 100;
+    const analysis_date = new Date().toISOString();
+    let savedAuditId = null;
+
+    try {
+      const runRes = await dbRun(
+        `INSERT INTO brand_safety_history 
+         (user_id, website_url, company_name, logo_url, total_probes, verified_facts, hallucinations_detected, safety_score, results, analysis_date)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          req.user.id,
+          url,
+          company,
+          meta?.logo_url || null,
+          total_probes,
+          verified_facts,
+          hallucinations_detected,
+          safety_score,
+          JSON.stringify(results),
+          analysis_date
+        ]
+      );
+      savedAuditId = runRes?.lastID || null;
+    } catch (dbErr) {
+      console.error('[DB ERROR] Failed to save brand safety history:', dbErr.message);
+    }
+
+    try {
+      await logUserAction(req.user.id, req.user.email, 'BRAND_SAFETY_SCAN', {
+        url,
+        company,
+        total_probes,
+        verified_facts,
+        hallucinations_detected,
+        safety_score,
+        audit_id: savedAuditId
+      });
+    } catch (auditErr) {
+      console.error('[AUDIT ERROR] Failed to log brand safety action:', auditErr.message);
+    }
+
+    res.json({ 
+      id: savedAuditId,
+      results, 
+      meta,
+      total_probes,
+      verified_facts,
+      hallucinations_detected,
+      safety_score,
+      analysis_date
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
