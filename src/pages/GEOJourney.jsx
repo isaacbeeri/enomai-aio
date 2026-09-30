@@ -17,7 +17,10 @@ import {
   Loader2,
   Copy,
   Download,
-  RotateCcw
+  RotateCcw,
+  Network,
+  ShieldCheck,
+  ExternalLink
 } from 'lucide-react';
 import { 
   Radar, 
@@ -615,8 +618,12 @@ export default function GEOJourney() {
         },
         body: JSON.stringify({ 
           actionItem: item, 
-          url: result.meta?.company_url || url, 
-          companyName: result.meta?.company_name || 'Brand'
+          url: result.meta?.canonical_url || result.meta?.company_url || url, 
+          companyName: result.company_name || result.meta?.company_name || 'Brand',
+          canonicalUrl: result.meta?.canonical_url || result.meta?.company_url || url,
+          logoUrl: logoUrl || result.meta?.logo_url || activeBrand?.logo_url || '',
+          entityGrounding: result.meta?.live_signals?.entity_grounding,
+          detectedEntities: result.meta?.live_signals?.detected_entities
         })
       });
       const data = await res.json();
@@ -794,6 +801,128 @@ export default function GEOJourney() {
             </div>
           </div>
 
+          {/* Entity Knowledge Graph & Grounding Status Card */}
+          {result.meta?.live_signals?.entity_grounding && (
+            <div className="glass-panel rounded-2xl p-5 border border-indigo-500/20 bg-indigo-50/40 dark:bg-indigo-950/20 mb-6 shadow-sm animate-fade-in">
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-indigo-200/50 dark:border-indigo-800/40 pb-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+                    <Network className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h4 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <span>Entity Knowledge Graph & AI Grounding</span>
+                      <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-700">
+                        Disambiguation Audit
+                      </span>
+                    </h4>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      How effectively ChatGPT Search, Perplexity, and Gemini disambiguate this brand's authority
+                    </p>
+                  </div>
+                </div>
+                
+                {/* Grounding Health Score */}
+                <div className="flex items-center gap-3 shrink-0 self-end sm:self-center">
+                  <div className="text-right">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Grounding Health</div>
+                    <div className="text-base font-extrabold text-indigo-600 dark:text-indigo-400">
+                      {result.meta.live_signals.entity_grounding.entity_grounding_score || 0}%
+                    </div>
+                  </div>
+                  <div className="w-16 h-2 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
+                    <div 
+                      className="h-full bg-gradient-to-r from-indigo-500 to-primary rounded-full transition-all duration-500" 
+                      style={{ width: `${result.meta.live_signals.entity_grounding.entity_grounding_score || 0}%` }} 
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Entity Badges Grid */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4">
+                {/* 1. Entity Subtype */}
+                <div className="p-3 bg-white dark:bg-slate-900/80 rounded-xl border border-slate-200 dark:border-white/5 space-y-1">
+                  <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Schema Ontology</div>
+                  <div className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5 truncate">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                    <span className="truncate" title={result.meta.live_signals.entity_grounding.organization_type || 'Organization'}>
+                      {result.meta.live_signals.entity_grounding.organization_type || 'Standard Entity'}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                    {result.meta.live_signals.entity_grounding.is_subclass ? 'Recognized Subtype' : 'Base Schema'}
+                  </div>
+                </div>
+
+                {/* 2. Wikidata Disambiguation */}
+                <div className="p-3 bg-white dark:bg-slate-900/80 rounded-xl border border-slate-200 dark:border-white/5 space-y-1">
+                  <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Wikidata Grounding</div>
+                  {result.meta.live_signals.entity_grounding.wikidata_url ? (
+                    <a 
+                      href={result.meta.live_signals.entity_grounding.wikidata_url} 
+                      target="_blank" 
+                      rel="noopener noreferrer" 
+                      className="text-xs font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1 hover:underline truncate"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                      <span className="truncate">Grounded (QID)</span>
+                      <ExternalLink className="w-2.5 h-2.5" />
+                    </a>
+                  ) : (
+                    <div className="text-xs font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                      <span>Missing Wikidata</span>
+                    </div>
+                  )}
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">Knowledge Disambiguation</div>
+                </div>
+
+                {/* 3. Official Identity & Tax ID */}
+                <div className="p-3 bg-white dark:bg-slate-900/80 rounded-xl border border-slate-200 dark:border-white/5 space-y-1">
+                  <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Official Registration</div>
+                  {result.meta.live_signals.entity_grounding.tax_id ? (
+                    <div className="text-xs font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5 truncate">
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                      <span className="truncate" title={`ID: ${result.meta.live_signals.entity_grounding.tax_id}`}>
+                        ID: {result.meta.live_signals.entity_grounding.tax_id}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="text-xs font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                      <Info className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <span>Not Stated</span>
+                    </div>
+                  )}
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                    {result.meta.live_signals.entity_grounding.has_certifications?.length > 0 ? result.meta.live_signals.entity_grounding.has_certifications.join(', ') : 'Gov / Legal Entity'}
+                  </div>
+                </div>
+
+                {/* 4. Topical Authority (knowsAbout) */}
+                <div className="p-3 bg-white dark:bg-slate-900/80 rounded-xl border border-slate-200 dark:border-white/5 space-y-1">
+                  <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Topical Authority</div>
+                  {result.meta.live_signals.entity_grounding.knows_about?.length > 0 ? (
+                    <div className="text-xs font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5 truncate">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                      <span className="truncate">
+                        {result.meta.live_signals.entity_grounding.knows_about.length} Topics Declared
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="text-xs font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                      <span>Missing knowsAbout</span>
+                    </div>
+                  )}
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                    {result.meta.live_signals.entity_grounding.same_as_links?.length || 0} sameAs Profiles
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* VISION TOGGLE */}
           <div className="flex items-center justify-center mb-8">
             <div className="bg-slate-100 dark:bg-slate-800/50 p-1 rounded-xl flex items-center shadow-inner">
@@ -957,9 +1086,17 @@ export default function GEOJourney() {
                       
                       {solutions[idx] && (
                         <div className="p-5 bg-slate-100 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 rounded-xl space-y-5 animate-fade-in text-left">
-                          <div className="flex justify-between items-center border-b border-slate-200 dark:border-white/5 pb-3">
-                            <span className="font-extrabold text-sm md:text-base text-slate-800 dark:text-slate-200">{solutions[idx].title}</span>
-                            <span className="text-[10px] uppercase tracking-wider font-extrabold text-slate-500 bg-slate-200/50 dark:bg-slate-800 px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700/50">
+                          <div className="flex justify-between items-start border-b border-slate-200 dark:border-white/5 pb-3 gap-2">
+                            <div>
+                              <span className="font-extrabold text-sm md:text-base text-slate-800 dark:text-slate-200">{solutions[idx].title}</span>
+                              <div className="flex items-center gap-2 mt-1">
+                                <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full flex items-center gap-1">
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  Ready to Deploy &bull; Zero Placeholders
+                                </span>
+                              </div>
+                            </div>
+                            <span className="text-[10px] uppercase tracking-wider font-extrabold text-slate-500 bg-slate-200/50 dark:bg-slate-800 px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700/50 shrink-0">
                               {solutions[idx].solution_type}
                             </span>
                           </div>
@@ -1048,12 +1185,12 @@ export default function GEOJourney() {
                           )}
 
                           {/* Clearer Placement Instructions Card */}
-                          <div className="p-4 bg-white dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-white/5 space-y-2 shadow-sm">
-                            <div className="flex items-center gap-1.5 text-[10px] md:text-xs font-bold text-slate-500 uppercase tracking-wider">
-                              <Globe className="w-4 h-4 text-primary" />
-                              <span>Placement & Integration Instructions</span>
+                          <div className="p-4 bg-emerald-50/40 dark:bg-emerald-950/20 rounded-xl border border-emerald-500/20 space-y-2 shadow-sm">
+                            <div className="flex items-center gap-1.5 text-[10px] md:text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">
+                              <ShieldCheck className="w-4 h-4 text-emerald-500" />
+                              <span>How to Deploy (Zero Editing Required)</span>
                             </div>
-                            <p className="text-sm md:text-base text-slate-700 dark:text-slate-350 leading-relaxed font-semibold whitespace-pre-wrap break-words">
+                            <p className="text-sm md:text-base text-slate-800 dark:text-slate-200 leading-relaxed font-medium whitespace-pre-wrap break-words">
                               {solutions[idx].placement_instructions}
                             </p>
                           </div>

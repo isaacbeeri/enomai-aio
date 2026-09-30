@@ -128,26 +128,27 @@ export async function runGeminiGeoAudit(url, companyName, crawlingIssues = [], l
   
   Lenses to evaluate:
   - Accessibility & WCAG (ARIA, landmarks, heading structure, contrast)
-  - Entity & Author Clarity (About, Team, named authors, Organization schemas)
-  - Proof & Citation Density (stats, Original data, research links)
+  - Entity & Author Clarity (About, Team, named authors, Organization schemas, Wikidata/Wikipedia grounding)
+  - Proof & Citation Density (stats, original data, research links, official registrations/tax IDs)
   - Content Depth & Quality (conversation query matching, actual helpful answers vs keyword repetition)
   - Semantic HTML structure (<main>, <nav>, <article>, hierarchy)
   
   Crawling Issues reported: ${crawlingIssues.join(', ') || 'None'}.
   
-  LIVE PAGE SIGNALS EXTRACTED (DO NOT HALLUCINATE):
-  - Detected Schemas: ${JSON.stringify(liveSignals.schemas)}
-  - Headings: ${JSON.stringify(liveSignals.headings)}
-  - Semantic Landmarks: ${JSON.stringify(liveSignals.landmarks)}
-  - Images (Accessibility): ${JSON.stringify(liveSignals.images)}
+  LIVE PAGE SIGNALS EXTRACTED (GROUND TRUTH - DO NOT HALLUCINATE):
+  - Detected Schemas: ${JSON.stringify(liveSignals.schemas || [])}
+  - Entity Grounding & Knowledge Graph Signals: ${JSON.stringify(liveSignals.entity_grounding || {})}
+  - Headings: ${JSON.stringify(liveSignals.headings || {})}
+  - Semantic Landmarks: ${JSON.stringify(liveSignals.landmarks || {})}
+  - Images (Accessibility): ${JSON.stringify(liveSignals.images || {})}
   - Page Content Snippet: ${liveSignals.content_snippet ? liveSignals.content_snippet.substring(0, 1000) : ''}...
 
-  If the schema exists in the live signals, score it high. If H2/H3 headings exist, score structure high.
-  
-  CRITICAL ACCURACY REQUIREMENT:
-  - You MUST verify that every suggested Action Item is 100% accurate, relevant, and realistic for the specific company type at ${url}.
-  * For example, if ${url} is a personal blog, professional portfolio, or consulting site (like a consultant portfolio), DO NOT suggest enterprise-level studies, large-scale data pipelines, or irrelevant consumer industry reports unless they are directly relevant. 
-  - Do NOT include any unverified or fake URLs from ${url} in your recommendations. ONLY list working, well-known external URLs (e.g., schema.org, google documentation) if examples are needed.
+  CRITICAL SCHEMA ONTOLOGY & ENTITY GROUNDING RULES:
+  1. If the site has an Organization subtype (such as 'NGO', 'Corporation', 'LocalBusiness', 'MedicalOrganization', 'Hospital', 'EducationalOrganization', 'NonprofitOrganization', etc.), DO NOT falsely claim "Missing Organization schema". Under Schema.org, these are valid Organization subclasses! Score Technical Accessibility and Semantic Relevance high for implementing a specific subtype.
+  2. Evaluate Entity Grounding depth: Does the site disambiguate itself to AI engines using Wikidata QIDs or Wikipedia links in 'sameAs'? Does it declare 'knowsAbout' topical concepts? Does it provide official registration IDs ('taxID') or certifications?
+  3. Action items must be ADDITIVE and NON-DESTRUCTIVE: If an existing valid schema is present, NEVER recommend replacing it with a generic template that strips existing attributes (like taxID, certifications, or custom actions). Always recommend additive enrichment.
+  4. You MUST verify that every suggested Action Item is 100% accurate, relevant, and realistic for the specific company type at ${url}.
+  5. Do NOT include any fake or unverified URLs from ${url}. ONLY reference working, well-known external URLs (e.g., schema.org, wikidata.org, google documentation) if examples are needed.
   `;
 
   const result = await model.generateContent(prompt);
@@ -175,16 +176,17 @@ export async function runGeminiGoogleAudit(url, companyName, liveSignals = {}) {
   7. Internal Linking Structure
   8. Keyword Optimization
   9. User Engagement signals
-  10. Schema Markup (FAQPage, Organization, etc.)
+  10. Schema Markup (FAQPage, Organization/NGO/Corporation subtypes, BreadcrumbList, etc.)
 
   LIVE PAGE SIGNALS EXTRACTED:
-  - Detected Schemas: ${JSON.stringify(liveSignals.schemas)}
-  - Headings: ${JSON.stringify(liveSignals.headings)}
-  - Semantic Landmarks: ${JSON.stringify(liveSignals.landmarks)}
+  - Detected Schemas: ${JSON.stringify(liveSignals.schemas || [])}
+  - Entity Grounding: ${JSON.stringify(liveSignals.entity_grounding || {})}
+  - Headings: ${JSON.stringify(liveSignals.headings || {})}
+  - Semantic Landmarks: ${JSON.stringify(liveSignals.landmarks || {})}
   - Page Content Snippet: ${liveSignals.content_snippet ? liveSignals.content_snippet.substring(0, 500) : ''}...
 
-  Use these live signals to accurately score Schema Markup, Technical Crawlability, and Content Quality.
-
+  CRITICAL: Recognize Schema.org ontology inheritance. Subtypes like 'NGO', 'MedicalOrganization', 'LocalBusiness', etc., are valid Organization schemas and should receive high Schema Markup scores.
+  
   For each parameter, provide a name, score (0-10), direct explanation of findings, and custom actionable recommendation.
   Also provide an overall_google_score (0-100) and a brief summary_insight.
   `;
@@ -228,12 +230,12 @@ export async function generateGeminiQA(url, companyName, numQuestions, focusArea
   return parsed.qa_pairs || [];
 }
 
-export async function generateActionSolution(actionItem, url, companyName) {
+export async function generateActionSolution(actionItem, url, companyName, context = {}) {
   const genAI = getGenAI();
   const model = genAI.getGenerativeModel({
     model: 'gemini-3.5-flash',
     generationConfig: {
-      temperature: 0.3,
+      temperature: 0.2,
       responseMimeType: 'application/json',
       responseSchema: {
         type: "object",
@@ -249,24 +251,49 @@ export async function generateActionSolution(actionItem, url, companyName) {
     }
   });
 
-  const prompt = `You are a GEO and SEO technical expert. Generate a verified, working solution for this Action Item: "${actionItem}".
-  Website: ${url}
-  Company/Brand Name: ${companyName}
+  const canonicalUrl = context.canonicalUrl || url;
+  const logoUrl = context.logoUrl || '';
+  const entityGrounding = context.entityGrounding || {};
+  const detectedEntities = context.detectedEntities || [];
 
-  Your output must be structured JSON matching the schema:
-  - title: A concise title (e.g. "Google-Compliant Organization Schema", "WCAG 2.1 Header Correction")
-  - description: Explicitly state the target site status. 
-    * If the solution/component is already partially present on the site but suboptimal (e.g. basic schema exists but lacks entity references or EEAT markers), write: "Status: Existing [component] detected on the site, but not optimized because [brief explanation of why it is suboptimal]. Here is the fully optimized replacement."
-    * If the solution/component is completely missing, write: "Status: Missing [component] on the site. This implementation will [brief explanation of how it fixes it]."
-  - solution_type: "code" (if providing JSON-LD, HTML, CSS, JavaScript snippets), "markdown" (if providing articles, copy, or markdown documents), or "steps" (if providing simple instruction lists).
-  - code_content: The actual verified solution. 
-    * If solution_type is "code" (such as a JSON-LD schema or HTML tag markup), ensure every key, property, and link is valid, syntactically correct, and follows schema.org specifications exactly.
-    * If any link or URL (like social links or images) cannot be programmatically verified, use a clear placeholder format (e.g., "https://www.linkedin.com/in/YOUR_NAME") so the user knows to replace it.
-  - placement_instructions: Precise, actionable guidance on where to place this file or snippet. 
-    * CRITICAL: If the code suggestion contains any placeholder links/URLs, you MUST explicitly state in the placement_instructions: "Disclaimer: The following links in the schema are placeholders: [list them]. Please replace them with your actual live profile URLs before publishing."
-  
-  Make sure all generated data is valid, highly realistic, custom-tailored to the brand, and conforms to industry best practices (e.g., Schema.org guidelines, WCAG 2.1 AA specifications).
-  `;
+  const prompt = `You are a world-class Generative Engine Optimization (GEO) and technical SEO engineer.
+Generate a verified, production-ready, non-destructive solution for this Action Item: "${actionItem}".
+
+TARGET BRAND PROFILE:
+- Target Website URL: ${url}
+- Canonical Domain: ${canonicalUrl}
+- Brand Name: ${companyName}
+- Verified Brand Logo: ${logoUrl || 'None detected'}
+- Existing Entity Grounding Signals: ${JSON.stringify(entityGrounding)}
+- Detected Schema Snippets: ${JSON.stringify(detectedEntities)}
+
+MANDATORY ACCURACY & DEPLOYABILITY RULES:
+1. CANONICAL DOMAIN INTEGRITY:
+   - Always use the exact canonical domain (${canonicalUrl}). Never arbitrarily insert 'www.' if the site is non-www, or vice-versa.
+
+2. ZERO DUMMY PLACEHOLDERS (CRITICAL):
+   - You MUST NEVER output placeholders like "YOUR_LOGO_PATH.png", "YOUR_HERO_IMAGE.jpg", "YOUR_PHONE", "YOUR_NAME", or "YOUR_CITY".
+   - If a logo is needed, use the verified logo URL: "${logoUrl}". If none is provided, OMIT the logo property entirely from the code.
+   - If an optional field (like phone, address, or social link) is not known or verified, OMIT IT cleanly from the code instead of inventing fake dummy placeholders.
+   - The generated code must be directly copy-pasteable into production without breaking rich results or introducing 404 image errors.
+
+3. NON-DESTRUCTIVE ADDITIVE ENRICHMENT:
+   - If the action item relates to schema markup and an existing schema was detected (e.g., Organization, NGO, LocalBusiness):
+     * DO NOT generate a stripped-down boilerplate schema that removes their existing tax IDs, certifications, or custom actions.
+     * Output either:
+       (a) An ADDITIVE enrichment patch containing the new high-value properties (e.g., 'knowsAbout', Wikidata QID in 'sameAs', 'disambiguatingDescription') and explain how to merge it into their existing schema.
+       (b) A complete, unified JSON-LD schema combining all their existing valid attributes with the new GEO enhancements.
+
+4. STEP-BY-STEP DEPLOYMENT:
+   - Provide clear, beginner-friendly instructions in 'placement_instructions' on how to install this snippet (e.g. in the <head> tag of the website, via Google Tag Manager, or in WordPress Header scripts) in under 2 minutes.
+
+Your output must be structured JSON matching the schema:
+- title: A concise, executive title (e.g., "Non-Destructive NGO Schema Enrichment with Wikidata Entity Grounding")
+- description: Clear explanation of what was detected and how this solution improves visibility in AI engines (ChatGPT Search, Perplexity, Gemini).
+- solution_type: "code", "markdown", or "steps".
+- code_content: The exact verified code or content.
+- placement_instructions: Simple, bulleted instructions for immediate deployment.
+`;
 
   const result = await model.generateContent(prompt);
   return safeParseJson(result.response.text());
