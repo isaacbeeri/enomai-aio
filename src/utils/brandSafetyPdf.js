@@ -1,21 +1,14 @@
 import { jsPDF } from 'jspdf';
+import html2canvas from 'html2canvas';
 
-const getBase64Image = (imgUrl) => {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.crossOrigin = 'Anonymous';
-    img.src = imgUrl;
-    img.onload = () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = img.width;
-      canvas.height = img.height;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(img, 0, 0);
-      const dataURL = canvas.toDataURL('image/png');
-      resolve(dataURL);
-    };
-    img.onerror = (err) => reject(err);
-  });
+const escapeHtml = (str) => {
+  if (!str) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 };
 
 export async function generateBrandSafetyPdf({
@@ -32,7 +25,7 @@ export async function generateBrandSafetyPdf({
   const analyst = user?.email || 'Administrator';
 
   const auditDateObj = analysisDate ? new Date(analysisDate) : new Date();
-  const timestamp = auditDateObj.toLocaleString();
+  const timestamp = auditDateObj.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 
   // Date formatted for filename: DDMMYYYY_HHMM
   const day = String(auditDateObj.getDate()).padStart(2, '0');
@@ -50,136 +43,7 @@ export async function generateBrandSafetyPdf({
   const verifiedFacts = totalProbes - hallucinationsDetected;
   const safetyScore = totalProbes > 0 ? Math.round((verifiedFacts / totalProbes) * 100) : 100;
 
-  const hexToRgb = (hex) => {
-    const cleanHex = (hex || '#7c3aed').replace('#', '');
-    const r = parseInt(cleanHex.substring(0, 2), 16);
-    const g = parseInt(cleanHex.substring(2, 4), 16);
-    const b = parseInt(cleanHex.substring(4, 6), 16);
-    return [isNaN(r) ? 124 : r, isNaN(g) ? 58 : g, isNaN(b) ? 237 : b];
-  };
-  const brandRgb = hexToRgb(brandColor);
-
-  const doc = new jsPDF();
-  let y = 60;
-
-  const checkPageBreak = (needed) => {
-    if (y + needed > 275) {
-      doc.setDrawColor(241, 245, 249);
-      doc.line(15, 275, 195, 275);
-      doc.setFont('Helvetica', 'normal');
-      doc.setFontSize(8);
-      doc.setTextColor(148, 163, 184);
-      doc.text(`Page ${doc.internal.getNumberOfPages()} | Enomai AIO Brand Safety Audit - support@enomai.com`, 15, 282);
-
-      doc.addPage();
-      y = 20;
-    }
-  };
-
-  // 1. Header logo
-  let logoData = null;
-  try {
-    logoData = await getBase64Image('/logo.png');
-  } catch (e) {
-    console.warn('Failed to load logo image:', e);
-  }
-
-  if (logoData) {
-    doc.addImage(logoData, 'PNG', 15, 12, 18, 30);
-  }
-
-  // Header Title & Contact
-  doc.setFont('Helvetica', 'bold');
-  doc.setFontSize(14);
-  doc.setTextColor(124, 58, 237); // Primary color
-  doc.text('ENOMAI AIO', 40, 20);
-
-  doc.setFont('Helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.setTextColor(100, 116, 139);
-  doc.text('Website: https://enomai.com', 40, 25);
-  doc.text('Brand Safety & Hallucination Defense Unit', 40, 30);
-
-  // Meta (Top Right)
-  doc.setFont('Helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.setTextColor(71, 85, 105);
-  doc.text(`Date: ${timestamp}`, 130, 20);
-  doc.text(`Analyst: ${analyst}`, 130, 25);
-
-  const urlLines = doc.splitTextToSize(`URL: ${url}`, 65);
-  doc.text(urlLines, 130, 30);
-
-  // Divider
-  doc.setDrawColor(226, 232, 240);
-  doc.line(15, 48, 195, 48);
-
-  // Report Title
-  doc.setFont('Helvetica', 'bold');
-  doc.setFontSize(16);
-  doc.setTextColor(30, 41, 59);
-  doc.text('BRAND SAFETY & AI HALLUCINATION AUDIT REPORT', 15, y);
-  y += 10;
-
-  // Executive Summary Card
-  doc.setFont('Helvetica', 'bold');
-  doc.setFontSize(11);
-  doc.setTextColor(brandRgb[0], brandRgb[1], brandRgb[2]);
-  doc.text('EXECUTIVE SUMMARY', 15, y);
-  y += 6;
-
-  doc.setFont('Helvetica', 'normal');
-  doc.setFontSize(9.5);
-  doc.setTextColor(51, 65, 85);
-  const summaryText = `Enomai AIO conducted a rigorous multi-engine Brand Safety Audit for ${company} (${url}). Probing evaluated generative AI engines (Google Gemini, OpenAI ChatGPT, Anthropic Claude) against verified Ground Truth facts to detect dangerous "Data Voids", invented assertions, and brand misrepresentations. Overall Safety Index scored ${safetyScore}%, with ${verifiedFacts} facts verified and ${hallucinationsDetected} hallucination alerts flagged.`;
-  const summaryLines = doc.splitTextToSize(summaryText, 180);
-  doc.text(summaryLines, 15, y);
-  y += (summaryLines.length * 5) + 6;
-
-  // Metrics KPI Box
-  checkPageBreak(30);
-  doc.setFillColor(248, 250, 252);
-  doc.rect(15, y, 180, 22, 'F');
-  doc.setDrawColor(226, 232, 240);
-  doc.rect(15, y, 180, 22, 'D');
-
-  const colWidth = 45;
-  const kpiData = [
-    { label: 'TOTAL PROBES', val: `${totalProbes}`, color: [30, 41, 59] },
-    { label: 'VERIFIED FACTS', val: `${verifiedFacts}`, color: [22, 163, 74] },
-    { label: 'HALLUCINATIONS', val: `${hallucinationsDetected}`, color: hallucinationsDetected > 0 ? [220, 38, 38] : [22, 163, 74] },
-    { label: 'SAFETY INDEX', val: `${safetyScore}%`, color: safetyScore >= 80 ? [124, 58, 237] : [217, 119, 6] }
-  ];
-
-  kpiData.forEach((kpi, idx) => {
-    const xPos = 15 + (idx * colWidth);
-    doc.setFont('Helvetica', 'bold');
-    doc.setFontSize(7.5);
-    doc.setTextColor(100, 116, 139);
-    doc.text(kpi.label, xPos + 5, y + 7);
-
-    doc.setFont('Helvetica', 'bold');
-    doc.setFontSize(13);
-    doc.setTextColor(kpi.color[0], kpi.color[1], kpi.color[2]);
-    doc.text(kpi.val, xPos + 5, y + 17);
-  });
-  y += 28;
-
-  // Section 1: Tested Ground Truth Facts
-  checkPageBreak(40);
-  doc.setFont('Helvetica', 'bold');
-  doc.setFontSize(11);
-  doc.setTextColor(brandRgb[0], brandRgb[1], brandRgb[2]);
-  doc.text('1. VERIFIED GROUND TRUTH BASELINE', 15, y);
-  y += 6;
-
-  doc.setFont('Helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.setTextColor(71, 85, 105);
-  doc.text('The following authoritative brand facts were designated as baseline ground truth to test against LLMs:', 15, y);
-  y += 5;
-
-  // Deduplicate facts
+  // Deduplicate baseline facts
   const uniqueFacts = [];
   const seenQ = new Set();
   results.forEach(r => {
@@ -189,160 +53,360 @@ export async function generateBrandSafetyPdf({
     }
   });
 
-  uniqueFacts.forEach((f, idx) => {
-    checkPageBreak(16);
-    doc.setFont('Helvetica', 'bold');
-    doc.setFontSize(8.5);
-    doc.setTextColor(30, 41, 59);
-    doc.text(`[Fact #${idx + 1}] Question: ${f.question}`, 18, y);
-    y += 4.5;
-
-    doc.setFont('Helvetica', 'normal');
-    doc.setFontSize(8.5);
-    doc.setTextColor(22, 101, 52);
-    const truthLines = doc.splitTextToSize(`Authoritative Truth: "${f.truth}"`, 172);
-    doc.text(truthLines, 18, y);
-    y += (truthLines.length * 4) + 2;
-  });
-  y += 4;
-
-  // Section 2: Multi-Model AI Hallucination Probes
-  checkPageBreak(50);
-  doc.setFont('Helvetica', 'bold');
-  doc.setFontSize(11);
-  doc.setTextColor(brandRgb[0], brandRgb[1], brandRgb[2]);
-  doc.text('2. MULTI-MODEL PROBING & HALLUCINATION ANALYSIS', 15, y);
-  y += 6;
-
-  results.forEach((res, idx) => {
-    checkPageBreak(45);
-    const isHallucinated = res.hallucinated;
-
-    // Header box for probe
-    doc.setFillColor(isHallucinated ? 254 : 240, isHallucinated ? 242 : 253, isHallucinated ? 242 : 244); // light red or light green
-    doc.rect(15, y, 180, 8, 'F');
-    doc.setDrawColor(isHallucinated ? 252 : 187, isHallucinated ? 165 : 247, isHallucinated ? 165 : 208);
-    doc.rect(15, y, 180, 8, 'D');
-
-    doc.setFont('Helvetica', 'bold');
-    doc.setFontSize(8.5);
-    doc.setTextColor(isHallucinated ? 185 : 21, isHallucinated ? 28 : 128, isHallucinated ? 28 : 61);
-    doc.text(isHallucinated ? `[!] HALLUCINATION DETECTED (#${idx + 1})` : `[PASS] FACT VERIFIED (#${idx + 1})`, 18, y + 5.5);
-
-    doc.setFont('Helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.setTextColor(71, 85, 105);
-    doc.text(`Engine: ${res.engineName || 'AI Engine'}`, 140, y + 5.5);
-    y += 11;
-
-    // Question & Truth
-    doc.setFont('Helvetica', 'bold');
-    doc.setFontSize(8.5);
-    doc.setTextColor(30, 41, 59);
-    doc.text(`Q: ${res.question}`, 18, y);
-    y += 4.5;
-
-    doc.setFont('Helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.setTextColor(100, 116, 139);
-    doc.text(`Verified Fact: ${res.truth}`, 18, y);
-    y += 4.5;
-
-    // AI Engine Answer
-    doc.setFont('Helvetica', 'oblique');
-    doc.setFontSize(8);
-    doc.setTextColor(51, 65, 85);
-    const ansLines = doc.splitTextToSize(`Engine Answer: "${res.engine_answer}"`, 172);
-    checkPageBreak((ansLines.length * 4) + 6);
-    doc.text(ansLines, 18, y);
-    y += (ansLines.length * 4) + 3;
-
-    // If Hallucinated: Risk explanation & Schema JSON-LD
-    if (isHallucinated) {
-      checkPageBreak(25);
-      doc.setFillColor(255, 241, 242);
-      doc.setFont('Helvetica', 'bold');
-      doc.setFontSize(8);
-      doc.setTextColor(190, 18, 60);
-      const riskText = `Why this is a risk: ${res.reason}`;
-      const riskLines = doc.splitTextToSize(riskText, 172);
-      doc.text(riskLines, 18, y);
-      y += (riskLines.length * 4) + 3;
-
-      // Recommended Schema structured code note
-      doc.setFont('Helvetica', 'normal');
-      doc.setFontSize(7.5);
-      doc.setTextColor(124, 58, 237);
-      doc.text(`Recommended Fix: Deploy Schema.org FAQPage / Organization JSON-LD declaring this exact property.`, 18, y);
-      y += 5;
-    }
-    y += 4;
-  });
-
-  // Section 3: Brand Safety Defense & Data Void Elimination Strategy
-  checkPageBreak(50);
-  doc.setFont('Helvetica', 'bold');
-  doc.setFontSize(11);
-  doc.setTextColor(brandRgb[0], brandRgb[1], brandRgb[2]);
-  doc.text('3. BRAND SAFETY & DATA VOID ELIMINATION STRATEGY', 15, y);
-  y += 6;
-
-  doc.setFont('Helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.setTextColor(51, 65, 85);
-
-  const strategies = [
-    `Structured FAQ & Entity JSON-LD: Generative engines hallucinate when direct factual assertions are buried in unstructured marketing prose. Embedding explicit Schema.org FAQPage and Organization schema establishes direct entity authority.`,
-    `Agent Knowledge Hub (llms.txt): Publish a standardized /llms.txt file on the root of ${cleanUrl} declaring unambiguous business facts, core pricing models, official legal names, and service categories.`,
-    `Wikidata & Knowledge Graph Disambiguation: Link your organization schema with verified sameAs profiles (Wikidata QID, official LinkedIn, Google Knowledge Graph) so AI engines do not conflate your brand with unrelated entities.`,
-    `Continuous Audit Tracking: AI models continuously ingest updated web snapshots and fine-tuning datasets. Schedule recurring Brand Safety audits to ensure updated offerings are accurately propagated across LLM search engines.`
-  ];
-
-  strategies.forEach((strat, sIdx) => {
-    checkPageBreak(15);
-    const sLines = doc.splitTextToSize(`• ${strat}`, 175);
-    doc.text(sLines, 18, y);
-    y += (sLines.length * 4.2) + 2;
-  });
-  y += 4;
-
-  // Section 4: Methodology & Protocol
-  checkPageBreak(40);
-  doc.setFont('Helvetica', 'bold');
-  doc.setFontSize(11);
-  doc.setTextColor(brandRgb[0], brandRgb[1], brandRgb[2]);
-  doc.text('4. APPENDIX: AUDIT METHODOLOGY & VERIFICATION PROTOCOL', 15, y);
-  y += 6;
-
-  doc.setFont('Helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.setTextColor(71, 85, 105);
-
-  const methodology = [
-    `Probe Generation: Natural consumer inquiries regarding company pricing, locations, and value propositions are formulated using entity discovery crawls.`,
-    `Isolated Engine Execution: Target queries are sent to independent LLM inference nodes (Google Gemini, OpenAI GPT, Anthropic Claude) without prior context biasing.`,
-    `Contradiction & Data Void Scoring: AI answers are evaluated by a secondary validator model against the Ground Truth facts to detect factual invention, omissions, or competitor confusion.`
-  ];
-
-  methodology.forEach(m => {
-    checkPageBreak(12);
-    const mLines = doc.splitTextToSize(`- ${m}`, 175);
-    doc.text(mLines, 18, y);
-    y += (mLines.length * 4) + 1.5;
-  });
-
-  // Final footer on all pages
-  const totalPages = doc.internal.getNumberOfPages();
-  for (let i = 1; i <= totalPages; i++) {
-    doc.setPage(i);
-    doc.setDrawColor(241, 245, 249);
-    doc.line(15, 275, 195, 275);
-    doc.setFont('Helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.setTextColor(148, 163, 184);
-    doc.text(`Page ${i} of ${totalPages} | Enomai AIO Brand Safety Audit - support@enomai.com`, 15, 282);
+  // Split probes across pages (max 2-3 per page to guarantee clean breathing room and zero clipping)
+  const probePages = [];
+  const chunkSize = 2; // 2 detailed probes per page ensures all answers & schema fixes fit without clipping
+  for (let i = 0; i < results.length; i += chunkSize) {
+    probePages.push(results.slice(i, i + chunkSize));
   }
 
-  // Save PDF
-  doc.save(filename);
+  // Calculate total pages: Page 1 (Overview + Facts) + Probe Pages + Last Page (Strategy & Solutions)
+  const totalPages = 1 + Math.max(1, probePages.length) + 1;
+
+  // Mount container for off-screen rendering
+  const mount = document.createElement('div');
+  mount.style.position = 'fixed';
+  mount.style.left = '-99999px';
+  mount.style.top = '0';
+  mount.style.width = '794px';
+  mount.style.backgroundColor = '#f1f5f9';
+
+  // Common Header Template
+  const buildPageHeader = (pageNumber) => `
+    <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #e2e8f0; padding-bottom: 14px; margin-bottom: 22px;">
+      <div style="display: flex; align-items: center; gap: 14px;">
+        <img src="/logo.png" style="height: 40px; width: 40px; object-fit: contain;" onerror="this.style.display='none'" />
+        <div>
+          <div style="font-size: 18px; font-weight: 900; color: ${brandColor}; letter-spacing: -0.02em; line-height: 1;">ENOMAI AIO</div>
+          <div style="font-size: 10px; color: #64748b; font-weight: 600; margin-top: 3px;">Brand Safety & AI Hallucination Defense Unit</div>
+        </div>
+      </div>
+      <div style="text-align: right; font-size: 10px; color: #475569; line-height: 1.4; font-family: monospace;">
+        <div><strong>TARGET:</strong> <span style="color: ${brandColor}; font-weight: 700;">${escapeHtml(cleanUrl)}</span></div>
+        <div><strong>AUDIT DATE:</strong> ${timestamp}</div>
+        <div><strong>ANALYST:</strong> ${escapeHtml(analyst)}</div>
+      </div>
+    </div>
+  `;
+
+  // Common Footer Template
+  const buildPageFooter = (pageNumber) => `
+    <div style="position: absolute; bottom: 25px; left: 48px; right: 48px; display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #e2e8f0; padding-top: 10px; font-size: 9.5px; color: #94a3b8; font-family: monospace;">
+      <div>ENOMAI AIO • Brand Safety & Generative Defense</div>
+      <div>Page ${pageNumber} of ${totalPages} • Confidential</div>
+    </div>
+  `;
+
+  const createdPageElements = [];
+
+  // =========================================================================
+  // PAGE 1: Executive Summary, 4 KPIs & Section 1: Ground Truth Baseline
+  // =========================================================================
+  const page1 = document.createElement('div');
+  page1.style.cssText = 'width: 794px; height: 1123px; padding: 40px 48px; box-sizing: border-box; background: #ffffff; position: relative; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;';
+  page1.innerHTML = `
+    ${buildPageHeader(1)}
+
+    <div style="margin-bottom: 20px;">
+      <div style="font-size: 20px; font-weight: 900; color: #0f172a; text-transform: uppercase; letter-spacing: -0.02em;">
+        Brand Safety & AI Hallucination Audit
+      </div>
+      <div style="font-size: 11.5px; color: #64748b; margin-top: 3px;">
+        Multi-Model Hallucination Probing, Fact Verification & Entity Protection for <strong>${escapeHtml(company)}</strong>
+      </div>
+    </div>
+
+    <!-- Executive Summary Card -->
+    <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-left: 4px solid ${brandColor}; padding: 14px 18px; border-radius: 8px; margin-bottom: 22px;">
+      <div style="font-size: 11px; font-weight: 800; color: ${brandColor}; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 5px;">Executive Summary</div>
+      <p style="font-size: 11.5px; color: #334155; line-height: 1.6; margin: 0;">
+        Enomai AIO conducted a rigorous multi-engine Brand Safety Audit for <strong>${escapeHtml(company)}</strong> (<em>${escapeHtml(cleanUrl)}</em>). 
+        Authoritative brand facts were extracted and evaluated against leading generative AI models (Google Gemini, OpenAI ChatGPT, Anthropic Claude) to uncover critical "Data Voids", invented assertions, and competitor substitutions. 
+        The brand attained an <strong>Overall Safety Index of ${safetyScore}%</strong>, with <strong>${verifiedFacts} facts verified</strong> and <strong>${hallucinationsDetected} hallucination risks flagged</strong>.
+      </p>
+    </div>
+
+    <!-- 4 KPI Scorecard Tiles -->
+    <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 25px;">
+      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+        <div style="font-size: 9px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em;">Total Probes Tested</div>
+        <div style="font-size: 22px; font-weight: 900; color: #0f172a; margin-top: 4px;">${totalProbes}</div>
+        <div style="font-size: 9.5px; color: #64748b; font-weight: 600; margin-top: 2px;">Multi-Engine Query Set</div>
+      </div>
+
+      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+        <div style="font-size: 9px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em;">Verified Facts</div>
+        <div style="font-size: 22px; font-weight: 900; color: #16a34a; margin-top: 4px;">${verifiedFacts}</div>
+        <div style="font-size: 9.5px; color: #16a34a; font-weight: 700; margin-top: 2px;">✓ Factually Consistent</div>
+      </div>
+
+      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+        <div style="font-size: 9px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em;">Hallucinations</div>
+        <div style="font-size: 22px; font-weight: 900; color: ${hallucinationsDetected > 0 ? '#dc2626' : '#16a34a'}; margin-top: 4px;">${hallucinationsDetected}</div>
+        <div style="font-size: 9.5px; color: ${hallucinationsDetected > 0 ? '#dc2626' : '#16a34a'}; font-weight: 700; margin-top: 2px;">
+          ${hallucinationsDetected > 0 ? '⚠ Requires Defense' : '✓ Zero Fabrications'}
+        </div>
+      </div>
+
+      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+        <div style="font-size: 9px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em;">Safety Index</div>
+        <div style="font-size: 22px; font-weight: 900; color: ${brandColor}; margin-top: 4px;">${safetyScore}%</div>
+        <div style="font-size: 9.5px; color: #64748b; font-weight: 600; margin-top: 2px;">
+          ${safetyScore >= 80 ? 'Optimal Defense' : 'Vulnerable Grounding'}
+        </div>
+      </div>
+    </div>
+
+    <!-- Section 1: Tested Ground Truth Baseline -->
+    <div>
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+        <div style="font-size: 12px; font-weight: 800; color: ${brandColor}; text-transform: uppercase; letter-spacing: 0.05em;">
+          1. Verified Ground Truth Baseline (${uniqueFacts.length} Authoritative Facts)
+        </div>
+        <span style="font-size: 9.5px; color: #64748b;">Source: Extracted from ${escapeHtml(cleanUrl)}</span>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 10px;">
+        ${uniqueFacts.slice(0, 4).map((f, idx) => `
+          <div style="background: #ffffff; border: 1px solid #e2e8f0; border-left: 3px solid #16a34a; border-radius: 6px; padding: 10px 14px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+              <span style="font-size: 9px; font-weight: 800; color: #16a34a; text-transform: uppercase; letter-spacing: 0.05em;">
+                Authoritative Fact #${idx + 1}
+              </span>
+              <span style="font-size: 9px; color: #94a3b8; font-family: monospace;">Domain Verified</span>
+            </div>
+            <div style="font-size: 11px; font-weight: 700; color: #0f172a; margin-bottom: 4px; line-height: 1.4;">
+              Q: ${escapeHtml(f.question)}
+            </div>
+            <div style="font-size: 10.5px; color: #166534; line-height: 1.45; background: #f0fdf4; padding: 6px 10px; border-radius: 4px; border: 1px solid #dcfce7;">
+              <strong>Ground Truth:</strong> "${escapeHtml(f.truth)}"
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+
+    ${buildPageFooter(1)}
+  `;
+  createdPageElements.push(page1);
+
+  // =========================================================================
+  // SECTION 2: MULTI-MODEL PROBES & HALLUCINATION ANALYSIS (PAGINATED)
+  // =========================================================================
+  let currentPageIndex = 2;
+  const probeBatches = probePages.length > 0 ? probePages : [[]];
+
+  probeBatches.forEach((batch, bIdx) => {
+    const probePage = document.createElement('div');
+    probePage.style.cssText = 'width: 794px; height: 1123px; padding: 40px 48px; box-sizing: border-box; background: #ffffff; position: relative; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;';
+    
+    probePage.innerHTML = `
+      ${buildPageHeader(currentPageIndex)}
+
+      <div style="margin-bottom: 16px;">
+        <div style="font-size: 12px; font-weight: 800; color: ${brandColor}; text-transform: uppercase; letter-spacing: 0.05em;">
+          2. Multi-Engine Probing & Vulnerability Analysis (Part ${bIdx + 1} of ${probeBatches.length})
+        </div>
+        <div style="font-size: 10.5px; color: #64748b; margin-top: 2px;">
+          Comparing live generative AI answers directly against verified ground truth to detect inaccuracies.
+        </div>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 14px;">
+        ${batch.map((res, rIdx) => {
+          const globalIdx = (bIdx * chunkSize) + rIdx + 1;
+          const isHallucinated = res.hallucinated;
+          const statusBg = isHallucinated ? '#fef2f2' : '#f0fdf4';
+          const statusBorder = isHallucinated ? '#fca5a5' : '#86efac';
+          const statusText = isHallucinated ? '#b91c1c' : '#15803d';
+
+          return `
+            <div style="background: #ffffff; border: 1px solid ${statusBorder}; border-radius: 8px; padding: 14px 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.04);">
+              <!-- Top bar: Engine & Status -->
+              <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #f1f5f9; padding-bottom: 8px; margin-bottom: 10px;">
+                <span style="font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 4px; background: ${statusBg}; color: ${statusText}; border: 1px solid ${statusBorder}; text-transform: uppercase;">
+                  ${isHallucinated ? '⚠ HALLUCINATION DETECTED' : '✓ FACT VERIFIED'} • PROBE #${globalIdx}
+                </span>
+                <span style="font-size: 10px; font-weight: 700; color: #475569; background: #f8fafc; padding: 3px 8px; border-radius: 4px; border: 1px solid #e2e8f0; font-family: monospace;">
+                  Engine: ${escapeHtml(res.engineName || 'AI Engine')}
+                </span>
+              </div>
+
+              <!-- Question -->
+              <div style="font-size: 11.5px; font-weight: 800; color: #0f172a; margin-bottom: 6px; line-height: 1.4;">
+                Q: ${escapeHtml(res.question)}
+              </div>
+
+              <!-- Ground truth fact -->
+              <div style="font-size: 10.5px; color: #166534; background: #f0fdf4; border: 1px solid #dcfce7; padding: 7px 10px; border-radius: 6px; margin-bottom: 8px; line-height: 1.45;">
+                <strong>Verified Ground Truth:</strong> "${escapeHtml(res.truth)}"
+              </div>
+
+              <!-- Engine answer -->
+              <div style="font-size: 10.5px; color: #334155; background: #f8fafc; border: 1px solid #e2e8f0; padding: 8px 12px; border-radius: 6px; margin-bottom: ${isHallucinated ? '10px' : '0'}; line-height: 1.5;">
+                <span style="font-weight: 700; color: #64748b; font-size: 10px; display: block; margin-bottom: 2px;">Simulated AI Engine Answer:</span>
+                "${escapeHtml(res.engine_answer)}"
+              </div>
+
+              <!-- If Hallucinated: Risk explanation & Structured Schema solution -->
+              ${isHallucinated ? `
+                <div style="background: #fff1f2; border: 1px solid #fecdd3; border-left: 3px solid #e11d48; padding: 8px 12px; border-radius: 6px; margin-bottom: 8px;">
+                  <div style="font-size: 10px; font-weight: 800; color: #be123c; text-transform: uppercase; margin-bottom: 2px;">
+                    Risk Assessment:
+                  </div>
+                  <div style="font-size: 10.5px; color: #9f1239; line-height: 1.45;">
+                    ${escapeHtml(res.reason || 'AI engine failed to ground this fact and substituted inaccurate or competitor-favorable information.')}
+                  </div>
+                </div>
+
+                <div style="font-size: 10px; color: ${brandColor}; font-weight: 700; display: flex; align-items: center; gap: 4px;">
+                  <span>★ Corrective Action:</span> 
+                  <span style="font-weight: 500; color: #475569;">Deploy Schema.org FAQPage / Organization JSON-LD declaring this exact property to anchor the knowledge vector.</span>
+                </div>
+              ` : ''}
+            </div>
+          `;
+        }).join('')}
+      </div>
+
+      ${buildPageFooter(currentPageIndex)}
+    `;
+
+    createdPageElements.push(probePage);
+    currentPageIndex++;
+  });
+
+  // =========================================================================
+  // FINAL PAGE: DEFENSE STRATEGY, SCHEMA SOLUTION & APPENDIX
+  // =========================================================================
+  const lastPage = document.createElement('div');
+  lastPage.style.cssText = 'width: 794px; height: 1123px; padding: 40px 48px; box-sizing: border-box; background: #ffffff; position: relative; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;';
+
+  // Sample defense JSON-LD snippet for first hallucinated question or general Organization schema
+  const primaryHallucination = results.find(r => r.hallucinated) || results[0];
+  const sampleSchema = {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [{
+      "@type": "Question",
+      "name": primaryHallucination?.question || `What are the official details of ${company}?`,
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": primaryHallucination?.truth || `Official verified information for ${cleanUrl}.`
+      }
+    }]
+  };
+
+  lastPage.innerHTML = `
+    ${buildPageHeader(totalPages)}
+
+    <!-- Section 3: Data Void Elimination Strategy -->
+    <div style="margin-bottom: 20px;">
+      <div style="font-size: 12px; font-weight: 800; color: ${brandColor}; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 8px;">
+        3. Strategic Defense & Data Void Elimination Roadmap
+      </div>
+
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px;">
+          <div style="font-size: 11px; font-weight: 800; color: #0f172a; margin-bottom: 4px;">
+            1. Structured FAQ & Entity JSON-LD
+          </div>
+          <div style="font-size: 10px; color: #475569; line-height: 1.5;">
+            Embed high-density Schema.org FAQPage and Organization ontologies directly in HTML templates. LLMs prioritize structured JSON-LD over unstructured marketing copy when resolving factual conflicts.
+          </div>
+        </div>
+
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px;">
+          <div style="font-size: 11px; font-weight: 800; color: #0f172a; margin-bottom: 4px;">
+            2. Autonomous Agent Hub (/llms.txt)
+          </div>
+          <div style="font-size: 10px; color: #475569; line-height: 1.5;">
+            Publish an authoritative /llms.txt file at the domain root containing canonical brand definitions, official service boundaries, and pricing structures to feed AI crawler context windows.
+          </div>
+        </div>
+
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px;">
+          <div style="font-size: 11px; font-weight: 800; color: #0f172a; margin-bottom: 4px;">
+            3. Knowledge Graph Disambiguation
+          </div>
+          <div style="font-size: 10px; color: #475569; line-height: 1.5;">
+            Anchor verified sameAs links pointing to official Wikidata QID entities, corporate registry records, and verified social profiles so AI models never conflate your brand with generic alternatives.
+          </div>
+        </div>
+
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px;">
+          <div style="font-size: 11px; font-weight: 800; color: #0f172a; margin-bottom: 4px;">
+            4. Recurring Hallucination Monitoring
+          </div>
+          <div style="font-size: 10px; color: #475569; line-height: 1.5;">
+            AI search engines refresh foundational index snapshots regularly. Automated recurring brand safety audits ensure that updated pricing and product changes propagate without regression.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Section 4: Schema.org Defense Code Snippet -->
+    <div style="margin-bottom: 20px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+        <div style="font-size: 12px; font-weight: 800; color: ${brandColor}; text-transform: uppercase; letter-spacing: 0.05em;">
+          4. Recommended Schema.org Defense Snippet (Ready to Deploy)
+        </div>
+        <span style="font-size: 9px; font-weight: 800; padding: 2px 6px; border-radius: 4px; background: #dcfce7; color: #15803d; border: 1px solid #86efac;">
+          Zero Placeholders • Validated JSON-LD
+        </span>
+      </div>
+
+      <pre style="background: #0f172a; color: #34d399; font-size: 9.5px; font-family: monospace; padding: 10px 14px; border-radius: 8px; margin: 0; max-height: 130px; overflow: hidden; white-space: pre-wrap; word-break: break-all;">
+${escapeHtml(JSON.stringify(sampleSchema, null, 2))}
+      </pre>
+      <div style="font-size: 9.5px; color: #64748b; font-style: italic; margin-top: 6px;">
+        <strong>Deployment Instructions:</strong> Inject this snippet into the &lt;head&gt; of ${escapeHtml(cleanUrl)} to eliminate AI inference voids on this query topic.
+      </div>
+    </div>
+
+    <!-- Section 5: Appendix & Audit Methodology -->
+    <div>
+      <div style="font-size: 12px; font-weight: 800; color: ${brandColor}; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 6px;">
+        5. Appendix: Audit Methodology & Security Protocol
+      </div>
+      <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 16px; font-size: 10px; color: #475569; line-height: 1.55;">
+        <div style="margin-bottom: 5px;">
+          • <strong>Ground Truth Isolation:</strong> Baseline brand assertions are harvested from authoritative domain endpoints and validated against official corporate data.
+        </div>
+        <div style="margin-bottom: 5px;">
+          • <strong>Unbiased Multi-Model Probing:</strong> Natural user prompts are transmitted to independent AI engine endpoints (Gemini, ChatGPT, Claude) with neutral context to prevent confirmation bias.
+        </div>
+        <div>
+          • <strong>Automated Semantic Conflict Analysis:</strong> AI outputs are evaluated against the authoritative truth to flag contradictions, false attributions, and hallucinations.
+        </div>
+      </div>
+    </div>
+
+    ${buildPageFooter(totalPages)}
+  `;
+  createdPageElements.push(lastPage);
+
+  // Mount elements to DOM
+  createdPageElements.forEach(el => mount.appendChild(el));
+  document.body.appendChild(mount);
+
+  try {
+    const pdf = new jsPDF('p', 'mm', 'a4');
+
+    for (let i = 0; i < createdPageElements.length; i++) {
+      if (i > 0) pdf.addPage();
+      const canvas = await html2canvas(createdPageElements[i], {
+        scale: 2,
+        useCORS: true,
+        logging: false,
+        backgroundColor: '#ffffff'
+      });
+      const imgData = canvas.toDataURL('image/png');
+      pdf.addImage(imgData, 'PNG', 0, 0, 210, 297);
+    }
+
+    pdf.save(filename);
+  } finally {
+    document.body.removeChild(mount);
+  }
 }

@@ -715,34 +715,36 @@ export default function BrandSafetyScanner() {
           </div>
 
           {/* CALL TO ACTION: OFFER TO MOVE TO FULL GEO JOURNEY ANALYSIS */}
-          <div className="glass-panel rounded-3xl p-8 border border-primary/30 bg-gradient-to-br from-primary/10 via-primary/5 to-transparent relative overflow-hidden shadow-2xl shadow-primary/10">
-            <div className="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-              <div className="space-y-2 max-w-2xl">
+          <div className="glass-panel rounded-3xl p-6 sm:p-8 border border-primary/30 bg-gradient-to-br from-primary/10 via-primary/5 to-transparent relative shadow-xl shadow-primary/10">
+            <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
+              <div className="space-y-2 max-w-xl">
                 <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/20 text-primary text-xs font-bold uppercase tracking-wider">
                   <Sparkles className="w-3.5 h-3.5" />
                   Next Step: Complete Audit
                 </div>
-                <h3 className="text-xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                  <Compass className="w-6 h-6 text-primary" />
-                  Run Full GEO Journey Audit for {currentDomain}
+                <h3 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Compass className="w-6 h-6 text-primary shrink-0" />
+                  <span>Run Full GEO Journey Audit for {currentDomain}</span>
                 </h3>
                 <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                   Take your analysis further with a full 5-Trait GEO evaluation (Accessibility, Snippability, Semantic Relevance, Topical Authority, and Brand Citations), Google strength indicators, and verified solution code snippets.
                 </p>
               </div>
 
-              <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full lg:w-auto shrink-0">
                 <button
+                  type="button"
                   onClick={handleDownloadPdf}
                   disabled={downloadingPdf}
-                  className="w-full sm:w-auto px-6 py-4 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 font-bold text-sm transition-all shadow-lg flex items-center justify-center gap-2 shrink-0 disabled:opacity-50"
+                  className="px-5 py-3.5 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-900 dark:text-white font-bold text-xs sm:text-sm border border-slate-300 dark:border-white/15 transition-all shadow-md flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
                 >
-                  {downloadingPdf ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+                  {downloadingPdf ? <Loader2 className="w-4 h-4 animate-spin text-primary" /> : <Download className="w-4 h-4 text-primary" />}
                   <span>Download Brand Safety Audit PDF</span>
                 </button>
                 <button
+                  type="button"
                   onClick={handleMoveToGeoJourney}
-                  className="w-full sm:w-auto px-7 py-4 rounded-xl bg-primary hover:bg-primary/90 text-white font-bold text-sm transition-all shadow-xl shadow-primary/30 flex items-center justify-center gap-2.5 shrink-0 group hover:scale-[1.02]"
+                  className="px-6 py-3.5 rounded-xl bg-primary hover:bg-primary/90 text-white font-bold text-xs sm:text-sm transition-all shadow-lg shadow-primary/25 flex items-center justify-center gap-2 group cursor-pointer"
                 >
                   <span>Launch Full GEO Journey</span>
                   <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />

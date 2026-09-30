@@ -1,25 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth, useBrandTheme } from '../App';
-import { jsPDF } from 'jspdf';
-import html2canvas from 'html2canvas';
-
-const getBase64Image = (imgUrl) => {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.crossOrigin = 'Anonymous';
-    img.src = imgUrl;
-    img.onload = () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = img.width;
-      canvas.height = img.height;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(img, 0, 0);
-      const dataURL = canvas.toDataURL('image/png');
-      resolve(dataURL);
-    };
-    img.onerror = (err) => reject(err);
-  });
-};
+import { generateQaCompliancePdf } from '../utils/qaCompliancePdf';
 import { 
   BrainCircuit, 
   Plus, 
@@ -60,8 +41,8 @@ export default function GenerateQA() {
   const [qas, setQas] = useState([]);
   const [editingId, setEditingId] = useState(null);
   const [editQuestion, setEditQuestion] = useState('');
-  const [editAnswer, setEditAnswer] = useState('');
   const [error, setError] = useState('');
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   const progressStates = [
     "Crawling website metadata and main landing content...",
@@ -341,180 +322,20 @@ export default function GenerateQA() {
 
   const handleDownloadFullReport = async () => {
     if (qas.length === 0) return;
-    const cleanUrl = url.trim().replace(/^https?:\/\//i, '').split('/')[0];
-    const timestamp = new Date().toLocaleString();
-    const analyst = user?.email || 'Administrator';
-    const brandColorHex = activeBrand?.primary_color || '#7c3aed';
-
+    setDownloadingPdf(true);
     try {
-      // Create temporary container styled like a clean business report
-      const container = document.createElement('div');
-      container.style.position = 'fixed';
-      container.style.left = '-9999px';
-      container.style.top = '0';
-      container.style.width = '794px'; // standard A4 width in pixels (72dpi equivalent for print layout)
-      container.style.backgroundColor = '#ffffff';
-      container.style.color = '#0f172a';
-      container.style.fontFamily = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
-      container.style.padding = '50px';
-      container.style.boxSizing = 'border-box';
-      container.style.lineHeight = '1.5';
-
-      // Parse referral checks safely
-      const getParsedCheck = (check) => {
-        try {
-          return typeof check === 'string' ? JSON.parse(check) : check;
-        } catch(e) {
-          return {};
-        }
-      };
-
-      // Construct clean HTML layout
-      container.innerHTML = `
-        <div style="margin-bottom: 35px; display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #f1f5f9; padding-bottom: 20px;">
-          <div style="display: flex; align-items: center; gap: 15px;">
-            <img src="/logo.png" style="height: 50px; width: 50px; object-fit: contain;" onerror="this.style.display='none'" />
-            <div>
-              <h1 style="margin: 0; font-size: 22px; font-weight: 900; color: ${brandColorHex}; letter-spacing: -0.025em;">ENOMAI AIO</h1>
-              <p style="margin: 3px 0 0 0; font-size: 11px; color: #64748b; font-weight: 500;">Website: https://enomai.com | Contact: support@enomai.com</p>
-            </div>
-          </div>
-          <div style="text-align: right; font-size: 11px; color: #475569; line-height: 1.4; font-family: monospace;">
-            <div><strong>Date:</strong> ${timestamp}</div>
-            <div><strong>Analyst:</strong> ${analyst}</div>
-            <div style="word-break: break-all; max-width: 250px;"><strong>URL:</strong> ${url}</div>
-          </div>
-        </div>
-
-        <h2 style="font-size: 20px; font-weight: 850; color: #0f172a; margin-top: 0; margin-bottom: 25px; text-transform: uppercase; letter-spacing: -0.01em;">Executive Q&A Compliance Report</h2>
-
-        <div style="margin-bottom: 30px;">
-          <h3 style="font-size: 13px; font-weight: 800; color: ${brandColorHex}; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.05em;">Executive Summary</h3>
-          <p style="font-size: 12.5px; color: #334155; line-height: 1.6; margin: 0;">
-            Enomai AIO has generated and validated <strong>${qas.length}</strong> structured Question & Answer compliance elements for <strong>${url}</strong>. This report presents the generated Q&A pairs, the factual integrity checks conducted with various AI engine nodes, and visibility recommendations to maximize direct citation locking.
-          </p>
-        </div>
-
-        <div style="margin-bottom: 30px;">
-          <h3 style="font-size: 13px; font-weight: 800; color: ${brandColorHex}; margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.05em;">1. Tested Q&A Prompt & Verification Variants</h3>
-          <ul style="list-style-type: none; padding: 0; margin: 0; font-size: 12.5px; color: #334155; line-height: 1.6;">
-            <li style="margin-bottom: 6px; padding-left: 15px; text-indent: -15px;">• <strong>Factual Integrity Verification:</strong> "Verify if the answer to '[Question]' is supported by facts on https://${cleanUrl}/."</li>
-            <li style="margin-bottom: 6px; padding-left: 15px; text-indent: -15px;">• <strong>Competitor Neutrality Assessment:</strong> "Ensure that search engines do not substitute competitors in queries relating to '[Question]'."</li>
-            <li style="margin-bottom: 6px; padding-left: 15px; text-indent: -15px;">• <strong>E-E-A-T Extraction Validation:</strong> "Scan https://${cleanUrl}/ for specific schema and entity markers backing up the answer."</li>
-          </ul>
-        </div>
-
-        <div style="margin-bottom: 35px;">
-          <h3 style="font-size: 13px; font-weight: 800; color: ${brandColorHex}; margin-bottom: 15px; text-transform: uppercase; letter-spacing: 0.05em;">2. Generated Q&A Dataset & Validation Analysis</h3>
-          <div style="display: flex; flex-direction: column; gap: 20px;">
-            ${qas.map((qa, idx) => `
-              <div style="border-left: 3px solid ${brandColorHex}; padding-left: 15px; margin-bottom: 5px;">
-                <div style="font-size: 13px; font-weight: 700; color: #0f172a; margin-bottom: 6px; line-height: 1.4;">Q${idx + 1}: ${qa.question}</div>
-                <div style="font-size: 12.5px; color: #334155; line-height: 1.6; margin-bottom: 8px;"><strong>A:</strong> ${qa.answer}</div>
-                <div style="font-size: 11px; font-style: italic; color: ${brandColorHex}; line-height: 1.5; background-color: ${brandColorHex}08; padding: 10px 14px; border-radius: 8px; border: 1px solid ${brandColorHex}12; word-break: break-word;">
-                  <strong>Validation:</strong> Cross-verified against page text on ${cleanUrl} (factual alignment). Optimized with target keywords to prevent competitor substitution and formatted for FAQ schema injection.
-                </div>
-              </div>
-            `).join('')}
-          </div>
-        </div>
-
-        <div style="margin-bottom: 35px; page-break-before: always;">
-          <h3 style="font-size: 13px; font-weight: 800; color: ${brandColorHex}; margin-bottom: 15px; text-transform: uppercase; letter-spacing: 0.05em;">3. AI Engine Referral & Citation Verifications</h3>
-          <p style="font-size: 11.5px; color: #64748b; margin-top: -10px; margin-bottom: 18px;">
-            Simulated search evaluations measuring whether generative search engines cite <strong>${cleanUrl}</strong> or competitor entities when answering these specific questions.
-          </p>
-          <div style="display: flex; flex-direction: column; gap: 14px;">
-            ${qas.map((qa, idx) => {
-              const check = getParsedCheck(qa.referral_check);
-              const isPassing = check && typeof check.is_referring_target === 'boolean' ? check.is_referring_target : true;
-              const simulatedAns = check?.simulated_response || '';
-              const entities = Array.isArray(check?.referred_entities) && check.referred_entities.length > 0 
-                ? check.referred_entities.join(', ') 
-                : (isPassing ? (cleanUrl) : 'Competitor / Industry Sources');
-              const alertMsg = check?.alert_message || '';
-
-              return `
-                <div style="background: ${isPassing ? '#f8fafc' : '#fffbeb'}; border: 1px solid ${isPassing ? '#e2e8f0' : '#fde68a'}; padding: 14px 16px; border-radius: 10px;">
-                  <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 8px;">
-                    <div style="font-size: 12.5px; font-weight: 700; color: #0f172a; line-height: 1.4;">Q${idx + 1}: ${qa.question}</div>
-                    <span style="font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 5px; white-space: nowrap; background: ${isPassing ? '#dcfce7' : '#fef3c7'}; color: ${isPassing ? '#15803d' : '#b45309'}; border: 1px solid ${isPassing ? '#86efac' : '#fcd34d'}; text-transform: uppercase;">
-                      ${isPassing ? '✓ Cites Domain' : '⚡ GEO Opportunity'}
-                    </span>
-                  </div>
-
-                  ${simulatedAns ? `
-                    <div style="font-size: 11px; color: #475569; margin-bottom: 8px; line-height: 1.5; background: #ffffffc0; padding: 8px 12px; border-radius: 6px; border: 1px solid #f1f5f9;">
-                      <strong style="color: #334155;">AI Engine Baseline Answer:</strong> "${simulatedAns}"
-                    </div>
-                  ` : ''}
-
-                  <div style="display: flex; flex-wrap: wrap; gap: 15px; font-size: 11px; color: #64748b; padding-top: 4px;">
-                    <div><strong>Target Domain (${cleanUrl}):</strong> <span style="color: ${isPassing ? '#16a34a' : '#dc2626'}; font-weight: 700;">${isPassing ? 'Directly Referenced' : 'Not Cited in Baseline'}</span></div>
-                    <div><strong>Referred Entities:</strong> <span style="color: #0f172a; font-weight: 600;">${entities}</span></div>
-                  </div>
-
-                  ${!isPassing && alertMsg ? `
-                    <div style="margin-top: 8px; font-size: 10.5px; color: #92400e; background: #fef3c780; padding: 6px 10px; border-radius: 6px; border-left: 3px solid #f59e0b;">
-                      <strong>GEO Strategy:</strong> ${alertMsg} (Publishing this Q&A will displace competitor referrals).
-                    </div>
-                  ` : ''}
-                </div>
-              `;
-            }).join('')}
-          </div>
-        </div>
-          <h3 style="font-size: 13px; font-weight: 800; color: ${brandColorHex}; margin-bottom: 12px; text-transform: uppercase; letter-spacing: 0.05em;">4. Engine Verification Specification</h3>
-          <div style="display: flex; flex-direction: column; gap: 8px; font-size: 12px; color: #334155; line-height: 1.6;">
-            <div>• <strong>Google Gemini:</strong> Verifies JSON-LD Schema integration, Organization-to-Founder graph linkages, and semantic keyword extraction densities.</div>
-            <div>• <strong>OpenAI ChatGPT:</strong> Verifies direct brand attribution likelihood, search citation persistence, and competitor neutrality in search answers.</div>
-            <div>• <strong>Anthropic Claude:</strong> Verifies linguistic readability indices, factual source citation footprints, and sentence alignment benchmarks.</div>
-            <div>• <strong>Microsoft Copilot:</strong> Verifies referral link anchor association, Bing crawler index readiness, and authority score distributions.</div>
-          </div>
-        </div>
-
-        <div style="border-top: 1px solid #f1f5f9; padding-top: 15px; display: flex; justify-content: space-between; align-items: center; font-size: 10px; color: #94a3b8; font-family: monospace;">
-          <div>Enomai AIO - support@enomai.com</div>
-          <div>Report generated securely under ISO-27001 Audit protocols</div>
-        </div>
-      `;
-
-      document.body.appendChild(container);
-
-      // Render the HTML to standard Canvas using high scale value for premium sharpness
-      const canvas = await html2canvas(container, {
-        scale: 2,
-        useCORS: true,
-        logging: false,
-        backgroundColor: '#ffffff'
+      await generateQaCompliancePdf({
+        url,
+        companyName: companyName || activeBrand?.name,
+        qas,
+        user,
+        brandColor: activeBrand?.primary_color || '#7c3aed'
       });
-
-      document.body.removeChild(container);
-
-      // Generate multipage A4 PDF
-      const imgData = canvas.toDataURL('image/png');
-      const pdf = new jsPDF('p', 'mm', 'a4');
-      const imgWidth = 210;
-      const pageHeight = 295;
-      const imgHeight = (canvas.height * imgWidth) / canvas.width;
-      let heightLeft = imgHeight;
-      let position = 0;
-
-      pdf.addImage(imgData, 'PNG', 0, position, imgWidth, imgHeight);
-      heightLeft -= pageHeight;
-
-      while (heightLeft >= 0) {
-        position = heightLeft - imgHeight;
-        pdf.addPage();
-        pdf.addImage(imgData, 'PNG', 0, position, imgWidth, imgHeight);
-        heightLeft -= pageHeight;
-      }
-
-      pdf.save(getExportFileName('pdf'));
-
     } catch (err) {
-      console.error('Error generating HTML-to-PDF report:', err);
+      console.error('Error generating Q&A Compliance PDF:', err);
       alert('Error generating PDF: ' + err.message);
+    } finally {
+      setDownloadingPdf(false);
     }
   };
 
@@ -732,10 +553,11 @@ export default function GenerateQA() {
                   </button>
                   <button
                     onClick={handleDownloadFullReport}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary/95 text-white text-xs font-bold shadow-md shadow-primary/10 transition-colors"
+                    disabled={downloadingPdf}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary/95 text-white text-xs font-bold shadow-md shadow-primary/10 transition-colors disabled:opacity-50 cursor-pointer"
                   >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Download Report</span>
+                    {downloadingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                    <span>{downloadingPdf ? 'Generating PDF...' : 'Download Report'}</span>
                   </button>
                 </div>
               </div>
