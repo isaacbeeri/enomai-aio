@@ -206,6 +206,7 @@ export const initDb = async () => {
       analysis_date TEXT,
       company_name TEXT,
       logo_url TEXT,
+      cross_validation TEXT, -- JSON object with verified engine scores
       FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
     )
   `);
@@ -215,6 +216,7 @@ export const initDb = async () => {
     const tableInfo = await dbAll("PRAGMA table_info(analysis_history)");
     const hasCompanyName = tableInfo.some(col => col.name === 'company_name');
     const hasLogoUrl = tableInfo.some(col => col.name === 'logo_url');
+    const hasCrossValidation = tableInfo.some(col => col.name === 'cross_validation');
     if (!hasCompanyName) {
       console.log('Migrating database: adding company_name column to analysis_history.');
       await dbRun('ALTER TABLE analysis_history ADD COLUMN company_name TEXT');
@@ -222,6 +224,10 @@ export const initDb = async () => {
     if (!hasLogoUrl) {
       console.log('Migrating database: adding logo_url column to analysis_history.');
       await dbRun('ALTER TABLE analysis_history ADD COLUMN logo_url TEXT');
+    }
+    if (!hasCrossValidation) {
+      console.log('Migrating database: adding cross_validation column to analysis_history.');
+      await dbRun('ALTER TABLE analysis_history ADD COLUMN cross_validation TEXT');
     }
   } catch (err) {
     console.error('Database migration upgrade check for analysis_history failed:', err.message);
