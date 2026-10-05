@@ -1,4 +1,4 @@
-﻿import dotenv from 'dotenv';
+import dotenv from 'dotenv';
 dotenv.config();
 
 import { GoogleGenerativeAI } from '@google/generative-ai';
@@ -123,48 +123,34 @@ export async function runResearchAgent() {
   // Synthesize brand-new research paper via Gemini
   try {
     console.log('[RESEARCH AGENT] Synthesizing fresh research report via Gemini...');
-    const genAI = new GoogleGenerativeAI(geminiKey);
-    const model = genAI.getGenerativeModel({ model: 'gemini-3.5-flash' });
+    const candidateModels = ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-3.1-pro-preview'];
+    let parsedData = null;
 
-    const prompt = `You are a world-class AI search optimization researcher and lead analyst for Enomai AIO.
-    Write a brand-new, highly authoritative, citation-rich research report/whitepaper on Generative Engine Optimization (GEO) and AI search engine visibility.
-    
-    Incorporate elements strictly from these FRESH source materials and crawled organic search inputs:
-    ${searchResults.map((s, i) => `[Source ${i+1}] Title: ${s.title}\nLink: ${s.link}\nSnippet: ${s.snippet}\n---`).join('\n')}
-    
-    Strict Guidelines:
-    1. ONLY present verified and accurate information based on the sources above.
-    2. Write in professional, dense academic/analyst markdown format.
-    3. Include a fresh, catchy, authoritative title.
-    4. Structure:
-       - # [Title of the Research Report]
-       - ## Executive Summary (dense, facts-driven summary)
-       - ## Key Research Discoveries (bulleted list of findings, mentioning specific weights or figures if applicable)
-       - ## Comparative Engine Mechanics (Include a Markdown Table comparing OpenAI SearchGPT, Perplexity AI, Google Gemini, and Microsoft Copilot on retrieval mechanics, primary indexing sources, and key optimization factors)
-       - ## Actionable GEO Strategies (Actionable E-E-A-T, schema, and layout practices)
-       - ## Verified Citations (A numbered list linking back to the relevant source URLs provided in the inputs. Ensure the URLs are exactly from the sources above!)
-    
-    Make sure you ALWAYS include the markdown links to the fresh source articles in the citations section using the exact URLs from the sources list. Do not hallucinate any URLs.
-    
-    Return a strict JSON output matching this schema:
-    {
-      "title": "The Title of the Research Report",
-      "summary": "A brief 2-sentence summary of the report",
-      "content": "The full report in markdown format starting with # [Title]...",
-      "sources": ["Array of source URLs cited"]
-    }
-    `;
-
-    const result = await model.generateContent({
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      generationConfig: {
-        temperature: 0.7,
-        responseMimeType: 'application/json'
+    for (const modelName of candidateModels) {
+      try {
+        console.log(`[RESEARCH AGENT] Trying model ${modelName}...`);
+        const model = genAI.getGenerativeModel({ model: modelName });
+        const result = await model.generateContent({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.7,
+            responseMimeType: 'application/json'
+          }
+        });
+        const responseText = result.response.text();
+        parsedData = JSON.parse(responseText);
+        if (parsedData && parsedData.title && parsedData.content) {
+          console.log(`[RESEARCH AGENT] Successfully generated report using ${modelName}`);
+          break;
+        }
+      } catch (modelErr) {
+        console.warn(`[RESEARCH AGENT] Model ${modelName} failed: ${modelErr.message}. Trying next candidate...`);
       }
-    });
+    }
 
-    const responseText = result.response.text();
-    const parsedData = JSON.parse(responseText);
+    if (!parsedData) {
+      throw new Error('All Gemini candidate models failed to generate research report.');
+    }
 
     // Archive all previous active reports in the database
     console.log('[RESEARCH AGENT] Archiving old active research reports...');

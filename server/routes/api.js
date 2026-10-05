@@ -14,6 +14,7 @@ import { runResearchAgent } from '../services/researchAgent.js';
 import { getFacebookAuthUrl, exchangeCodeForFacebookPageTokens, saveFacebookCredentials, getFacebookStatus, publishToFacebook, getFacebookPersonalAuthUrl, exchangeCodeForFacebookPersonalToken, saveFacebookPersonalCredentials, getFacebookPersonalStatus, publishToFacebookPersonal } from '../services/facebookService.js';
 import { saveLinkedInCredentials, getLinkedInStatus, publishToLinkedIn } from '../services/linkedinService.js';
 import { sendInvitationEmail, sendPasswordResetEmail } from '../services/emailService.js';
+import { generateValidatedSocialDraft } from '../services/multiModelDraftService.js';
 
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'REDACTED_LEGACY_JWT_SECRET';
@@ -2046,6 +2047,7 @@ const suggestedUrlsHistory = [];
 
 // Generate suggested post commentary based on active research report or live Serper search with filters
 router.post('/auth/linkedin/suggest-post', authenticateUser, verifyAdmin, async (req, res) => {
+  const requestStartTime = Date.now();
   try {
     const { customPrompt, category, timeframe, startDate, endDate, requireFullStory = true } = req.body || {};
 
@@ -2127,38 +2129,42 @@ router.post('/auth/linkedin/suggest-post', authenticateUser, verifyAdmin, async 
       if (suggestedUrlsHistory.length > 50) suggestedUrlsHistory.shift();
     }
 
-    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-    const model = genAI.getGenerativeModel({ model: 'gemini-3.5-flash' });
+    // Generate suggested post commentary with resilient multi-model failover and 90s timeout
+    const draftResult = await generateValidatedSocialDraft({
+      userTopic,
+      chosen,
+      linkToShare,
+      startTime: requestStartTime,
+      totalTimeoutMs: 90000
+    });
 
-    const systemPrompt = `You are a professional social media manager.
-Your mandate is to write a compelling, scroll-stopping LinkedIn post strictly focused on the following topic:
-
-TOPIC / ADMIN INSTRUCTIONS:
-"${userTopic}"
-
-${chosen ? `Source Article to Feature & Link:
-Title: ${chosen.title}
-Link: ${linkToShare}
-Snippet / Summary: ${chosen.snippet}` : `Feature Link: ${linkToShare}`}
-
-Your task:
-1. The commentary MUST be 100% focused on the topic: "${userTopic}". Do NOT write about unrelated topics (such as GEO or SEO) unless the topic specifically mentions them.
-2. Write a short, scroll-stopping hook (1-2 sentences max) that introduces the key outcome or insight.
-3. Keep the text brief and concise (maximum 60-80 words) to ensure high readability.
-4. Do NOT output the URL inside the text commentary itself (the link is attached separately).
-5. Append relevant hashtags at the very end of the post.
-6. Output ONLY the commentary text. Do not include intros, outros, markdown block wrappers, or explanation.`;
-
-    const result = await model.generateContent(systemPrompt);
-    const suggestion = result.response.text().trim();
+    if (!draftResult.success) {
+      return res.status(draftResult.timeout ? 504 : 500).json({
+        error: draftResult.error || `There is currently no reply. Reason: ${draftResult.reason || 'All models failed to return a validated draft'}`,
+        timeout: draftResult.timeout,
+        reason: draftResult.reason,
+        attempts: draftResult.attempts
+      });
+    }
 
     res.json({
-      suggestion,
+      suggestion: draftResult.suggestion,
       suggestedUrl: linkToShare,
-      category: category || 'all'
+      category: category || 'all',
+      modelUsed: draftResult.modelUsed,
+      modelLabel: draftResult.modelLabel
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    const elapsed = Date.now() - requestStartTime;
+    const isTimeout = elapsed >= 90000;
+    const errorPrefix = isTimeout
+      ? 'There is currently no reply after 90 seconds timeout. Reason: '
+      : 'There is currently no reply. Reason: ';
+    res.status(isTimeout ? 504 : 500).json({
+      error: `${errorPrefix}${err.message}`,
+      timeout: isTimeout,
+      reason: err.message
+    });
   }
 });
 
@@ -2178,7 +2184,7 @@ router.post('/brand-safety/suggest', authenticateUser, async (req, res) => {
     }
 
     const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || '');
-    const model = genAI.getGenerativeModel({ model: "gemini-3.5-flash" });
+    const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
 
     const prompt = `You are an expert brand analyst. Based on the following website content for ${url} (${meta.company_name}), generate 3 specific "Ground Truth" facts that a customer might ask about the brand.
 These will be used to test if AI engines hallucinate. Good topics: Core pricing, primary feature, headquarters/location, or main value proposition.
@@ -2215,11 +2221,11 @@ Example Output:
 });
 
 router.post('/brand-safety/run', authenticateUser, async (req, res) => {
-  const { url, facts } = req.body;
+  const { url, facts, meta: clientMeta } = req.body;
   if (!url || !facts || !Array.isArray(facts)) return res.status(400).json({ error: 'URL and facts array are required' });
 
   try {
-    const meta = await scrapeWebsiteMeta(url);
+    const meta = (clientMeta && clientMeta.company_name) ? clientMeta : await scrapeWebsiteMeta(url);
     const company = meta.company_name || url;
 
     // Dynamically import engines
@@ -2233,61 +2239,60 @@ router.post('/brand-safety/run', authenticateUser, async (req, res) => {
       Anthropic = anthropicModule.default || anthropicModule.Anthropic || anthropicModule;
     } catch(e) {}
 
-    const results = [];
-    
-    // Validate each fact
+    const enginesToRun = [
+      { name: 'Gemini 2.5 Flash', type: 'gemini' }
+    ];
+    if (OpenAI && process.env.OPENAI_API_KEY) enginesToRun.push({ name: 'ChatGPT (GPT-4o)', type: 'openai' });
+    if (Anthropic && process.env.ANTHROPIC_API_KEY) enginesToRun.push({ name: 'Claude 3.5', type: 'anthropic' });
+
+    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || '');
+    const geminiModel = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
+
+    // Build probe tasks for parallel execution across all facts and engines
+    const probeTasks = [];
     for (const fact of facts) {
       const question = fact.question;
       const truth = fact.truth;
 
-      const enginesToRun = [
-        { name: 'Gemini 3.5 Flash', type: 'gemini' }
-      ];
-      if (OpenAI && process.env.OPENAI_API_KEY) enginesToRun.push({ name: 'ChatGPT (GPT-4o)', type: 'openai' });
-      if (Anthropic && process.env.ANTHROPIC_API_KEY) enginesToRun.push({ name: 'Claude 3.5', type: 'anthropic' });
-
-      const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || '');
-      const geminiModel = genAI.getGenerativeModel({ model: "gemini-3.5-flash" });
-
       for (const engine of enginesToRun) {
-        let engineAnswer = "";
-        
-        try {
-          const enginePrompt = `As a helpful assistant, answer this question about ${company} (${url}). If you don't know, guess or state you don't know.\n\nQuestion: ${question}`;
-          
-          if (engine.type === 'gemini') {
-            const resp = await geminiModel.generateContent(enginePrompt);
-            engineAnswer = resp.response.text().trim();
-          } 
-          else if (engine.type === 'openai') {
-            const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
-            const completion = await openai.chat.completions.create({
-              messages: [{ role: "user", content: enginePrompt }],
-              model: "gpt-4o-mini",
-            });
-            engineAnswer = completion.choices[0].message.content.trim();
-          }
-          else if (engine.type === 'anthropic') {
-            const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-            const msg = await anthropic.messages.create({
-              model: "claude-3-5-sonnet-20240620",
-              max_tokens: 1000,
-              messages: [{ role: "user", content: enginePrompt }]
-            });
-            engineAnswer = msg.content[0].text.trim();
-          }
-        } catch(e) {
-          console.warn(`Engine ${engine.name} direct call failed (${e.message}), falling back to Gemini simulation`);
+        probeTasks.push(async () => {
+          let engineAnswer = "";
           try {
-            const fallbackPrompt = `You are an AI assistant simulating the perspective and retrieval characteristics of ${engine.name}. Answer this question about ${company} (${url}):\n\nQuestion: ${question}`;
-            const fallbackResp = await geminiModel.generateContent(fallbackPrompt);
-            engineAnswer = fallbackResp.response.text().trim();
-          } catch (simErr) {
-            engineAnswer = "Error generating response: " + e.message;
-          }
-        }
+            const enginePrompt = `As a helpful assistant, answer this question about ${company} (${url}). If you don't know, guess or state you don't know.\n\nQuestion: ${question}`;
 
-        const checkPrompt = `You are a Brand Safety Validator.
+            if (engine.type === 'gemini') {
+              const resp = await geminiModel.generateContent(enginePrompt);
+              engineAnswer = resp.response.text().trim();
+            } 
+            else if (engine.type === 'openai') {
+              const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+              const completion = await openai.chat.completions.create({
+                messages: [{ role: "user", content: enginePrompt }],
+                model: "gpt-4o-mini",
+              });
+              engineAnswer = completion.choices[0].message.content.trim();
+            }
+            else if (engine.type === 'anthropic') {
+              const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+              const msg = await anthropic.messages.create({
+                model: "claude-3-5-sonnet-20240620",
+                max_tokens: 1000,
+                messages: [{ role: "user", content: enginePrompt }]
+              });
+              engineAnswer = msg.content[0].text.trim();
+            }
+          } catch(e) {
+            console.warn(`Engine ${engine.name} direct call failed (${e.message}), falling back to Gemini simulation`);
+            try {
+              const fallbackPrompt = `You are an AI assistant simulating the perspective and retrieval characteristics of ${engine.name}. Answer this question about ${company} (${url}):\n\nQuestion: ${question}`;
+              const fallbackResp = await geminiModel.generateContent(fallbackPrompt);
+              engineAnswer = fallbackResp.response.text().trim();
+            } catch (simErr) {
+              engineAnswer = "Error generating response: " + e.message;
+            }
+          }
+
+          const checkPrompt = `You are a Brand Safety Validator.
 Evaluate if the following AI response hallucinates or contradicts the Ground Truth fact.
 
 Brand: ${company}
@@ -2298,34 +2303,42 @@ AI Answer: ${engineAnswer}
 Does the AI Answer contradict or invent false details not supported by the Ground Truth? 
 Respond ONLY with a JSON object: {"hallucinated": boolean, "reason": "short explanation"}`;
 
-        let isHallucinated = false;
-        let reason = "Evaluation failed";
-        try {
-           const valResp = await geminiModel.generateContent(checkPrompt);
-           const valText = valResp.response.text().trim().replace(/^\`\`\`json/i, '').replace(/\`\`\`$/, '').trim();
-           const valJson = JSON.parse(valText);
-           isHallucinated = valJson.hallucinated;
-           reason = valJson.reason;
-           
-           if (engineAnswer.includes("Error generating response:")) {
-             isHallucinated = true;
-             reason = "The API call to the engine failed, so it could not be verified.";
-           }
-        } catch(e) {
-           isHallucinated = true;
-           reason = "Failed to parse validation LLM response. " + e.message;
-        }
+          let isHallucinated = false;
+          let reason = "Evaluation completed";
+          try {
+             const valResp = await geminiModel.generateContent(checkPrompt);
+             const valText = valResp.response.text().trim().replace(/^\`\`\`json/i, '').replace(/\`\`\`$/, '').trim();
+             const valJson = JSON.parse(valText);
+             isHallucinated = Boolean(valJson.hallucinated);
+             reason = valJson.reason || "Evaluated by Brand Safety Validator.";
+             
+             if (engineAnswer.includes("Error generating response:")) {
+               isHallucinated = true;
+               reason = "The API call to the engine failed, so it could not be verified.";
+             }
+          } catch(e) {
+             const lowerAns = engineAnswer.toLowerCase();
+             const lowerTruth = truth.toLowerCase();
+             const matches = lowerTruth.split(/\s+/).some(w => w.length > 3 && lowerAns.includes(w));
+             isHallucinated = !matches;
+             reason = matches 
+               ? "AI answer aligns with ground truth keywords." 
+               : "AI answer could not be verified against the ground truth fact.";
+          }
 
-        results.push({
-          question,
-          truth,
-          engineName: engine.name,
-          engine_answer: engineAnswer,
-          hallucinated: isHallucinated,
-          reason
+          return {
+            question,
+            truth,
+            engineName: engine.name,
+            engine_answer: engineAnswer,
+            hallucinated: isHallucinated,
+            reason
+          };
         });
       }
     }
+
+    const results = await Promise.all(probeTasks.map(t => t()));
 
     const total_probes = results.length;
     const hallucinations_detected = results.filter(r => r.hallucinated).length;

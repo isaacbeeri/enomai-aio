@@ -112,17 +112,34 @@ function safeParseJson(rawText) {
   }
 }
 
+async function generateContentWithGeminiFallback(genAI, config, prompt, fallbackModels = ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-3.1-pro-preview']) {
+  let lastError = null;
+  for (const modelName of fallbackModels) {
+    try {
+      const model = genAI.getGenerativeModel({
+        ...config,
+        model: modelName
+      });
+      const result = await model.generateContent(prompt);
+      return result;
+    } catch (err) {
+      console.warn(`[GEMINI SERVICE] Model ${modelName} failed: ${err.message}. Trying next fallback candidate...`);
+      lastError = err;
+    }
+  }
+  throw lastError;
+}
+
 export async function runGeminiGeoAudit(url, companyName, crawlingIssues = [], liveSignals = {}) {
   const genAI = getGenAI();
-  const model = genAI.getGenerativeModel({
-    model: 'gemini-3.1-pro-preview',
+  const config = {
     generationConfig: {
       temperature: 0.2,
       maxOutputTokens: 8192,
       responseMimeType: 'application/json',
       responseSchema: geoResponseSchema
     }
-  });
+  };
 
   const prompt = `Perform a COMPREHENSIVE Generative Engine Optimization (GEO) analysis for ${url} (Brand Name: ${companyName}).
   
@@ -151,20 +168,19 @@ export async function runGeminiGeoAudit(url, companyName, crawlingIssues = [], l
   5. Do NOT include any fake or unverified URLs from ${url}. ONLY reference working, well-known external URLs (e.g., schema.org, wikidata.org, google documentation) if examples are needed.
   `;
 
-  const result = await model.generateContent(prompt);
+  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-3.1-pro-preview', 'gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-2.5-flash']);
   return safeParseJson(result.response.text());
 }
 
 export async function runGeminiGoogleAudit(url, companyName, liveSignals = {}) {
   const genAI = getGenAI();
-  const model = genAI.getGenerativeModel({
-    model: 'gemini-3.1-pro-preview',
+  const config = {
     generationConfig: {
       temperature: 0.2,
       responseMimeType: 'application/json',
       responseSchema: googleResponseSchema
     }
-  });
+  };
 
   const prompt = `Perform a Google website strength audit for ${url} (Brand Name: ${companyName}) across these 10 parameters (each scored 0-10):
   1. Content Quality & E-E-A-T
@@ -191,20 +207,19 @@ export async function runGeminiGoogleAudit(url, companyName, liveSignals = {}) {
   Also provide an overall_google_score (0-100) and a brief summary_insight.
   `;
 
-  const result = await model.generateContent(prompt);
+  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-3.1-pro-preview', 'gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-2.5-flash']);
   return safeParseJson(result.response.text());
 }
 
 export async function generateGeminiQA(url, companyName, numQuestions, focusAreas, languages, exampleQuestions = []) {
   const genAI = getGenAI();
-  const model = genAI.getGenerativeModel({
-    model: 'gemini-3.5-flash',
+  const config = {
     generationConfig: {
       temperature: 0.7,
       responseMimeType: 'application/json',
       responseSchema: qaResponseSchema
     }
-  });
+  };
 
   const language = languages[0] || 'english';
   const hasExample = exampleQuestions.length > 0;
@@ -225,15 +240,14 @@ export async function generateGeminiQA(url, companyName, numQuestions, focusArea
   - Return JSON matching the schema.
   `;
 
-  const result = await model.generateContent(prompt);
+  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-3.1-pro-preview']);
   const parsed = safeParseJson(result.response.text());
   return parsed.qa_pairs || [];
 }
 
 export async function generateActionSolution(actionItem, url, companyName, context = {}) {
   const genAI = getGenAI();
-  const model = genAI.getGenerativeModel({
-    model: 'gemini-3.5-flash',
+  const config = {
     generationConfig: {
       temperature: 0.2,
       responseMimeType: 'application/json',
@@ -249,7 +263,7 @@ export async function generateActionSolution(actionItem, url, companyName, conte
         required: ["title", "description", "solution_type", "code_content", "placement_instructions"]
       }
     }
-  });
+  };
 
   const canonicalUrl = context.canonicalUrl || url;
   const logoUrl = context.logoUrl || '';
@@ -295,14 +309,13 @@ Your output must be structured JSON matching the schema:
 - placement_instructions: Simple, bulleted instructions for immediate deployment.
 `;
 
-  const result = await model.generateContent(prompt);
+  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-3.1-pro-preview']);
   return safeParseJson(result.response.text());
 }
 
 export async function validateGeminiQAPair(url, companyName, question, answer) {
   const genAI = getGenAI();
-  const model = genAI.getGenerativeModel({
-    model: 'gemini-3.5-flash',
+  const config = {
     generationConfig: {
       temperature: 0.1,
       responseMimeType: 'application/json',
@@ -318,7 +331,7 @@ export async function validateGeminiQAPair(url, companyName, question, answer) {
         required: ["is_valid", "reasoning", "sources_found", "domain_match", "company_match"]
       }
     }
-  });
+  };
 
   const prompt = `Validate this Q&A about the company "${companyName}" at website ${url}.
   Evaluate whether the question is clear and the answer is factual, specific, and verifiable under this brand name.
@@ -326,14 +339,13 @@ export async function validateGeminiQAPair(url, companyName, question, answer) {
   Answer: ${answer}
   `;
 
-  const result = await model.generateContent(prompt);
+  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-3.1-pro-preview']);
   return safeParseJson(result.response.text());
 }
 
 export async function checkEngineReferral(url, companyName, question) {
   const genAI = getGenAI();
-  const model = genAI.getGenerativeModel({
-    model: 'gemini-3.5-flash',
+  const config = {
     generationConfig: {
       temperature: 0.3,
       responseMimeType: 'application/json',
@@ -348,7 +360,7 @@ export async function checkEngineReferral(url, companyName, question) {
         required: ["simulated_response", "is_referring_target", "referred_entities", "alert_message"]
       }
     }
-  });
+  };
 
   const host = url.replace(/^(https?:\/\/)?(www\.)?/, '').split('/')[0];
   const prompt = `Act as a simulated generative search engine answering the query: "${question}".
@@ -357,6 +369,6 @@ export async function checkEngineReferral(url, companyName, question) {
   If it references other companies/sites and ignores "${companyName}", set is_referring_target to false, list the referred entities, and generate an alert message explaining why the engine refers to competitors instead of "${companyName}".
   `;
 
-  const result = await model.generateContent(prompt);
+  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-3.1-pro-preview']);
   return safeParseJson(result.response.text());
 }
