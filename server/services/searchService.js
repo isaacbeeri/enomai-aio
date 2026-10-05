@@ -100,62 +100,73 @@ export async function simulateEngineSearch(engineName, query, snippets, targetUr
 
   if (process.env.GEMINI_API_KEY) {
     const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-    const model = genAI.getGenerativeModel({
-      model: 'gemini-3.5-flash',
-      generationConfig: {
-        temperature: 0.4,
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: "object",
-          properties: {
-            simulated_response: { type: "string" },
-            citations_list: { type: "array", items: { type: "string" } },
-            target_site_citation_probability: { type: "number" },
-            competitors_citation_probabilities: {
-              type: "array",
-              items: {
-                type: "object",
-                properties: {
-                  url: { type: "string" },
-                  probability: { type: "number" }
-                },
-                required: ["url", "probability"]
-              }
-            },
-            is_target_cited: { type: "boolean" },
-            target_brand_mention_sentiment: { type: "string", enum: ["positive", "neutral", "negative", "omitted"] },
-            competitors_brand_mention_sentiments: {
-              type: "array",
-              items: {
-                type: "object",
-                properties: {
-                  url: { type: "string" },
-                  sentiment: { type: "string", enum: ["positive", "neutral", "negative", "omitted"] }
-                },
-                required: ["url", "sentiment"]
-              }
-            },
-            verification_details: { type: "string" },
-            improvement_recommendation: { type: "string" }
-          },
-          required: [
-            "simulated_response", 
-            "citations_list", 
-            "target_site_citation_probability", 
-            "competitors_citation_probabilities", 
-            "is_target_cited",
-            "target_brand_mention_sentiment",
-            "competitors_brand_mention_sentiments",
-            "verification_details",
-            "improvement_recommendation"
-          ]
-        }
-      }
-    });
+    const candidateModels = ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-3.1-pro-preview'];
 
-    const result = await model.generateContent(prompt);
-    return JSON.parse(result.response.text());
-  } else {
+    for (const modelName of candidateModels) {
+      try {
+        const model = genAI.getGenerativeModel({
+          model: modelName,
+          generationConfig: {
+            temperature: 0.4,
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: "object",
+              properties: {
+                simulated_response: { type: "string" },
+                citations_list: { type: "array", items: { type: "string" } },
+                target_site_citation_probability: { type: "number" },
+                competitors_citation_probabilities: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      url: { type: "string" },
+                      probability: { type: "number" }
+                    },
+                    required: ["url", "probability"]
+                  }
+                },
+                is_target_cited: { type: "boolean" },
+                target_brand_mention_sentiment: { type: "string", enum: ["positive", "neutral", "negative", "omitted"] },
+                competitors_brand_mention_sentiments: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      url: { type: "string" },
+                      sentiment: { type: "string", enum: ["positive", "neutral", "negative", "omitted"] }
+                    },
+                    required: ["url", "sentiment"]
+                  }
+                },
+                verification_details: { type: "string" },
+                improvement_recommendation: { type: "string" }
+              },
+              required: [
+                "simulated_response", 
+                "citations_list", 
+                "target_site_citation_probability", 
+                "competitors_citation_probabilities", 
+                "is_target_cited",
+                "target_brand_mention_sentiment",
+                "competitors_brand_mention_sentiments",
+                "verification_details",
+                "improvement_recommendation"
+              ]
+            }
+          }
+        });
+
+        const result = await model.generateContent(prompt);
+        return JSON.parse(result.response.text());
+      } catch (err) {
+        console.warn(`[SEARCH SERVICE] Gemini model ${modelName} failed: ${err.message}. Trying next candidate...`);
+      }
+    }
+  }
+
+  // Fallback to OpenAI if Gemini was unavailable or threw 503
+  if (process.env.OPENAI_API_KEY) {
     const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
     const completion = await openai.chat.completions.create({
       model: 'gpt-4o-mini',
@@ -168,4 +179,6 @@ export async function simulateEngineSearch(engineName, query, snippets, targetUr
     });
     return JSON.parse(completion.choices[0].message.content);
   }
+
+  throw new Error('All search simulation AI models were unavailable.');
 }

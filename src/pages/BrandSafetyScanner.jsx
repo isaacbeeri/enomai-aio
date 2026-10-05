@@ -39,6 +39,7 @@ export default function BrandSafetyScanner() {
   const [loading, setLoading] = useState(false);
   const [loadingStage, setLoadingStage] = useState(''); // 'suggest' or 'audit'
   const [progressStep, setProgressStep] = useState(0);
+  const [siteMeta, setSiteMeta] = useState(null);
   const [error, setError] = useState('');
   const [copiedIndex, setCopiedIndex] = useState(null);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
@@ -77,7 +78,7 @@ export default function BrandSafetyScanner() {
   ];
 
   const auditPipelineSteps = [
-    'Submitting probe queries to Google Gemini 3.5 Flash...',
+    'Submitting probe queries to Google Gemini 2.5 Flash...',
     'Cross-evaluating ChatGPT (GPT-4o) & Claude knowledge bases...',
     'Comparing AI answers against verified Ground Truth facts...',
     'Detecting data voids, semantic hallucinations & contradictions...',
@@ -147,6 +148,7 @@ export default function BrandSafetyScanner() {
       if (!res.ok) throw new Error(data.error || 'Failed to suggest facts');
 
       if (data.meta) {
+        setSiteMeta(data.meta);
         const resolvedLogo = data.meta.logo_url || initialLogo;
         setBrandLogo(resolvedLogo);
         if (data.meta.company_name) setCompanyName(data.meta.company_name);
@@ -158,7 +160,7 @@ export default function BrandSafetyScanner() {
       }
       setStep(2);
     } catch (err) {
-      setError(err.message);
+      setError(err.message === 'Load failed' ? 'Request timed out or connection was interrupted. You can still review or edit the ground truth facts manually below.' : err.message);
       // Let user proceed to step 2 to input facts manually even on scrape block
       setStep(2);
     } finally {
@@ -202,7 +204,7 @@ export default function BrandSafetyScanner() {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`
         },
-        body: JSON.stringify({ url: formattedUrl, facts: validFacts })
+        body: JSON.stringify({ url: formattedUrl, facts: validFacts, meta: siteMeta })
       });
 
       const data = await res.json();
@@ -219,7 +221,7 @@ export default function BrandSafetyScanner() {
       setResults(data.results || []);
       setStep(3);
     } catch (err) {
-      setError(err.message);
+      setError(err.message === 'Load failed' ? 'Audit request timed out or connection was interrupted. Please try again.' : err.message);
     } finally {
       setLoading(false);
     }
@@ -293,7 +295,7 @@ export default function BrandSafetyScanner() {
 
         {step > 1 && !loading && (
           <button
-            onClick={() => { setStep(1); setResults(null); }}
+            onClick={() => { setStep(1); setError(''); setResults(null); }}
             className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-semibold text-xs transition-all flex items-center gap-2"
           >
             <RotateCcw className="w-3.5 h-3.5" />
@@ -450,7 +452,7 @@ export default function BrandSafetyScanner() {
               </div>
 
               <button
-                onClick={() => setStep(1)}
+                onClick={() => { setStep(1); setError(''); }}
                 className="text-xs text-slate-500 hover:text-slate-900 dark:hover:text-white font-medium flex items-center gap-1.5"
               >
                 ← Change URL
@@ -628,7 +630,7 @@ export default function BrandSafetyScanner() {
                     )}
                   </h3>
                   <span className="text-xs font-mono font-semibold px-2.5 py-1 bg-white/80 dark:bg-slate-900/80 rounded-lg text-slate-700 dark:text-slate-300 border border-slate-200/50 dark:border-white/5">
-                    {res.engineName || 'Gemini 3.5 Flash'}
+                    {res.engineName || 'Gemini 2.5 Flash'}
                   </span>
                 </div>
                 

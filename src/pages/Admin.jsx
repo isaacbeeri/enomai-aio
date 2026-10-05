@@ -80,6 +80,8 @@ export default function AdminPage() {
   const [customStartDate, setCustomStartDate] = useState('');
   const [customEndDate, setCustomEndDate] = useState('');
   const [fullStoryOnly, setFullStoryOnly] = useState(true);
+  const [draftModelBadge, setDraftModelBadge] = useState('');
+  const [draftError, setDraftError] = useState('');
 
   const isDestinationConnected = useMemo(() => {
     if (selectedProvider === 'linkedin_personal') return !!linkedinStatus.personal?.linked;
@@ -313,6 +315,11 @@ export default function AdminPage() {
   const handleGenerateSuggestion = async () => {
     setGeneratingSuggestion(true);
     setTestPublishResult('');
+    setDraftError('');
+    const controller = new AbortController();
+    // Safety abort on client after 92s to give server 90s window to try all models and respond
+    const timeoutTimer = setTimeout(() => controller.abort(), 92000);
+
     try {
       const token = localStorage.getItem('geo_token');
       const res = await fetch('/api/auth/linkedin/suggest-post', {
@@ -328,17 +335,35 @@ export default function AdminPage() {
           startDate: customStartDate,
           endDate: customEndDate,
           requireFullStory: fullStoryOnly
-        })
+        }),
+        signal: controller.signal
       });
-      const data = await res.json();
+      clearTimeout(timeoutTimer);
+
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
         setTestMessage(data.suggestion);
         setTestUrl(data.suggestedUrl);
+        if (data.modelLabel) {
+          setDraftModelBadge(`Verified via ${data.modelLabel}`);
+        } else {
+          setDraftModelBadge('Verified Response Received');
+        }
       } else {
-        alert(data.error || 'Failed to generate post suggestion.');
+        const errorMsg = data.error || (data.reason ? `There is currently no reply. Reason: ${data.reason}` : 'There is currently no reply and the reason for it: All attempted models failed to provide a validated response.');
+        setDraftError(errorMsg);
+        alert(errorMsg);
       }
     } catch (err) {
-      alert(`Error generating suggestion: ${err.message}`);
+      clearTimeout(timeoutTimer);
+      let errorMsg = '';
+      if (err.name === 'AbortError') {
+        errorMsg = 'There is currently no reply after 90 seconds timeout. Reason: The request timed out waiting for AI models to provide a response.';
+      } else {
+        errorMsg = `There is currently no reply. Reason: ${err.message}`;
+      }
+      setDraftError(errorMsg);
+      alert(errorMsg);
     } finally {
       setGeneratingSuggestion(false);
     }
@@ -1446,8 +1471,22 @@ export default function AdminPage() {
                     className="w-full py-2.5 px-3 bg-gradient-to-r from-primary to-indigo-600 hover:from-primary/90 hover:to-indigo-500 text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-1.5 disabled:opacity-50"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
-                    <span>{generatingSuggestion ? 'Discovering & Drafting...' : '⚡ Generate Suggested Draft'}</span>
+                    <span>{generatingSuggestion ? 'Discovering & Drafting (Multi-Model Resilient Fallback)...' : '⚡ Generate Suggested Draft'}</span>
                   </button>
+
+                  {draftModelBadge && !draftError && (
+                    <div className="flex items-center justify-center gap-1.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/30 rounded-lg py-1 px-2.5">
+                      <CheckCircle2 className="w-3 h-3 shrink-0" />
+                      <span>{draftModelBadge}</span>
+                    </div>
+                  )}
+
+                  {draftError && (
+                    <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/40 rounded-xl text-rose-700 dark:text-rose-300 text-xs font-medium space-y-1">
+                      <p className="font-bold flex items-center gap-1.5"><AlertCircle className="w-3.5 h-3.5 shrink-0" /> Notice: Model Response Issue</p>
+                      <p className="text-[11px] leading-relaxed break-words">{draftError}</p>
+                    </div>
+                  )}
                 </div>
 
                 <form onSubmit={handleOpenPublishPreview} className="space-y-3">
