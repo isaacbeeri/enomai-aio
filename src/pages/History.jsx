@@ -1,21 +1,16 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { 
   History, 
   Calendar, 
-  Globe, 
-  Award, 
-  Sparkles, 
   BrainCircuit, 
   Compass, 
   Layers, 
   AlertCircle, 
   CheckCircle2, 
-  ChevronRight, 
-  HelpCircle,
-  ShieldAlert,
-  Download,
-  Loader2,
-  XCircle
+  ShieldAlert, 
+  Download, 
+  Loader2, 
+  XCircle 
 } from 'lucide-react';
 import { 
   Radar, 
@@ -60,8 +55,30 @@ export default function HistoryPage() {
     }
   };
 
+  const hasJourneyData = (audit) => {
+    if (!audit) return false;
+    const score = Number(audit.geo_overall_score);
+    const hasValidScore = !isNaN(score) && score > 0;
+    const traits = audit.geo_traits;
+    const hasTraits = traits && typeof traits === 'object' && Object.values(traits).some(v => Number(v) > 0);
+    return Boolean(hasValidScore || hasTraits);
+  };
+
+  const hasBrandSafetyData = (audit) => {
+    if (!audit) return false;
+    return Array.isArray(audit.results) && audit.results.length > 0;
+  };
+
+  const hasQaData = (audit) => {
+    if (!audit) return false;
+    return Boolean(audit.question && audit.answer);
+  };
+
   const handleDownloadHistoryBrandSafetyPdf = async (audit) => {
-    if (!audit || !audit.results) return;
+    if (!hasBrandSafetyData(audit)) {
+      alert('No probe evaluation data available for this report.');
+      return;
+    }
     setDownloadingPdf(true);
     try {
       await generateBrandSafetyPdf({
@@ -80,7 +97,10 @@ export default function HistoryPage() {
   };
 
   const handleDownloadHistoryJourneyPdf = async (audit) => {
-    if (!audit) return;
+    if (!hasJourneyData(audit)) {
+      alert('No audit scorecard data available for this report.');
+      return;
+    }
     setDownloadingPdf(true);
     try {
       await generateGeoJourneyPdf({
@@ -97,7 +117,10 @@ export default function HistoryPage() {
   };
 
   const handleDownloadHistoryQaPdf = async (audit) => {
-    if (!audit) return;
+    if (!hasQaData(audit)) {
+      alert('No Q&A data available for this report.');
+      return;
+    }
     setDownloadingPdf(true);
     try {
       await generateQaCompliancePdf({
@@ -339,17 +362,28 @@ export default function HistoryPage() {
                   <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-slate-50 dark:bg-slate-900/60 p-4 rounded-xl border border-slate-200 dark:border-white/5 gap-3">
                     <div>
                       <span className="text-xs font-bold text-slate-500 block">Overall GEO Scorecard</span>
-                      <span className="text-2xl font-black text-primary">{activeAudit.geo_overall_score}/100</span>
+                      <span className="text-2xl font-black text-primary">
+                        {hasJourneyData(activeAudit) ? `${activeAudit.geo_overall_score}/100` : 'N/A'}
+                      </span>
                     </div>
-                    <button
-                      onClick={() => handleDownloadHistoryJourneyPdf(activeAudit)}
-                      disabled={downloadingPdf}
-                      className="px-3.5 py-2 rounded-xl bg-primary hover:bg-primary/90 text-white font-bold text-xs transition-all shadow-md flex items-center gap-1.5 disabled:opacity-50"
-                    >
-                      {downloadingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-                      <span>Download Report (PDF)</span>
-                    </button>
+                    {hasJourneyData(activeAudit) && (
+                      <button
+                        onClick={() => handleDownloadHistoryJourneyPdf(activeAudit)}
+                        disabled={downloadingPdf}
+                        className="px-3.5 py-2 rounded-xl bg-primary hover:bg-primary/90 text-white font-bold text-xs transition-all shadow-md flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                      >
+                        {downloadingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                        <span>Download Report (PDF)</span>
+                      </button>
+                    )}
                   </div>
+
+                  {!hasJourneyData(activeAudit) && (
+                    <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-400 text-xs flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>No scorecard data available for this journey report.</span>
+                    </div>
+                  )}
 
                   <div className="h-64 w-full flex items-center justify-center text-slate-700 dark:text-slate-300">
                     <ResponsiveContainer width="100%" height="100%">
@@ -474,17 +508,28 @@ export default function HistoryPage() {
                   <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-slate-50 dark:bg-slate-900/60 p-4 rounded-xl border border-slate-200 dark:border-white/5 gap-3">
                     <div>
                       <span className="text-xs font-bold text-slate-500 block">Brand Safety Index</span>
-                      <span className="text-2xl font-black text-primary">{selectedAudit.safety_score}%</span>
+                      <span className="text-2xl font-black text-primary">
+                        {hasBrandSafetyData(selectedAudit) ? `${selectedAudit.safety_score}%` : 'N/A'}
+                      </span>
                     </div>
-                    <button
-                      onClick={() => handleDownloadHistoryBrandSafetyPdf(selectedAudit)}
-                      disabled={downloadingPdf}
-                      className="px-4 py-2 rounded-xl bg-primary hover:bg-primary/90 text-white font-bold text-xs transition-all shadow-md shadow-primary/20 flex items-center gap-1.5 disabled:opacity-50"
-                    >
-                      {downloadingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-                      <span>Download Brand Safety Audit PDF</span>
-                    </button>
+                    {hasBrandSafetyData(selectedAudit) && (
+                      <button
+                        onClick={() => handleDownloadHistoryBrandSafetyPdf(selectedAudit)}
+                        disabled={downloadingPdf}
+                        className="px-4 py-2 rounded-xl bg-primary hover:bg-primary/90 text-white font-bold text-xs transition-all shadow-md shadow-primary/20 flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                      >
+                        {downloadingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                        <span>Download Brand Safety Audit PDF</span>
+                      </button>
+                    )}
                   </div>
+
+                  {!hasBrandSafetyData(selectedAudit) && (
+                    <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-400 text-xs flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>No evaluated AI probe data available for this brand safety report.</span>
+                    </div>
+                  )}
 
                   {/* 4 KPIs */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
@@ -579,31 +624,40 @@ export default function HistoryPage() {
                         <CheckCircle2 className="w-3 h-3" /> Factual & Validated
                       </span>
                       <span className="text-[10px] text-slate-500 uppercase font-bold tracking-wider bg-slate-100 dark:bg-slate-900 px-2.5 py-0.5 rounded-lg border border-slate-200 dark:border-white/5">
-                        Language: {selectedAudit.language}
+                        Language: {selectedAudit.language || 'English'}
                       </span>
                     </div>
-                    <button
-                      onClick={() => handleDownloadHistoryQaPdf(selectedAudit)}
-                      disabled={downloadingPdf}
-                      className="px-3.5 py-2 rounded-xl bg-primary hover:bg-primary/90 text-white font-bold text-xs transition-all shadow-md flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
-                    >
-                      {downloadingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-                      <span>Download Q&A Audit PDF</span>
-                    </button>
+                    {hasQaData(selectedAudit) && (
+                      <button
+                        onClick={() => handleDownloadHistoryQaPdf(selectedAudit)}
+                        disabled={downloadingPdf}
+                        className="px-3.5 py-2 rounded-xl bg-primary hover:bg-primary/90 text-white font-bold text-xs transition-all shadow-md flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                      >
+                        {downloadingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                        <span>Download Q&A Audit PDF</span>
+                      </button>
+                    )}
                   </div>
+
+                  {!hasQaData(selectedAudit) && (
+                    <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-400 text-xs flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>No Q&A data available for this report.</span>
+                    </div>
+                  )}
 
                   <div className="space-y-4">
                     <div className="bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-white/5 p-4 rounded-xl space-y-2">
                       <span className="text-[10px] font-bold text-primary uppercase tracking-widest block">Question</span>
                       <p className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
-                        {selectedAudit.question}
+                        {selectedAudit.question || 'No question recorded'}
                       </p>
                     </div>
 
                     <div className="bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-white/5 p-4 rounded-xl space-y-2">
                       <span className="text-[10px] font-bold text-primary uppercase tracking-widest block">Answer</span>
                       <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-                        {selectedAudit.answer}
+                        {selectedAudit.answer || 'No answer recorded'}
                       </p>
                     </div>
                   </div>
@@ -623,13 +677,59 @@ export default function HistoryPage() {
                   <div className="grid grid-cols-2 gap-3 text-xs pt-2">
                     <div className="p-3 bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-white/5">
                       <span className="text-[10px] text-slate-500 font-bold block uppercase mb-1">Focus Pillar</span>
-                      <span className="capitalize font-bold text-slate-800 dark:text-slate-200">{selectedAudit.category}</span>
+                      <span className="capitalize font-bold text-slate-800 dark:text-slate-200">{selectedAudit.category || 'General'}</span>
                     </div>
                     <div className="p-3 bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-white/5">
                       <span className="text-[10px] text-slate-500 font-bold block uppercase mb-1">Search Intent</span>
-                      <span className="capitalize font-bold text-slate-800 dark:text-slate-200">{selectedAudit.search_intent}</span>
+                      <span className="capitalize font-bold text-slate-800 dark:text-slate-200">{selectedAudit.search_intent || 'Informational'}</span>
                     </div>
                   </div>
+                </div>
+              )}
+
+              {/* RENDER VIEW: COMPETITIVE SIMULATION REPORT */}
+              {selectedAudit.type === 'competitive' && (
+                <div className="space-y-5">
+                  <div className="bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-white/5 p-4 rounded-xl space-y-2">
+                    <span className="text-[10px] font-bold text-primary uppercase tracking-widest block">Engine Query</span>
+                    <p className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
+                      "{selectedAudit.query}"
+                    </p>
+                  </div>
+
+                  {selectedAudit.competitor_urls && selectedAudit.competitor_urls.length > 0 && (
+                    <div className="space-y-2">
+                      <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block">Tracked Competitors</span>
+                      <div className="flex flex-wrap gap-2">
+                        {selectedAudit.competitor_urls.map((comp, cIdx) => (
+                          <span key={cIdx} className="text-xs bg-slate-100 dark:bg-slate-900 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/5 font-mono">
+                            {comp}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedAudit.simulations && Object.keys(selectedAudit.simulations).length > 0 ? (
+                    <div className="space-y-3 pt-2">
+                      <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block">AI Simulation Outputs</span>
+                      <div className="space-y-3 max-h-[350px] overflow-y-auto pr-1">
+                        {Object.entries(selectedAudit.simulations).map(([engine, text]) => (
+                          <div key={engine} className="p-3 bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-white/5 text-xs space-y-1">
+                            <span className="font-bold text-primary capitalize">{engine}</span>
+                            <p className="text-slate-700 dark:text-slate-300 leading-relaxed text-[11px] whitespace-pre-line">
+                              {typeof text === 'string' ? text : JSON.stringify(text, null, 2)}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-400 text-xs flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>No AI simulation data recorded for this competitive audit.</span>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
