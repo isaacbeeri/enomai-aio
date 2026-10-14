@@ -72,16 +72,25 @@ export async function generateQaCompliancePdf({
   // Mount container
   const mount = document.createElement('div');
   mount.style.position = 'fixed';
-  mount.style.left = '-99999px';
+  mount.style.left = '0';
   mount.style.top = '0';
+  mount.style.zIndex = '-9999';
   mount.style.width = '794px';
-  mount.style.backgroundColor = '#f1f5f9';
+  mount.style.backgroundColor = '#ffffff';
+  mount.style.pointerEvents = 'none';
+  mount.style.opacity = '0.01';
 
   // Common Header Template
   const buildPageHeader = (pageNumber) => `
     <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #e2e8f0; padding-bottom: 14px; margin-bottom: 22px;">
       <div style="display: flex; align-items: center; gap: 14px;">
-        <img src="/logo.png" style="height: 40px; width: 40px; object-fit: contain;" onerror="this.style.display='none'" />
+        <div style="width: 38px; height: 38px; border-radius: 10px; background: ${brandColor}; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 5px rgba(0,0,0,0.12); flex-shrink: 0;">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"/>
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+            <line x1="12" y1="17" x2="12.01" y2="17"/>
+          </svg>
+        </div>
         <div>
           <div style="font-size: 18px; font-weight: 900; color: ${brandColor}; letter-spacing: -0.02em; line-height: 1;">ENOMAI AIO</div>
           <div style="font-size: 10px; color: #64748b; font-weight: 600; margin-top: 3px;">Executive Q&A Compliance & Retrieval Optimization Unit</div>
@@ -404,8 +413,13 @@ ${escapeHtml(JSON.stringify(faqSchema, null, 2))}
       const canvas = await html2canvas(createdPageElements[i], {
         scale: 2,
         useCORS: true,
+        allowTaint: true,
         logging: false,
-        backgroundColor: '#ffffff'
+        backgroundColor: '#ffffff',
+        windowWidth: 794,
+        width: 794,
+        scrollX: 0,
+        scrollY: 0
       });
       const imgData = canvas.toDataURL('image/png');
       pdf.addImage(imgData, 'PNG', 0, 0, 210, 297);
@@ -413,6 +427,8 @@ ${escapeHtml(JSON.stringify(faqSchema, null, 2))}
 
     pdf.save(filename);
   } finally {
-    document.body.removeChild(mount);
+    if (document.body.contains(mount)) {
+      document.body.removeChild(mount);
+    }
   }
 }
