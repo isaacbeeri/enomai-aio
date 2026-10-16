@@ -5,7 +5,7 @@ import { GoogleGenerativeAI } from '@google/generative-ai';
 import { dbRun, dbAll, dbGet } from '../db.js';
 import { scrapeWebsiteMeta } from '../scraper.js';
 import { runGeminiGeoAudit, runGeminiGoogleAudit, generateGeminiQA, generateActionSolution, validateGeminiQAPair, checkEngineReferral } from '../services/geminiService.js';
-import { runOpenAIGeoAudit, validateQAPair, checkOpenAIEngineReferral } from '../services/openaiService.js';
+import { runOpenAIGeoAudit, validateQAPair, checkOpenAIEngineReferral, generateOpenAIActionSolution } from '../services/openaiService.js';
 import { runClaudeGeoAudit } from '../services/claudeService.js';
 import { fetchSearchSnippet, simulateEngineSearch } from '../services/searchService.js';
 import { logUserAction } from '../services/auditService.js';
@@ -842,12 +842,17 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
       google_overall_score: googleAudit.overall_google_score
     });
 
+    const aioScore = Number(googleAudit.aio_readiness_score) || Math.round(googleAudit.overall_google_score * 0.94);
+    const infoGainScore = Number(googleAudit.information_gain_score) || Math.round(googleAudit.overall_google_score * 0.91);
+
     res.json({
       meta,
       geo_traits: finalTraits,
       geo_overall_score: calculatedOverall,
       google_parameters: googleAudit.parameters,
       google_overall_score: googleAudit.overall_google_score,
+      aio_readiness_score: aioScore,
+      information_gain_score: infoGainScore,
       summary_insight: geminiAudit.summary_insight,
       overall_recommendations: geminiAudit.overall_recommendations,
       top_action_items: geminiAudit.top_action_items,
@@ -874,7 +879,22 @@ router.post('/journey/generate-solution', authenticateUser, async (req, res) => 
       entityGrounding,
       detectedEntities
     };
-    const solution = await generateActionSolution(actionItem, url, companyName || 'Brand', context);
+    let solution = null;
+    try {
+      solution = await generateActionSolution(actionItem, url, companyName || 'Brand', context);
+    } catch (geminiErr) {
+      console.warn('Gemini solution generation failed, falling back to OpenAI:', geminiErr.message);
+      if (process.env.OPENAI_API_KEY) {
+        try {
+          solution = await generateOpenAIActionSolution(actionItem, url, companyName || 'Brand', context);
+        } catch (openaiErr) {
+          console.error('OpenAI solution fallback also failed:', openaiErr.message);
+          throw geminiErr;
+        }
+      } else {
+        throw geminiErr;
+      }
+    }
     res.json(solution);
   } catch (err) {
     res.status(500).json({ error: err.message });

@@ -164,3 +164,57 @@ If it references other companies/sites and ignores "${companyName}", set is_refe
 
   return JSON.parse(completion.choices[0].message.content);
 }
+
+export async function generateOpenAIActionSolution(actionItem, url, companyName, context = {}) {
+  const openai = getOpenAI();
+  const canonicalUrl = context.canonicalUrl || url;
+  const logoUrl = context.logoUrl || '';
+
+  const prompt = `You are an expert Generative Engine Optimization (GEO) engineer.
+Generate a verified, production-ready, non-destructive solution for this Action Item: "${actionItem}".
+Website: ${url}
+Canonical Domain: ${canonicalUrl}
+Brand Name: ${companyName}
+Logo: ${logoUrl}
+
+Rules:
+1. Zero dummy placeholders (NEVER use YOUR_NAME, YOUR_LOGO, etc.).
+2. Use verified brand name and canonical URL.
+3. If schema: output valid, additive JSON-LD.
+4. If AI Overview: output 45-word direct answer HTML + table/list.
+5. If Information Gain: output proprietary benchmark callout card.
+6. Return JSON with title, description, solution_type ("code", "markdown", or "steps"), code_content, placement_instructions.`;
+
+  const solutionSchema = {
+    type: "object",
+    properties: {
+      title: { type: "string" },
+      description: { type: "string" },
+      solution_type: { type: "string", enum: ["code", "markdown", "steps"] },
+      code_content: { type: "string" },
+      placement_instructions: { type: "string" }
+    },
+    required: ["title", "description", "solution_type", "code_content", "placement_instructions"]
+  };
+
+  const strictSchema = makeSchemaStrict(solutionSchema);
+
+  const completion = await openai.chat.completions.create({
+    model: 'gpt-4o',
+    messages: [
+      { role: 'system', content: 'You are an expert GEO/SEO engineer providing verified, zero-placeholder code remedies.' },
+      { role: 'user', content: prompt }
+    ],
+    response_format: {
+      type: "json_schema",
+      json_schema: {
+        name: "action_solution",
+        schema: strictSchema,
+        strict: true
+      }
+    },
+    temperature: 0.2
+  });
+
+  return JSON.parse(completion.choices[0].message.content);
+}

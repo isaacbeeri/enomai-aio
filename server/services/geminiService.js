@@ -55,6 +55,8 @@ export const googleResponseSchema = {
   type: "object",
   properties: {
     overall_google_score: { type: "number" },
+    aio_readiness_score: { type: "number" },
+    information_gain_score: { type: "number" },
     parameters: {
       type: "array",
       items: {
@@ -63,7 +65,8 @@ export const googleResponseSchema = {
           name: { type: "string" },
           score: { type: "number" },
           explanation: { type: "string" },
-          recommendation: { type: "string" }
+          recommendation: { type: "string" },
+          remedy_title: { type: "string" }
         },
         required: ["name", "score", "explanation", "recommendation"]
       }
@@ -182,17 +185,17 @@ export async function runGeminiGoogleAudit(url, companyName, liveSignals = {}) {
     }
   };
 
-  const prompt = `Perform a Google website strength audit for ${url} (Brand Name: ${companyName}) across these 10 parameters (each scored 0-10):
-  1. Content Quality & E-E-A-T
-  2. Backlink Authority
-  3. Search Intent Alignment
-  4. Mobile Friendliness
-  5. Core Web Vitals
-  6. Technical Crawlability
-  7. Internal Linking Structure
-  8. Keyword Optimization
-  9. User Engagement signals
-  10. Schema Markup (FAQPage, Organization/NGO/Corporation subtypes, BreadcrumbList, etc.)
+  const prompt = `Perform a comprehensive modern Google algorithm and AI Overview (AIO) audit for ${url} (Brand Name: ${companyName}) across these 10 modernized Google parameters (each scored 0-10):
+  1. Google AI Overview (AIO) Extractability (Evaluates answer velocity, 45-word definition blocks, structured comparison tables, and <ol> list sequences for Gemini AIO citations)
+  2. Information Gain & Original Data (Evaluates whether content contains proprietary statistics, original survey data, and firsthand experience, or if it regurgitates standard SERP copy)
+  3. E-E-A-T & Knowledge Graph Grounding (Evaluates author credentials, Wikidata entity QIDs, sameAs external profiles, and official company registration taxID)
+  4. Search Intent & Conversational Depth (Evaluates coverage of primary and secondary natural-language queries, sub-questions, and semantic depth)
+  5. Core Web Vitals & INP Responsiveness (Evaluates Interaction to Next Paint latency, main-thread script execution, and visual layout stability)
+  6. Technical Crawlability & Indexation (Evaluates semantic HTML5 landmarks, clean canonical integrity, robots directives, and rendering speed)
+  7. Internal Architecture & Link Equity (Evaluates contextual internal links, hub-and-spoke topic clusters, and anchor text relevance)
+  8. Keyword Optimization & Semantic Density (Evaluates natural topical entity vectors, heading hierarchy alignment, and absence of keyword stuffing)
+  9. Mobile Usability & Layout Stability (Evaluates touch-target ergonomics, viewport responsiveness, and zero layout shifting on mobile screens)
+  10. Structured Schema & Rich Results (Evaluates FAQPage, Organization/LocalBusiness subtypes, BreadcrumbList, and rich snippet eligibility)
 
   LIVE PAGE SIGNALS EXTRACTED:
   - Detected Schemas: ${JSON.stringify(liveSignals.schemas || [])}
@@ -201,10 +204,17 @@ export async function runGeminiGoogleAudit(url, companyName, liveSignals = {}) {
   - Semantic Landmarks: ${JSON.stringify(liveSignals.landmarks || {})}
   - Page Content Snippet: ${liveSignals.content_snippet ? liveSignals.content_snippet.substring(0, 500) : ''}...
 
-  CRITICAL: Recognize Schema.org ontology inheritance. Subtypes like 'NGO', 'MedicalOrganization', 'LocalBusiness', etc., are valid Organization schemas and should receive high Schema Markup scores.
-  
-  For each parameter, provide a name, score (0-10), direct explanation of findings, and custom actionable recommendation.
-  Also provide an overall_google_score (0-100) and a brief summary_insight.
+  CRITICAL SCORING & REMEDY RULES:
+  - For each parameter, provide:
+    * name: the parameter name
+    * score: realistic score (0-10)
+    * explanation: concrete diagnosis of why points were awarded or deducted
+    * recommendation: concise actionable advice
+    * remedy_title: a specific, compelling solution title (e.g. "Inject 45-Word AIO Direct Answer Definition Block", "Add Proprietary Benchmark Data Table", "Enrich Schema with Wikidata QID")
+  - Provide an overall_google_score (0-100).
+  - Provide an aio_readiness_score (0-100) specifically measuring readiness to capture Google's top AI Overview citation.
+  - Provide an information_gain_score (0-100) measuring content uniqueness and original data value.
+  - Provide a summary_insight summarizing the domain's standing in Google's modern algorithm.
   `;
 
   const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-3.1-pro-preview', 'gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-2.5-flash']);
