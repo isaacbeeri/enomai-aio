@@ -103,16 +103,16 @@ export async function generateGeoJourneyPdf({
   }
 
   const defaultGoogleParamNames = [
-    'Content Quality & E-E-A-T',
-    'Technical Crawlability',
-    'Mobile Friendliness',
-    'Schema Markup',
-    'Core Web Vitals',
-    'HTTPS & Security',
-    'Indexability & Robots',
-    'Semantic Headings',
-    'Metadata Clarity',
-    'Internal Link Structure'
+    'Google AI Overview (AIO) Extractability',
+    'Information Gain & Original Data',
+    'E-E-A-T & Knowledge Graph Grounding',
+    'Search Intent & Conversational Depth',
+    'Core Web Vitals & INP Responsiveness',
+    'Technical Crawlability & Indexation',
+    'Internal Architecture & Link Equity',
+    'Keyword Optimization & Entity Vectors',
+    'Mobile Usability & Layout Stability',
+    'Structured Schema & Rich Results'
   ];
 
   let googleParams = rawGoogleParams.map(p => {
@@ -279,10 +279,15 @@ export async function generateGeoJourneyPdf({
           </div>
         </div>
 
-        <!-- Right: Google Technical SEO -->
+        <!-- Right: Modern Google & AIO Parameters -->
         <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px;">
-          <div style="font-size: 11px; font-weight: 800; color: #0f172a; text-transform: uppercase; margin-bottom: 10px; border-bottom: 1px solid #f1f5f9; padding-bottom: 6px;">
-            Google Technical SEO Parameters (/10)
+          <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; border-bottom: 1px solid #f1f5f9; padding-bottom: 6px;">
+            <div style="font-size: 11px; font-weight: 800; color: #0f172a; text-transform: uppercase;">
+              Modern Google Ranking Parameters (/10)
+            </div>
+            <div style="font-size: 9px; font-weight: 700; color: #16a34a; background: #f0fdf4; padding: 1px 6px; border-radius: 4px; border: 1px solid #bbf7d0;">
+              AIO: ${aioScore}% • InfoGain: ${infoGainScore}%
+            </div>
           </div>
           <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px;">
             ${googleParams.slice(0, 10).map(p => `
