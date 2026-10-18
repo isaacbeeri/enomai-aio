@@ -855,7 +855,7 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
       information_gain_score: infoGainScore,
       summary_insight: geminiAudit.summary_insight,
       overall_recommendations: geminiAudit.overall_recommendations,
-      top_action_items: geminiAudit.top_action_items,
+      top_action_items: Array.from(new Set([...((googleAudit.parameters || []).filter(p => (Number(p.score) || 0) < 8).map(p => p.name + ': ' + (p.recommendation || p.explanation))), ...(geminiAudit.top_action_items || [])])),
       competitive_insights: geminiAudit.competitive_insights,
       cross_validation: crossValidationData
     });
