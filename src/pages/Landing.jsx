@@ -1474,6 +1474,93 @@ export default function Landing() {
       </div>
     </div>
 
+      
+      {/* 5. What is Enomai AIO - Direct Extraction & Definition Block */}
+      <div id="enomai-aio-definition-block" className="w-full max-w-4xl space-y-3 relative z-10 mt-6 p-6 rounded-2xl bg-slate-900/60 dark:bg-slate-900/70 border border-slate-200/50 dark:border-white/10 shadow-xl">
+        <div className="flex items-center gap-2 text-primary font-semibold text-xs tracking-wider uppercase">
+          <Sparkles className="w-4 h-4" />
+          <span>Generative Engine Optimization (GEO) Authority</span>
+        </div>
+        <p className="text-sm sm:text-base leading-relaxed text-slate-700 dark:text-slate-200 font-sans">
+          <strong className="text-slate-900 dark:text-white font-bold">Enomai AIO</strong> is a Generative Engine Optimization (GEO) platform. It audits brand visibility, sentiment, and citation accuracy across AI search engines like Gemini, ChatGPT, and Claude. By analyzing real-time queries, Enomai helps businesses optimize content for generative AI retrieval, ensuring higher citation likelihood and improved AI Share of Voice.
+        </p>
+      </div>
+
+      {/* 6. Compare GEO Platforms - Semantic Comparison Table */}
+      <div id="enomai-aio-geo-comparison-table" className="w-full max-w-4xl space-y-4 relative z-10 mt-6 mb-8">
+        <div className="text-center md:text-left">
+          <h2 className="text-xl md:text-2xl font-bold text-slate-800 dark:text-slate-200 tracking-tight">
+            Compare Generative Engine Optimization (GEO) Platforms
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+            See how Enomai AIO compares to legacy search and monitoring platforms in the generative AI era.
+          </p>
+        </div>
+
+        <div className="overflow-x-auto rounded-2xl border border-slate-200/50 dark:border-white/10 bg-slate-900/60 dark:bg-slate-900/70 shadow-2xl backdrop-blur-sm">
+          <table className="w-full text-left text-xs sm:text-sm text-slate-300 border-collapse">
+            <thead>
+              <tr className="bg-slate-100/80 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200">
+                <th className="p-3.5 sm:p-4 font-semibold text-slate-900 dark:text-white">Feature & Capability</th>
+                <th className="p-3.5 sm:p-4 font-bold text-center text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 dark:bg-emerald-950/30 border-x border-emerald-500/20">
+                  Enomai AIO (GEO)
+                </th>
+                <th className="p-3.5 sm:p-4 font-semibold text-center text-slate-600 dark:text-slate-400">
+                  Traditional SEO Suites
+                </th>
+                <th className="p-3.5 sm:p-4 font-semibold text-center text-slate-600 dark:text-slate-400">
+                  Legacy PR & Social Tools
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200/60 dark:divide-slate-800/60 font-sans">
+              <tr className="hover:bg-slate-800/30 transition-colors">
+                <td className="p-3 sm:p-3.5 font-medium text-slate-800 dark:text-slate-200">Real-time AI Query Monitoring</td>
+                <td className="p-3 sm:p-3.5 text-center font-bold text-emerald-500 text-base bg-emerald-500/5 dark:bg-emerald-950/20 border-x border-emerald-500/20">✓</td>
+                <td className="p-3 sm:p-3.5 text-center text-emerald-500 text-base">✓</td>
+                <td className="p-3 sm:p-3.5 text-center text-rose-400 text-base">✗</td>
+              </tr>
+              <tr className="hover:bg-slate-800/30 transition-colors">
+                <td className="p-3 sm:p-3.5 font-medium text-slate-800 dark:text-slate-200">Multi-LLM Coverage (Gemini, ChatGPT, Claude, Copilot, Perplexity)</td>
+                <td className="p-3 sm:p-3.5 text-center font-bold text-emerald-500 text-base bg-emerald-500/5 dark:bg-emerald-950/20 border-x border-emerald-500/20">✓</td>
+                <td className="p-3 sm:p-3.5 text-center text-rose-400 text-base">✗</td>
+                <td className="p-3 sm:p-3.5 text-center text-emerald-500 text-base">✓</td>
+              </tr>
+              <tr className="hover:bg-slate-800/30 transition-colors">
+                <td className="p-3 sm:p-3.5 font-medium text-slate-800 dark:text-slate-200">Brand Share of Voice (SOV) Analytics</td>
+                <td className="p-3 sm:p-3.5 text-center font-bold text-emerald-500 text-base bg-emerald-500/5 dark:bg-emerald-950/20 border-x border-emerald-500/20">✓</td>
+                <td className="p-3 sm:p-3.5 text-center text-emerald-500 text-base">✓</td>
+                <td className="p-3 sm:p-3.5 text-center text-emerald-500 text-base">✓</td>
+              </tr>
+              <tr className="hover:bg-slate-800/30 transition-colors">
+                <td className="p-3 sm:p-3.5 font-medium text-slate-800 dark:text-slate-200">Sentiment & Hallucination Analysis</td>
+                <td className="p-3 sm:p-3.5 text-center font-bold text-emerald-500 text-base bg-emerald-500/5 dark:bg-emerald-950/20 border-x border-emerald-500/20">✓</td>
+                <td className="p-3 sm:p-3.5 text-center text-rose-400 text-base">✗</td>
+                <td className="p-3 sm:p-3.5 text-center text-rose-400 text-base">✗</td>
+              </tr>
+              <tr className="hover:bg-slate-800/30 transition-colors">
+                <td className="p-3 sm:p-3.5 font-medium text-slate-800 dark:text-slate-200">Citation Source Verification</td>
+                <td className="p-3 sm:p-3.5 text-center font-bold text-emerald-500 text-base bg-emerald-500/5 dark:bg-emerald-950/20 border-x border-emerald-500/20">✓</td>
+                <td className="p-3 sm:p-3.5 text-center text-rose-400 text-base">✗</td>
+                <td className="p-3 sm:p-3.5 text-center text-emerald-500 text-base">✓</td>
+              </tr>
+              <tr className="hover:bg-slate-800/30 transition-colors">
+                <td className="p-3 sm:p-3.5 font-medium text-slate-800 dark:text-slate-200">Actionable Content Recommendations</td>
+                <td className="p-3 sm:p-3.5 text-center font-bold text-emerald-500 text-base bg-emerald-500/5 dark:bg-emerald-950/20 border-x border-emerald-500/20">✓</td>
+                <td className="p-3 sm:p-3.5 text-center text-emerald-500 text-base">✓</td>
+                <td className="p-3 sm:p-3.5 text-center text-rose-400 text-base">✗</td>
+              </tr>
+              <tr className="hover:bg-slate-800/30 transition-colors">
+                <td className="p-3 sm:p-3.5 font-medium text-slate-800 dark:text-slate-200">Competitive Benchmarking</td>
+                <td className="p-3 sm:p-3.5 text-center font-bold text-emerald-500 text-base bg-emerald-500/5 dark:bg-emerald-950/20 border-x border-emerald-500/20">✓</td>
+                <td className="p-3 sm:p-3.5 text-center text-rose-400 text-base">✗</td>
+                <td className="p-3 sm:p-3.5 text-center text-emerald-500 text-base">✓</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
       {/* Carousel moved above walkthrough */}
 
       {/* Closing div for container */}
