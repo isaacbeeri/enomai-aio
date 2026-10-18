@@ -519,7 +519,7 @@ export async function generateGeoJourneyPdf({
           ${actionItems.slice(0, 3).map((item, idx) => `
             <div style="display: flex; align-items: flex-start; gap: 8px; font-size: 11px; color: #334155; line-height: 1.45;">
               <span style="color: #16a34a; font-weight: 900; font-size: 12px;">✓</span>
-              <span><strong>Item ${idx + 1}:</strong> ${escapeHtml(item)}</span>
+              <span><strong>Item ${idx + 1}:</strong> ${escapeHtml(typeof item === 'string' ? item : item.action || item.title || item.recommendation)}</span>
             </div>
           `).join('')}
         </div>

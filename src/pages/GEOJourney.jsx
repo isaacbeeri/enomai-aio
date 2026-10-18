@@ -88,9 +88,6 @@ export default function GEOJourney() {
   // Solution generator states
   const [solutions, setSolutions] = useState({});
   const [generatingId, setGeneratingId] = useState(null);
-  const [selectedParamRemedy, setSelectedParamRemedy] = useState(null);
-  const [paramRemedies, setParamRemedies] = useState({});
-  const [generatingParamName, setGeneratingParamName] = useState(null);
   const [visionMode, setVisionMode] = useState('human');
   const [copiedId, setCopiedId] = useState(null);
 
@@ -264,17 +261,16 @@ export default function GEOJourney() {
   };
 
   const handleGenerateSolution = async (item, index) => {
-    setGeneratingId(index);
+    const itemKey = (item && item.id) ? item.id : index;
+    setGeneratingId(itemKey);
     try {
       const token = localStorage.getItem('geo_token');
+      const actionText = typeof item === 'string' ? item : (item.action || item.recommendation || item.title || '');
       const res = await fetch('/api/journey/generate-solution', {
         method: 'POST',
-        headers: { 
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
         body: JSON.stringify({ 
-          actionItem: item, 
+          actionItem: actionText, 
           url: result.meta?.canonical_url || result.meta?.company_url || url, 
           companyName: result.company_name || result.meta?.company_name || 'Brand',
           canonicalUrl: result.meta?.canonical_url || result.meta?.company_url || url,
@@ -284,10 +280,8 @@ export default function GEOJourney() {
         })
       });
       const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Failed to generate solution');
-      }
-      setSolutions(prev => ({ ...prev, [index]: data }));
+      if (!res.ok) throw new Error(data.error || 'Failed to generate solution');
+      setSolutions(prev => ({ ...prev, [itemKey]: data, [index]: data }));
     } catch (err) {
       console.error(err);
       alert(err.message);
@@ -331,6 +325,66 @@ export default function GEOJourney() {
       remedy_title: param.remedy_title || `Remedy for ${param.name}`
     };
   }) : [];
+
+  // Consolidate Google & AIO Remedies and Audit Action Items
+  const actionItems = React.useMemo(() => {
+    if (!result) return [];
+    const items = [];
+    const seenNames = new Set();
+
+    // 1. Gather all Google & AIO parameters that need remediation (score < 8)
+    const googleParams = Array.isArray(result.google_parameters) 
+      ? result.google_parameters 
+      : (Array.isArray(barData) ? barData : []);
+
+    googleParams.forEach((param, pIdx) => {
+      const score = Number(param.score) || 0;
+      if (score < 8) {
+        const pName = param.fullName || param.name;
+        const normKey = (pName || '').toLowerCase().trim();
+        seenNames.add(normKey);
+
+        items.push({
+          id: `aio-param-${pIdx}`,
+          isAioRemedy: true,
+          category: 'Google & AIO Remedy',
+          parameterName: pName,
+          score: score,
+          title: param.remedy_title || `Remedy for ${pName}`,
+          explanation: param.explanation || `The site scored ${score}/10 on ${pName}. Modern search algorithms require verifiable citation blocks and authority signals for this parameter.`,
+          recommendation: param.recommendation || `Implement structured data, entity grounding, and citable direct answer blocks for ${pName}.`,
+          action: `${pName}: ${param.recommendation || param.remedy_title || param.explanation}`
+        });
+      }
+    });
+
+    // 2. Gather top action items from the audit
+    if (Array.isArray(result.top_action_items)) {
+      result.top_action_items.forEach((item, idx) => {
+        const itemText = typeof item === 'string' ? item : (item.action || item.title || item.recommendation || '');
+        const cleanLower = itemText.toLowerCase().trim();
+
+        const isDuplicate = Array.from(seenNames).some(name => name.length > 3 && cleanLower.includes(name));
+        if (!isDuplicate && itemText) {
+          items.push({
+            id: `audit-${idx}`,
+            isAioRemedy: false,
+            category: 'Technical GEO Optimization',
+            parameterName: 'Site Architecture & Hierarchy',
+            score: null,
+            title: typeof item === 'object' && item.title ? item.title : `Deploy: ${itemText.substring(0, 65)}${itemText.length > 65 ? '...' : ''}`,
+            explanation: typeof item === 'object' && item.explanation 
+              ? item.explanation 
+              : 'Evaluated across multi-model consensus signals. Addressing this technical gap enhances crawler indexation and citation confidence across Gemini, GPT-4o, and Claude.',
+            recommendation: typeof item === 'object' && item.recommendation ? item.recommendation : itemText,
+            action: itemText
+          });
+        }
+      });
+    }
+
+    return items;
+  }, [result, barData]);
 
   return (
     <div className="space-y-8 text-left">
@@ -710,11 +764,7 @@ export default function GEOJourney() {
                     fill={activeBrand.primary_color || 'var(--primary)'} 
                     radius={[0, 4, 4, 0]} 
                     cursor="pointer"
-                    onClick={(entry) => {
-                      if (entry && entry.payload) {
-                        setSelectedParamRemedy(entry.payload);
-                      }
-                    }}
+
                   />
                 </BarChart>
               </ResponsiveContainer>
@@ -796,38 +846,28 @@ export default function GEOJourney() {
                 <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">High-Impact Google & AIO Remedies for {url.replace(/^https?:\/\//i, '').split('/')[0]}</h4>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {barData.slice(0, 4).map((param, pIdx) => {
-                    const isGenerated = paramRemedies[param.name];
-                    const isGenThis = generatingParamName === param.name;
+                    const isPassing = param.score >= 8;
 
                     return (
-                      <div key={pIdx} className="p-4 bg-white dark:bg-slate-900/90 rounded-xl border border-slate-200 dark:border-white/10 space-y-3 shadow-sm hover:border-primary/40 transition-all">
+                      <div key={pIdx} className="p-4 bg-white dark:bg-slate-900/90 rounded-xl border border-slate-200 dark:border-white/10 space-y-3 shadow-sm hover:border-primary/40 transition-all text-left">
                         <div className="flex justify-between items-start gap-2">
                           <div>
                             <span className="text-xs font-bold text-slate-900 dark:text-white">{param.fullName || param.name}</span>
                             <div className="flex items-center gap-2 mt-0.5">
-                              <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${param.score >= 8 ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20' : param.score >= 6 ? 'bg-amber-500/10 text-amber-600 border border-amber-500/20' : 'bg-rose-500/10 text-rose-600 border border-rose-500/20'}`}>
+                              <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${isPassing ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20' : param.score >= 6 ? 'bg-amber-500/10 text-amber-600 border border-amber-500/20' : 'bg-rose-500/10 text-rose-600 border border-rose-500/20'}`}>
                                 Score: {param.score}/10
                               </span>
                             </div>
                           </div>
-                          {!isGenerated && (
-                            <button
-                              onClick={() => handleGenerateParamRemedy(param)}
-                              disabled={isGenThis}
-                              className="text-xs text-primary hover:text-primary/80 font-bold flex items-center gap-1 bg-primary/10 border border-primary/20 rounded-lg px-2.5 py-1.5 hover:bg-primary/20 transition-all shadow-sm shrink-0"
-                            >
-                              {isGenThis ? (
-                                <>
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                  <span>Generating...</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Sparkles className="w-3.5 h-3.5" />
-                                  <span>Fix Score</span>
-                                </>
-                              )}
-                            </button>
+                          
+                          {isPassing ? (
+                            <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 rounded-full flex items-center gap-1 shrink-0">
+                              <CheckCircle2 className="w-3 h-3" /> Passing / Optimized
+                            </span>
+                          ) : (
+                            <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2.5 py-1 rounded-full flex items-center gap-1 shrink-0">
+                              <AlertTriangle className="w-3 h-3" /> Remedy in Action Items Below
+                            </span>
                           )}
                         </div>
 
@@ -835,26 +875,13 @@ export default function GEOJourney() {
                           {param.explanation || param.recommendation}
                         </p>
 
-                        {/* Generated Remedy Box */}
-                        {isGenerated && (
-                          <div className="mt-3 p-3 bg-slate-50 dark:bg-slate-950 rounded-lg border border-primary/20 space-y-2 animate-fade-in text-left">
-                            <div className="flex justify-between items-center">
-                              <span className="text-xs font-extrabold text-primary truncate">{isGenerated.title}</span>
-                              <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full shrink-0">Ready</span>
-                            </div>
-                            <pre className="bg-slate-900 p-2.5 rounded text-[11px] text-emerald-400 font-mono overflow-x-auto max-h-40 whitespace-pre-wrap select-all">
-                              {isGenerated.code_content}
-                            </pre>
-                            <div className="flex justify-between items-center pt-1 text-[10px]">
-                              <span className="text-slate-500 italic truncate">{isGenerated.placement_instructions?.substring(0, 60)}...</span>
-                              <button
-                                onClick={() => copyToClipboard(isGenerated.code_content, `param-${pIdx}`)}
-                                className="text-primary font-bold hover:underline shrink-0 flex items-center gap-1"
-                              >
-                                <Copy className="w-3 h-3" />
-                                <span>{copiedId === `param-${pIdx}` ? 'Copied!' : 'Copy Code'}</span>
-                              </button>
-                            </div>
+                        {!isPassing && (
+                          <div className="pt-2 border-t border-slate-100 dark:border-white/5 flex items-start gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                            <Sparkles className="w-3.5 h-3.5 text-primary shrink-0 mt-0.5" />
+                            <span>
+                              <strong className="text-slate-700 dark:text-slate-300 font-semibold">Remedy: </strong>
+                              {param.remedy_title || param.recommendation}
+                            </span>
                           </div>
                         )}
                       </div>
@@ -865,169 +892,230 @@ export default function GEOJourney() {
             </div>
 
             {/* Top Action Items Card with Dynamic Solution Accordions */}
-            <div className="glass-panel rounded-2xl p-6">
-              <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-wide">Top Action Items</h3>
-              <ul className="mt-4 space-y-4">
-                {result.top_action_items.map((item, idx) => (
-                  <li key={idx} className="flex gap-3 text-sm text-slate-700 dark:text-slate-300 border-b border-slate-200/50 dark:border-white/5 pb-4 last:border-b-0 last:pb-0">
-                    <CheckCircle2 className="w-5 h-5 text-emerald-500 dark:text-emerald-400 shrink-0 mt-0.5" />
-                    <div className="w-full space-y-3">
-                      <div className="flex justify-between items-start gap-4">
-                        <span className="flex-1 font-medium leading-relaxed">{item}</span>
-                        {!solutions[idx] && (
-                          <button
-                            onClick={() => handleGenerateSolution(item, idx)}
-                            disabled={generatingId !== null}
-                            className="text-xs text-primary hover:text-primary/80 font-bold flex items-center gap-1 shrink-0 bg-primary/5 dark:bg-primary/10 border border-primary/20 rounded-lg px-2.5 py-1 hover:bg-primary/10 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-sm"
-                          >
-                            {generatingId === idx ? (
-                              <>
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                <span>Generating...</span>
-                              </>
-                            ) : (
-                              <>
-                                <Sparkles className="w-3.5 h-3.5" />
-                                <span>View Verified Solution</span>
-                              </>
-                            )}
-                          </button>
-                        )}
-                      </div>
-                      
-                      {solutions[idx] && (
-                        <div className="p-5 bg-slate-100 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 rounded-xl space-y-5 animate-fade-in text-left">
-                          <div className="flex justify-between items-start border-b border-slate-200 dark:border-white/5 pb-3 gap-2">
-                            <div>
-                              <span className="font-extrabold text-sm md:text-base text-slate-800 dark:text-slate-200">{solutions[idx].title}</span>
-                              <div className="flex items-center gap-2 mt-1">
-                                <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full flex items-center gap-1">
-                                  <CheckCircle2 className="w-3 h-3" />
-                                  Ready to Deploy &bull; Zero Placeholders
-                                </span>
-                              </div>
-                            </div>
-                            <span className="text-[10px] uppercase tracking-wider font-extrabold text-slate-500 bg-slate-200/50 dark:bg-slate-800 px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700/50 shrink-0">
-                              {solutions[idx].solution_type}
-                            </span>
-                          </div>
-                          
-                          {/* Richer Explanation Card */}
-                          <div className="p-4 bg-white dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-white/5 space-y-2 shadow-sm">
-                            <div className="flex items-center gap-1.5 text-[10px] md:text-xs font-bold text-slate-500 uppercase tracking-wider">
-                              <HelpCircle className="w-4 h-4 text-primary" />
-                              <span>Strategy Explanation</span>
-                            </div>
-                            <p className="text-sm md:text-base text-slate-700 dark:text-slate-300 leading-relaxed font-medium whitespace-pre-wrap break-words">
-                              {solutions[idx].description}
-                            </p>
-                          </div>
+<div className="glass-panel rounded-2xl p-6 space-y-6">
+  <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 border-b border-slate-200 dark:border-white/10 pb-4">
+    <div>
+      <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-wide flex items-center gap-2">
+        <CheckCircle2 className="w-5 h-5 text-primary" />
+        Top Action Items & Prescribed Remedies
+      </h3>
+      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+        Every identified gap from the multi-model audit and modern Google/AIO algorithm evaluation is consolidated here with its diagnosis and deployable remedy.
+      </p>
+    </div>
+    <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-primary/10 text-primary border border-primary/20 shrink-0">
+      {actionItems.length} {actionItems.length === 1 ? "Action Item" : "Action Items"}
+    </span>
+  </div>
 
-                          {solutions[idx].solution_type === 'code' && (
-                            <div className="space-y-2">
-                              <div className="flex justify-between items-center px-1">
-                                <span className="text-[10px] md:text-xs font-bold text-slate-455 dark:text-slate-500 uppercase tracking-wider">Generated Schema/Code</span>
-                                <button
-                                  onClick={() => handleDownload(solutions[idx].code_content, solutions[idx].title, 'code')}
-                                  className="text-[10px] md:text-xs text-primary hover:underline font-bold flex items-center gap-1"
-                                >
-                                  <Download className="w-3.5 h-3.5" />
-                                  <span>Download Code</span>
-                                </button>
-                              </div>
-                              <div className="relative group">
-                                <pre className="bg-slate-950 p-4 rounded-lg border border-white/5 text-xs md:text-sm text-slate-300 font-mono overflow-x-auto whitespace-pre-wrap break-all select-all max-h-80 leading-relaxed">
-                                  {solutions[idx].code_content}
-                                </pre>
-                                <button
-                                  onClick={() => copyToClipboard(solutions[idx].code_content, idx)}
-                                  className="absolute top-2 right-2 bg-slate-800 hover:bg-slate-700 border border-white/5 text-slate-300 hover:text-white px-2.5 py-1 rounded text-xs flex items-center gap-1 transition-all shadow"
-                                >
-                                  <Copy className="w-3.5 h-3.5" />
-                                  <span>{copiedId === idx ? 'Copied!' : 'Copy Code'}</span>
-                                </button>
-                              </div>
-                            </div>
-                          )}
+  <div className="space-y-4">
+    {actionItems.map((item, idx) => {
+      const solution = solutions[item.id] || solutions[idx];
+      const isGenerating = generatingId === item.id || generatingId === idx;
 
-                          {solutions[idx].solution_type === 'markdown' && (
-                            <div className="space-y-2">
-                              <div className="flex justify-between items-center px-1">
-                                <span className="text-[10px] md:text-xs font-bold text-slate-455 dark:text-slate-500 uppercase tracking-wider">Generated Report Draft</span>
-                                <button
-                                  onClick={() => handleDownload(solutions[idx].code_content, solutions[idx].title, 'markdown')}
-                                  className="text-[10px] md:text-xs text-primary hover:underline font-bold flex items-center gap-1"
-                                >
-                                  <Download className="w-3.5 h-3.5" />
-                                  <span>Download Document</span>
-                                </button>
-                              </div>
-                              <div className="relative group">
-                                <pre className="bg-white dark:bg-slate-950 p-4 rounded-lg border border-slate-200 dark:border-white/5 text-sm md:text-base text-slate-700 dark:text-slate-300 overflow-x-auto whitespace-pre-wrap break-words select-all max-h-96 leading-relaxed font-sans">
-                                  {solutions[idx].code_content}
-                                </pre>
-                                <button
-                                  onClick={() => copyToClipboard(solutions[idx].code_content, idx)}
-                                  className="absolute top-2 right-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-250 dark:border-white/5 text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white px-2.5 py-1 rounded text-xs flex items-center gap-1 transition-all shadow"
-                                >
-                                  <Copy className="w-3.5 h-3.5" />
-                                  <span>{copiedId === idx ? 'Copied!' : 'Copy Document'}</span>
-                                </button>
-                              </div>
-                            </div>
-                          )}
-
-                          {solutions[idx].solution_type === 'steps' && (
-                            <div className="space-y-2">
-                              <div className="flex justify-between items-center px-1">
-                                <span className="text-[10px] md:text-xs font-bold text-slate-455 dark:text-slate-500 uppercase tracking-wider">Actionable Instructions</span>
-                                <button
-                                  onClick={() => handleDownload(solutions[idx].code_content, solutions[idx].title, 'steps')}
-                                  className="text-[10px] md:text-xs text-primary hover:underline font-bold flex items-center gap-1"
-                                >
-                                  <Download className="w-3.5 h-3.5" />
-                                  <span>Download TXT</span>
-                                </button>
-                              </div>
-                              <div className="bg-white dark:bg-slate-950 p-4 rounded-lg border border-slate-200 dark:border-white/5 text-sm md:text-base text-slate-700 dark:text-slate-300 whitespace-pre-wrap break-words leading-relaxed">
-                                {solutions[idx].code_content}
-                              </div>
-                            </div>
-                          )}
-
-                          {/* Clearer Placement Instructions Card */}
-                          <div className="p-4 bg-emerald-50/40 dark:bg-emerald-950/20 rounded-xl border border-emerald-500/20 space-y-2 shadow-sm">
-                            <div className="flex items-center gap-1.5 text-[10px] md:text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">
-                              <ShieldCheck className="w-4 h-4 text-emerald-500" />
-                              <span>How to Deploy (Zero Editing Required)</span>
-                            </div>
-                            <p className="text-sm md:text-base text-slate-800 dark:text-slate-200 leading-relaxed font-medium whitespace-pre-wrap break-words">
-                              {solutions[idx].placement_instructions}
-                            </p>
-                          </div>
-
-                          {/* Conditional cross-link notice to Q&A Generate workspace */}
-                          {(item.toLowerCase().includes('q&a') || item.toLowerCase().includes('faq') || item.toLowerCase().includes('question') || solutions[idx].title.toLowerCase().includes('faq') || solutions[idx].title.toLowerCase().includes('q&a')) && (
-                            <div className="p-4 bg-primary/5 rounded-xl border border-primary/20 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 text-xs">
-                              <span className="text-slate-600 dark:text-slate-400 font-medium">
-                                Ready to generate verified Q&A pairs for this website?
-                              </span>
-                              <Link 
-                                to="/qa" 
-                                className="text-primary hover:underline font-bold flex items-center gap-1 shrink-0 bg-primary/10 px-3 py-1.5 rounded-lg border border-primary/20"
-                              >
-                                <span>Go to Q&A Workspace</span>
-                                <ArrowRight className="w-3.5 h-3.5" />
-                              </Link>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
+      return (
+        <div
+          key={item.id || idx}
+          className="p-5 bg-white dark:bg-slate-900/80 rounded-2xl border border-slate-200 dark:border-white/10 space-y-4 shadow-sm hover:border-primary/30 transition-all text-left"
+        >
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-slate-100 dark:border-white/5 pb-3">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className={"text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full border " + (item.isAioRemedy ? "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/20" : "bg-primary/10 text-primary border-primary/20")}>
+                {item.category}
+              </span>
+              {item.score !== null && item.score !== undefined && (
+                <span className={"text-[10px] font-extrabold px-2 py-0.5 rounded-full border " + (item.score >= 8 ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20" : item.score >= 6 ? "bg-amber-500/10 text-amber-600 border-amber-500/20" : "bg-rose-500/10 text-rose-600 border-rose-500/20")}>
+                  Score: {item.score}/10
+                </span>
+              )}
+              <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                {item.parameterName}
+              </span>
             </div>
+
+            {!solution && (
+              <button
+                onClick={() => handleGenerateSolution(item, idx)}
+                disabled={generatingId !== null}
+                className="text-xs text-primary hover:text-primary/80 font-bold flex items-center gap-1.5 shrink-0 bg-primary/10 hover:bg-primary/20 border border-primary/20 rounded-lg px-3 py-1.5 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-sm"
+              >
+                {isGenerating ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Generating Deployable Solution...</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Generate Zero-Placeholder Solution</span>
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+
+          <div>
+            <h4 className="text-sm md:text-base font-extrabold text-slate-900 dark:text-white leading-snug">
+              {item.title}
+            </h4>
+          </div>
+
+          {/* 2-Column Diagnosis & Remedy Cards */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+            <div className="p-3.5 bg-slate-50 dark:bg-slate-950/60 rounded-xl border border-slate-200/80 dark:border-white/5 space-y-1.5">
+              <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                <HelpCircle className="w-3.5 h-3.5 text-primary" />
+                <span>Why This Needs Fixing (Diagnosis)</span>
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed font-normal">
+                {item.explanation}
+              </p>
+            </div>
+
+            <div className="p-3.5 bg-primary/5 dark:bg-primary/10 rounded-xl border border-primary/20 space-y-1.5">
+              <div className="flex items-center gap-1.5 text-[10px] font-bold text-primary uppercase tracking-wider">
+                <Sparkles className="w-3.5 h-3.5 text-primary" />
+                <span>Prescribed Remedy & Implementation Strategy</span>
+              </div>
+              <p className="text-xs text-slate-800 dark:text-slate-200 leading-relaxed font-medium">
+                {item.recommendation}
+              </p>
+            </div>
+          </div>
+
+          {/* Solution accordion when generated */}
+          {solution && (
+            <div className="p-5 bg-slate-100 dark:bg-slate-950 rounded-xl border border-primary/30 space-y-5 animate-fade-in text-left">
+              <div className="flex justify-between items-start border-b border-slate-200 dark:border-white/5 pb-3 gap-2">
+                <div>
+                  <span className="font-extrabold text-sm md:text-base text-slate-800 dark:text-slate-200">
+                    {solution.title}
+                  </span>
+                  <div className="flex items-center gap-2 mt-1">
+                    <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full flex items-center gap-1">
+                      <CheckCircle2 className="w-3 h-3" />
+                      Ready to Deploy &bull; Zero Placeholders
+                    </span>
+                  </div>
+                </div>
+                <span className="text-[10px] uppercase tracking-wider font-extrabold text-slate-500 bg-slate-200/50 dark:bg-slate-800 px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700/50 shrink-0">
+                  {solution.solution_type}
+                </span>
+              </div>
+
+              <div className="p-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-white/5 space-y-2 shadow-sm">
+                <div className="flex items-center gap-1.5 text-[10px] md:text-xs font-bold text-slate-500 uppercase tracking-wider">
+                  <HelpCircle className="w-4 h-4 text-primary" />
+                  <span>Strategy Explanation</span>
+                </div>
+                <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed font-medium whitespace-pre-wrap break-words">
+                  {solution.description}
+                </p>
+              </div>
+
+              {solution.solution_type === "code" && (
+                <div className="space-y-2">
+                  <div className="flex justify-between items-center px-1">
+                    <span className="text-[10px] md:text-xs font-bold text-slate-500 uppercase tracking-wider">Generated Schema / Code</span>
+                    <button
+                      onClick={() => handleDownload(solution.code_content, solution.title, "code")}
+                      className="text-[10px] md:text-xs text-primary hover:underline font-bold flex items-center gap-1"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Download Code</span>
+                    </button>
+                  </div>
+                  <div className="relative group">
+                    <pre className="bg-slate-950 p-4 rounded-lg border border-white/5 text-xs md:text-sm text-slate-300 font-mono overflow-x-auto whitespace-pre-wrap break-all select-all max-h-80 leading-relaxed">
+                      {solution.code_content}
+                    </pre>
+                    <button
+                      onClick={() => copyToClipboard(solution.code_content, item.id || idx)}
+                      className="absolute top-2 right-2 bg-slate-800 hover:bg-slate-700 border border-white/5 text-slate-300 hover:text-white px-2.5 py-1 rounded text-xs flex items-center gap-1 transition-all shadow"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>{copiedId === (item.id || idx) ? "Copied!" : "Copy Code"}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {solution.solution_type === "markdown" && (
+                <div className="space-y-2">
+                  <div className="flex justify-between items-center px-1">
+                    <span className="text-[10px] md:text-xs font-bold text-slate-500 uppercase tracking-wider">Generated Report Draft</span>
+                    <button
+                      onClick={() => handleDownload(solution.code_content, solution.title, "markdown")}
+                      className="text-[10px] md:text-xs text-primary hover:underline font-bold flex items-center gap-1"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Download Document</span>
+                    </button>
+                  </div>
+                  <div className="relative group">
+                    <pre className="bg-white dark:bg-slate-900 p-4 rounded-lg border border-slate-200 dark:border-white/5 text-sm md:text-base text-slate-700 dark:text-slate-300 overflow-x-auto whitespace-pre-wrap break-words select-all max-h-96 leading-relaxed font-sans">
+                      {solution.code_content}
+                    </pre>
+                    <button
+                      onClick={() => copyToClipboard(solution.code_content, item.id || idx)}
+                      className="absolute top-2 right-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-250 dark:border-white/5 text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white px-2.5 py-1 rounded text-xs flex items-center gap-1 transition-all shadow"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>{copiedId === (item.id || idx) ? "Copied!" : "Copy Document"}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {solution.solution_type === "steps" && (
+                <div className="space-y-2">
+                  <div className="flex justify-between items-center px-1">
+                    <span className="text-[10px] md:text-xs font-bold text-slate-500 uppercase tracking-wider">Actionable Instructions</span>
+                    <button
+                      onClick={() => handleDownload(solution.code_content, solution.title, "steps")}
+                      className="text-[10px] md:text-xs text-primary hover:underline font-bold flex items-center gap-1"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Download TXT</span>
+                    </button>
+                  </div>
+                  <div className="bg-white dark:bg-slate-900 p-4 rounded-lg border border-slate-200 dark:border-white/5 text-sm md:text-base text-slate-700 dark:text-slate-300 whitespace-pre-wrap break-words leading-relaxed">
+                    {solution.code_content}
+                  </div>
+                </div>
+              )}
+
+              <div className="p-4 bg-emerald-50/40 dark:bg-emerald-950/20 rounded-xl border border-emerald-500/20 space-y-2 shadow-sm">
+                <div className="flex items-center gap-1.5 text-[10px] md:text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">
+                  <ShieldCheck className="w-4 h-4 text-emerald-500" />
+                  <span>How to Deploy (Zero Editing Required)</span>
+                </div>
+                <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed font-medium whitespace-pre-wrap break-words">
+                  {solution.placement_instructions}
+                </p>
+              </div>
+
+              {(item.action.toLowerCase().includes("q&a") || item.action.toLowerCase().includes("faq") || item.action.toLowerCase().includes("question") || solution.title.toLowerCase().includes("faq") || solution.title.toLowerCase().includes("q&a")) && (
+                <div className="p-4 bg-primary/5 rounded-xl border border-primary/20 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 text-xs">
+                  <span className="text-slate-600 dark:text-slate-400 font-medium">
+                    Ready to generate verified Q&A pairs for this website?
+                  </span>
+                  <Link
+                    to="/qa"
+                    className="text-primary hover:underline font-bold flex items-center gap-1 shrink-0 bg-primary/10 px-3 py-1.5 rounded-lg border border-primary/20"
+                  >
+                    <span>Go to Q&A Workspace</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      );
+    })}
+  </div>
+</div>
 
             <div className="glass-panel rounded-2xl p-6 space-y-6">
               <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-slate-200 dark:border-white/10 pb-4">
