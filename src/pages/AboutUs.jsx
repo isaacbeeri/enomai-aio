@@ -59,6 +59,82 @@ export default function AboutUs() {
             </div>
           </section>
 
+          
+          {/* Compare GEO Platforms - Semantic Comparison Table */}
+          <section id="enomai-aio-geo-comparison-table" className="space-y-4">
+            <div className="space-y-1">
+              <h2 className="text-xl font-bold text-white tracking-tight">
+                Compare Generative Engine Optimization (GEO) Platforms
+              </h2>
+              <p className="text-xs text-slate-400">
+                See how Enomai AIO stands out in optimizing your brand for the new era of AI search and generative answers.
+              </p>
+            </div>
+
+            <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/60 shadow-xl">
+              <table className="w-full text-left text-xs sm:text-sm text-slate-300 border-collapse">
+                <thead>
+                  <tr className="bg-slate-900 border-b border-slate-800 text-slate-200">
+                    <th className="p-3.5 font-semibold text-white">Feature</th>
+                    <th className="p-3.5 font-bold text-center text-emerald-400 bg-emerald-950/20 border-x border-emerald-500/20">
+                      Enomai AIO
+                    </th>
+                    <th className="p-3.5 font-semibold text-center text-slate-400">
+                      Traditional SEO Suites
+                    </th>
+                    <th className="p-3.5 font-semibold text-center text-slate-400">
+                      Legacy PR & Social Tools
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/60 font-sans">
+                  <tr className="hover:bg-slate-800/30 transition-colors">
+                    <td className="p-3 font-medium text-slate-200">Real-time AI Query Monitoring</td>
+                    <td className="p-3 text-center font-bold text-emerald-400 bg-emerald-950/10 border-x border-emerald-500/20">✓</td>
+                    <td className="p-3 text-center text-emerald-400">✓</td>
+                    <td className="p-3 text-center text-rose-400">✗</td>
+                  </tr>
+                  <tr className="hover:bg-slate-800/30 transition-colors">
+                    <td className="p-3 font-medium text-slate-200">Multi-LLM Coverage (Gemini, ChatGPT, Claude, Copilot, Perplexity)</td>
+                    <td className="p-3 text-center font-bold text-emerald-400 bg-emerald-950/10 border-x border-emerald-500/20">✓</td>
+                    <td className="p-3 text-center text-rose-400">✗</td>
+                    <td className="p-3 text-center text-emerald-400">✓</td>
+                  </tr>
+                  <tr className="hover:bg-slate-800/30 transition-colors">
+                    <td className="p-3 font-medium text-slate-200">Brand Share of Voice (SOV) Analytics</td>
+                    <td className="p-3 text-center font-bold text-emerald-400 bg-emerald-950/10 border-x border-emerald-500/20">✓</td>
+                    <td className="p-3 text-center text-emerald-400">✓</td>
+                    <td className="p-3 text-center text-emerald-400">✓</td>
+                  </tr>
+                  <tr className="hover:bg-slate-800/30 transition-colors">
+                    <td className="p-3 font-medium text-slate-200">Sentiment Analysis</td>
+                    <td className="p-3 text-center font-bold text-emerald-400 bg-emerald-950/10 border-x border-emerald-500/20">✓</td>
+                    <td className="p-3 text-center text-rose-400">✗</td>
+                    <td className="p-3 text-center text-rose-400">✗</td>
+                  </tr>
+                  <tr className="hover:bg-slate-800/30 transition-colors">
+                    <td className="p-3 font-medium text-slate-200">Citation Source Verification</td>
+                    <td className="p-3 text-center font-bold text-emerald-400 bg-emerald-950/10 border-x border-emerald-500/20">✓</td>
+                    <td className="p-3 text-center text-rose-400">✗</td>
+                    <td className="p-3 text-center text-emerald-400">✓</td>
+                  </tr>
+                  <tr className="hover:bg-slate-800/30 transition-colors">
+                    <td className="p-3 font-medium text-slate-200">Actionable Content Recommendations</td>
+                    <td className="p-3 text-center font-bold text-emerald-400 bg-emerald-950/10 border-x border-emerald-500/20">✓</td>
+                    <td className="p-3 text-center text-emerald-400">✓</td>
+                    <td className="p-3 text-center text-rose-400">✗</td>
+                  </tr>
+                  <tr className="hover:bg-slate-800/30 transition-colors">
+                    <td className="p-3 font-medium text-slate-200">Competitive Benchmarking</td>
+                    <td className="p-3 text-center font-bold text-emerald-400 bg-emerald-950/10 border-x border-emerald-500/20">✓</td>
+                    <td className="p-3 text-center text-rose-400">✗</td>
+                    <td className="p-3 text-center text-emerald-400">✓</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
           <section className="bg-slate-900/60 border border-slate-800 rounded-2xl p-6 space-y-3">
             <h2 className="text-xl font-bold text-white flex items-center gap-2">
               <User className="w-5 h-5 text-primary" />
