@@ -19,7 +19,8 @@ import {
   Coins,
   Menu,
   X,
-  Sparkles
+  Sparkles,
+  Clock
 } from 'lucide-react';
 import Home from './pages/Home';
 import GenerateQA from './pages/GenerateQA';
@@ -42,6 +43,7 @@ import Blog from './pages/Blog';
 import BlogPost from './pages/BlogPost';
 import Footer from './components/Footer';
 import CompanyLogo from './components/CompanyLogo';
+import { getFormattedBuildTimestamp, getFormattedLocalDate } from './utils/buildInfo';
 
 const AuthContext = createContext(null);
 export const useAuth = () => useContext(AuthContext);
@@ -478,6 +480,14 @@ function App() {
 
   const [debugLogs, setDebugLogs] = useState([]);
   const [debugOpen, setDebugOpen] = useState(false);
+  const [serverVersion, setServerVersion] = useState(null);
+
+  useEffect(() => {
+    fetch('/api/system/version')
+      .then(res => res.json())
+      .then(data => setServerVersion(data))
+      .catch(() => {});
+  }, []);
 
   const addDebugLog = useCallback((msg, type = 'info', data = null) => {
     const timestamp = new Date().toLocaleTimeString();
@@ -583,7 +593,34 @@ function App() {
                     </button>
                   </div>
 
-                  <div className="p-3 bg-slate-900/60 border-b border-slate-800 space-y-1 text-[11px]">
+                  <div className="p-3 bg-slate-900/60 border-b border-slate-800 space-y-2 text-[11px]">
+                    {/* Current Running Build Date & Time Stamp */}
+                    <div className="bg-slate-950/90 border border-emerald-500/40 rounded-xl p-2.5 space-y-1 shadow-inner">
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-400 font-semibold text-[10px] uppercase tracking-wider flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                          Running Build
+                        </span>
+                        <span className="text-[9px] text-emerald-400 font-bold bg-emerald-950/80 border border-emerald-500/40 px-2 py-0.5 rounded-full uppercase tracking-wider">
+                          Active Revision
+                        </span>
+                      </div>
+                      <div className="text-emerald-400 font-bold font-mono text-[11px] flex items-center gap-1.5 pt-0.5">
+                        <Clock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        <span>{getFormattedBuildTimestamp()}</span>
+                      </div>
+                      <div className="text-slate-400 text-[10px] flex items-center justify-between pt-1 border-t border-slate-800/80 mt-1">
+                        <span className="text-slate-500">Local Browser Time:</span>
+                        <span className="text-slate-300 font-medium">{getFormattedLocalDate()}</span>
+                      </div>
+                      {serverVersion?.server_boot_time && (
+                        <div className="text-slate-400 text-[9px] flex items-center justify-between pt-0.5">
+                          <span className="text-slate-500">Backend Boot:</span>
+                          <span className="text-cyan-400 font-mono font-medium">{getFormattedBuildTimestamp(serverVersion.server_boot_time)}</span>
+                        </div>
+                      )}
+                    </div>
+
                     <div><span className="text-slate-500">User Email:</span> <span className="text-amber-300 font-bold">{user?.email || 'Not logged in'}</span></div>
                     <div><span className="text-slate-500">Admin Role:</span> <span className={isAdminUser(user) ? 'text-emerald-400 font-bold' : 'text-slate-400'}>{isAdminUser(user) ? 'YES (Super Admin)' : 'NO (Standard User)'}</span></div>
                     <div><span className="text-slate-500">Tokens Remaining:</span> <span className="text-cyan-300 font-bold">{user?.tokens_remaining ?? 'N/A'}</span></div>

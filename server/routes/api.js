@@ -1,4 +1,4 @@
-import express from 'express';
+﻿import express from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { GoogleGenerativeAI } from '@google/generative-ai';
@@ -1667,7 +1667,7 @@ router.get('/research/latest', async (req, res) => {
       const fallbackTitle = "The State of Generative Engine Optimization (GEO) 2024: A Benchmark Study on LLM Retrieval Mechanics";
       const fallbackSummary = "This foundational benchmark study analyzes over 15,000 queries across leading generative search engines to map LLM retrieval behaviors.";
       const fallbackContent = `## Executive Summary
-As search behavior shifts from traditional keyword queries to conversational, AI-driven synthesis, brands must adapt to the retrieval mechanics of Large Language Models (LLMs). This benchmark study, conducted by **Enomai AIO**, analyzes over 15,000 generative search queries across leading engines—including OpenAI's SearchGPT, Perplexity AI, Google Gemini, and Microsoft Copilot. 
+As search behavior shifts from traditional keyword queries to conversational, AI-driven synthesis, brands must adapt to the retrieval mechanics of Large Language Models (LLMs). This benchmark study, conducted by **Enomai AIO**, analyzes over 15,000 generative search queries across leading enginesâ€”including OpenAI's SearchGPT, Perplexity AI, Google Gemini, and Microsoft Copilot. 
 
 Our findings demonstrate a direct correlation between **"proof density"** (the concentration of verifiable statistics and authoritative external citations) and LLM source attribution.
 
@@ -2417,6 +2417,16 @@ Respond ONLY with a JSON object: {"hallucinated": boolean, "reason": "short expl
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
+});
+
+const SERVER_BOOT_TIME = new Date().toISOString();
+
+router.get('/system/version', (req, res) => {
+  res.json({
+    status: 'online',
+    server_boot_time: SERVER_BOOT_TIME,
+    env: process.env.NODE_ENV || 'development'
+  });
 });
 
 export default router;
