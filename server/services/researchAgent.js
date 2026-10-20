@@ -26,7 +26,7 @@ export async function runResearchAgent() {
 
   if (!geminiKey) {
     console.error('[RESEARCH AGENT] GEMINI_API_KEY is not configured. Aborting.');
-    return null;
+    throw new Error('GEMINI_API_KEY is not configured on the server.');
   }
 
   // 1. Fetch previously used source URLs from database to avoid repeating sources
@@ -123,8 +123,40 @@ export async function runResearchAgent() {
   // Synthesize brand-new research paper via Gemini
   try {
     console.log('[RESEARCH AGENT] Synthesizing fresh research report via Gemini...');
+    const genAI = new GoogleGenerativeAI(geminiKey);
+
+    const prompt = `You are a world-class AI search optimization researcher and lead analyst for Enomai AIO.
+Write a brand-new, highly authoritative, citation-rich research report/whitepaper on Generative Engine Optimization (GEO) and AI search engine visibility.
+
+Incorporate elements strictly from these FRESH source materials and crawled organic search inputs:
+${searchResults.map((s, i) => `[Source ${i+1}] Title: ${s.title}\nLink: ${s.link}\nSnippet: ${s.snippet}\n---`).join('\n')}
+
+Strict Guidelines:
+1. ONLY present verified and accurate information based on the sources above.
+2. Write in professional, dense academic/analyst markdown format.
+3. Include a fresh, catchy, authoritative title.
+4. Structure:
+   - # [Title of the Research Report]
+   - ## Executive Summary (dense, facts-driven summary)
+   - ## Key Research Discoveries (bulleted list of findings, mentioning specific weights or figures if applicable)
+   - ## Comparative Engine Mechanics (Include a Markdown Table comparing OpenAI SearchGPT, Perplexity AI, Google Gemini, and Microsoft Copilot on retrieval mechanics, primary indexing sources, and key optimization factors)
+   - ## Actionable GEO Strategies (Actionable E-E-A-T, schema, and layout practices)
+   - ## Verified Citations (A numbered list linking back to the relevant source URLs provided in the inputs. Ensure the URLs are exactly from the sources above!)
+
+Make sure you ALWAYS include the markdown links to the fresh source articles in the citations section using the exact URLs from the sources list. Do not hallucinate any URLs.
+
+Return a strict JSON output matching this schema:
+{
+  "title": "The Title of the Research Report",
+  "summary": "A brief 2-sentence summary of the report",
+  "content": "The full report in markdown format starting with # [Title]...",
+  "sources": ["Array of source URLs cited"]
+}
+`;
+
     const candidateModels = ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-3.1-pro-preview'];
     let parsedData = null;
+    let lastError = null;
 
     for (const modelName of candidateModels) {
       try {
@@ -138,18 +170,20 @@ export async function runResearchAgent() {
           }
         });
         const responseText = result.response.text();
-        parsedData = JSON.parse(responseText);
+        const cleaned = responseText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+        parsedData = JSON.parse(cleaned);
         if (parsedData && parsedData.title && parsedData.content) {
           console.log(`[RESEARCH AGENT] Successfully generated report using ${modelName}`);
           break;
         }
       } catch (modelErr) {
         console.warn(`[RESEARCH AGENT] Model ${modelName} failed: ${modelErr.message}. Trying next candidate...`);
+        lastError = modelErr;
       }
     }
 
     if (!parsedData) {
-      throw new Error('All Gemini candidate models failed to generate research report.');
+      throw new Error(`All Gemini candidate models failed to generate research report: ${lastError ? lastError.message : 'Unknown error'}`);
     }
 
     // Archive all previous active reports in the database
@@ -173,6 +207,6 @@ export async function runResearchAgent() {
     return parsedData;
   } catch (err) {
     console.error('[RESEARCH AGENT] Failed to run research agent:', err.message);
-    return null;
+    throw err;
   }
 }
