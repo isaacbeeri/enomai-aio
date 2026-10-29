@@ -315,8 +315,9 @@ MANDATORY ACCURACY & DEPLOYABILITY RULES:
 3. NON-DESTRUCTIVE ADDITIVE ENRICHMENT: Output complete, copy-pasteable JSON-LD or HTML/CSS snippet ready for production deployment.
    - If the item relates to "AI Overview" or "Extractability": generate an exact HTML <section class="aio-answer-block"> containing a 45-word direct answer definition for ${companyName} followed by a structured HTML comparison <table> or <ol> list.
    - If the item relates to "Information Gain" or "Original Data": generate 3-4 verifiable industry benchmark stats/metrics for ${companyName} formatted in an elegant HTML/CSS callout box.
+   - If the item relates to "Internal Architecture", "Link Equity", "BreadcrumbList", or "Hub-and-Spoke": generate BOTH (1) a crawlable semantic <nav> HTML block with 4-5 descriptive, entity-rich anchor links (with a comment showing ❌ Generic anchor text to avoid vs ✅ Entity-rich anchor text to use), AND (2) a valid <script type="application/ld+json"> BreadcrumbList schema block.
    - If the item relates to "Schema" or "E-E-A-T" or "Wikidata": generate a complete, valid <script type="application/ld+json"> block with Organization, WebSite, BreadcrumbList, sameAs, and knowsAbout.
-4. Provide clear, beginner-friendly step-by-step instructions in 'placement_instructions'.`;
+4. Provide exact, simple numbered step-by-step instructions (Step 1, Step 2, Step 3) in 'placement_instructions'.`;
 
   const solutionSchema = {
     type: "object",

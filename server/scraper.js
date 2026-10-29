@@ -150,7 +150,24 @@ export async function scrapeWebsiteMeta(url) {
       headings: { h1: 0, h2: 0, h3: 0, h4: 0 },
       landmarks: { main: false, nav: false, article: false, header: false, footer: false },
       images: { with_alt: 0, without_alt: 0 },
-      aio_signals: { tables: 0, ordered_lists: 0, unordered_lists: 0, faq_blocks: 0, word_count: 0, internal_links: 0, has_viewport: true },
+      aio_signals: {
+        tables: 0,
+        ordered_lists: 0,
+        unordered_lists: 0,
+        faq_blocks: 0,
+        word_count: 0,
+        internal_links: 0,
+        external_links: 0,
+        descriptive_anchor_count: 0,
+        generic_anchor_count: 0,
+        internal_link_samples: [],
+        is_spa: false,
+        has_breadcrumb_schema: false,
+        has_faq_schema: false,
+        h1_text: '',
+        h2_texts: [],
+        has_viewport: true
+      },
       content_snippet: ''
     };
     return result;
@@ -434,12 +451,52 @@ export async function scrapeWebsiteMeta(url) {
 
     let internalLinksCount = 0;
     let externalLinksCount = 0;
+    let descriptiveAnchorCount = 0;
+    let genericAnchorCount = 0;
+    const internalLinkSamples = [];
+    const seenInternalHrefs = new Set();
+    const GENERIC_ANCHOR_PATTERNS = /^(click here|read more|learn more|more|here|link|details|view|go|website|page|see more|discover)$/i;
+
     $('a[href]').each((_, a) => {
       const h = ($(a).attr('href') || '').trim();
-      if (!h || h.startsWith('#') || h.startsWith('javascript:')) return;
-      if (h.startsWith('/') || h.includes(hostname)) internalLinksCount++;
-      else if (h.startsWith('http')) externalLinksCount++;
+      if (!h || h.startsWith('#') || h.startsWith('javascript:') || h.startsWith('mailto:') || h.startsWith('tel:')) return;
+      const isInternal = h.startsWith('/') || h.includes(hostname) || (!h.startsWith('http') && !h.includes(':'));
+      if (isInternal) {
+        internalLinksCount++;
+        const rawText = ($(a).text() || $(a).attr('aria-label') || $(a).attr('title') || '').replace(/\s+/g, ' ').trim();
+        const isGeneric = !rawText || rawText.length < 3 || GENERIC_ANCHOR_PATTERNS.test(rawText);
+        if (isGeneric) {
+          genericAnchorCount++;
+        } else {
+          descriptiveAnchorCount++;
+        }
+        let resolvedHref = h;
+        try {
+          resolvedHref = new URL(h, normalizedUrl).href;
+        } catch (_) {}
+        if (!seenInternalHrefs.has(resolvedHref) && internalLinkSamples.length < 8) {
+          seenInternalHrefs.add(resolvedHref);
+          internalLinkSamples.push({
+            href: resolvedHref,
+            text: rawText || '(No anchor text)',
+            is_generic: isGeneric
+          });
+        }
+      } else if (h.startsWith('http')) {
+        externalLinksCount++;
+      }
     });
+
+    const isSpa = $('#root, #__next, #app, [data-reactroot]').length > 0;
+    const h1Text = $('h1').first().text().replace(/\s+/g, ' ').trim();
+    const h2Texts = [];
+    $('h2').each((_, el) => {
+      const t = $(el).text().replace(/\s+/g, ' ').trim();
+      if (t && h2Texts.length < 6) h2Texts.push(t);
+    });
+    const uniqueSchemas = [...new Set(detectedSchemas)];
+    const hasBreadcrumbSchema = uniqueSchemas.some(s => s.toLowerCase().includes('breadcrumb'));
+    const hasFaqSchema = uniqueSchemas.some(s => s.toLowerCase().includes('faq'));
 
     const aioSignals = {
       tables: $('table').length,
@@ -449,6 +506,14 @@ export async function scrapeWebsiteMeta(url) {
       word_count: approxWordCount,
       internal_links: internalLinksCount,
       external_links: externalLinksCount,
+      descriptive_anchor_count: descriptiveAnchorCount,
+      generic_anchor_count: genericAnchorCount,
+      internal_link_samples: internalLinkSamples,
+      is_spa: isSpa,
+      has_breadcrumb_schema: hasBreadcrumbSchema,
+      has_faq_schema: hasFaqSchema,
+      h1_text: h1Text,
+      h2_texts: h2Texts,
       has_viewport: !!$('meta[name="viewport"]').attr('content'),
       has_canonical: !!rawCanonical,
       has_meta_description: !!result.description
