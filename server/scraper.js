@@ -130,6 +130,29 @@ export async function scrapeWebsiteMeta(url) {
     } else {
       result.crawling_issues.push('Website blocked direct HTML scraping');
     }
+    result.live_signals = {
+      schemas: [],
+      entity_grounding: {
+        has_organization_schema: false,
+        organization_type: 'Firewall / Bot-Protected Entity',
+        is_subclass: false,
+        legal_name: result.company_name,
+        tax_id: null,
+        has_certifications: [],
+        wikidata_url: null,
+        wikipedia_url: null,
+        same_as_links: [],
+        knows_about: [],
+        related_entities: [],
+        entity_grounding_score: 20
+      },
+      detected_entities: [],
+      headings: { h1: 0, h2: 0, h3: 0, h4: 0 },
+      landmarks: { main: false, nav: false, article: false, header: false, footer: false },
+      images: { with_alt: 0, without_alt: 0 },
+      aio_signals: { tables: 0, ordered_lists: 0, unordered_lists: 0, faq_blocks: 0, word_count: 0, internal_links: 0, has_viewport: true },
+      content_snippet: ''
+    };
     return result;
   }
 
@@ -176,10 +199,14 @@ export async function scrapeWebsiteMeta(url) {
     // --- SCHEMA ONTOLOGY AND ENTITY GROUNDING EXTRACTION ---
     const KNOWN_ORG_SUBTYPES = new Set([
       'Organization',
+      'Brand',
       'NGO',
       'NonprofitOrganization',
       'Corporation',
       'LocalBusiness',
+      'OnlineBusiness',
+      'Store',
+      'OnlineStore',
       'MedicalOrganization',
       'Hospital',
       'EducationalOrganization',
@@ -191,7 +218,9 @@ export async function scrapeWebsiteMeta(url) {
       'Dentist',
       'Physician',
       'DiagnosticLab',
-      'CommunityHealth'
+      'CommunityHealth',
+      'SoftwareApplication',
+      'WebApplication'
     ]);
 
     // Recursive JSON-LD extractor handling arrays, objects, and @graph nodes
@@ -215,6 +244,12 @@ export async function scrapeWebsiteMeta(url) {
           if (node['@type']) {
             extractedEntities.push(node);
           }
+          // Also inspect nested publisher / author / brand / mainEntity objects
+          ['publisher', 'author', 'brand', 'mainEntity', 'sourceOrganization'].forEach(relKey => {
+            if (node[relKey] && typeof node[relKey] === 'object') {
+              traverse(node[relKey]);
+            }
+          });
         };
 
         traverse(parsed);
@@ -223,8 +258,11 @@ export async function scrapeWebsiteMeta(url) {
 
     const detectedSchemas = [];
     let detectedOrgEntity = null;
+    let detectedWebSiteEntity = null;
     let jsonLdName = null;
     let jsonLdLogo = null;
+    const allSchemaSameAs = new Set();
+    const allKnowsAbout = new Set();
 
     extractedEntities.forEach(item => {
       const types = Array.isArray(item['@type']) ? item['@type'] : [item['@type']];
@@ -242,8 +280,23 @@ export async function scrapeWebsiteMeta(url) {
       if (isOrg && !detectedOrgEntity) {
         detectedOrgEntity = item;
       }
+      if (types.includes('WebSite') && !detectedWebSiteEntity) {
+        detectedWebSiteEntity = item;
+      }
 
-      if (isOrg || types.includes('WebSite')) {
+      // Collect sameAs and knowsAbout across any JSON-LD entity node
+      const nodeSameAs = Array.isArray(item.sameAs) ? item.sameAs : (typeof item.sameAs === 'string' ? [item.sameAs] : []);
+      nodeSameAs.forEach(link => {
+        if (typeof link === 'string' && link.startsWith('http')) allSchemaSameAs.add(link.trim());
+      });
+
+      const nodeKnows = Array.isArray(item.knowsAbout) ? item.knowsAbout : (item.knowsAbout ? [item.knowsAbout] : []);
+      nodeKnows.forEach(topic => {
+        if (typeof topic === 'string') allKnowsAbout.add(topic.trim());
+        else if (topic && typeof topic === 'object' && topic.name) allKnowsAbout.add(String(topic.name).trim());
+      });
+
+      if (isOrg || types.includes('WebSite') || types.includes('WebPage')) {
         if (!jsonLdName && (item.name || item.legalName)) {
           jsonLdName = item.name || item.legalName;
         }
@@ -253,51 +306,102 @@ export async function scrapeWebsiteMeta(url) {
       }
     });
 
+    // Also scan HTML anchor links for official social & knowledge graph profiles if not already in JSON-LD sameAs
+    const SOCIAL_AUTHORITY_DOMAINS = [
+      'wikidata.org/wiki/',
+      'wikipedia.org/wiki/',
+      'linkedin.com/company/',
+      'linkedin.com/in/',
+      'twitter.com/',
+      'x.com/',
+      'facebook.com/',
+      'instagram.com/',
+      'youtube.com/',
+      'tiktok.com/@',
+      'crunchbase.com/organization/',
+      'github.com/'
+    ];
+    const htmlSameAs = new Set();
+    $('a[href]').each((_, a) => {
+      const href = ($(a).attr('href') || '').trim();
+      if (!href.startsWith('http')) return;
+      const lower = href.toLowerCase();
+      if (lower.includes('/intent/') || lower.includes('/share') || lower.includes('sharer.php')) return;
+      if (SOCIAL_AUTHORITY_DOMAINS.some(d => lower.includes(d))) {
+        htmlSameAs.add(href.split('?')[0]);
+      }
+    });
+
+    // Extract meta keywords / article tags as fallback topical signals if knowsAbout is empty
+    const metaKeywords = ($('meta[name="keywords"]').attr('content') || '')
+      .split(',')
+      .map(s => s.trim())
+      .filter(s => s.length > 2 && s.length < 60);
+
+    const combinedSameAs = [...new Set([...allSchemaSameAs, ...htmlSameAs])].slice(0, 15);
+    const combinedKnowsAbout = [...allKnowsAbout];
+
+    const primaryEntity = detectedOrgEntity || detectedWebSiteEntity;
+    const primaryTypes = detectedOrgEntity
+      ? (Array.isArray(detectedOrgEntity['@type']) ? detectedOrgEntity['@type'].join(', ') : detectedOrgEntity['@type'])
+      : (detectedSchemas.length > 0 ? [...new Set(detectedSchemas)].slice(0, 2).join(', ') : 'Standard Entity');
+
+    const wikidataUrl = combinedSameAs.find(l => l.toLowerCase().includes('wikidata.org')) || null;
+    const wikipediaUrl = combinedSameAs.find(l => l.toLowerCase().includes('wikipedia.org')) || null;
+
     // Deep entity grounding analysis
     const entityGrounding = {
       has_organization_schema: !!detectedOrgEntity,
-      organization_type: detectedOrgEntity ? (Array.isArray(detectedOrgEntity['@type']) ? detectedOrgEntity['@type'].join(', ') : detectedOrgEntity['@type']) : null,
+      organization_type: primaryTypes,
       is_subclass: detectedOrgEntity ? detectedOrgEntity['@type'] !== 'Organization' && KNOWN_ORG_SUBTYPES.has(Array.isArray(detectedOrgEntity['@type']) ? detectedOrgEntity['@type'][0] : detectedOrgEntity['@type']) : false,
-      legal_name: detectedOrgEntity?.legalName || detectedOrgEntity?.name || null,
-      tax_id: detectedOrgEntity?.taxID || detectedOrgEntity?.vatID || detectedOrgEntity?.leiCode || null,
+      legal_name: primaryEntity?.legalName || primaryEntity?.name || ogSiteName || null,
+      tax_id: detectedOrgEntity?.taxID || detectedOrgEntity?.vatID || detectedOrgEntity?.leiCode || detectedOrgEntity?.duns || null,
       has_certifications: Array.isArray(detectedOrgEntity?.hasCertification) 
         ? detectedOrgEntity.hasCertification 
         : (detectedOrgEntity?.hasCertification ? [detectedOrgEntity.hasCertification] : []),
-      wikidata_url: null,
-      wikipedia_url: null,
-      same_as_links: [],
-      knows_about: Array.isArray(detectedOrgEntity?.knowsAbout) ? detectedOrgEntity.knowsAbout : (detectedOrgEntity?.knowsAbout ? [detectedOrgEntity.knowsAbout] : []),
+      wikidata_url: wikidataUrl,
+      wikipedia_url: wikipediaUrl,
+      same_as_links: combinedSameAs,
+      schema_same_as_count: allSchemaSameAs.size,
+      knows_about: combinedKnowsAbout,
+      inferred_topics: metaKeywords.slice(0, 8),
       related_entities: [],
       entity_grounding_score: 0
     };
 
     if (detectedOrgEntity) {
-      // Process sameAs links
-      let rawSameAs = detectedOrgEntity.sameAs || [];
-      if (typeof rawSameAs === 'string') rawSameAs = [rawSameAs];
-      if (Array.isArray(rawSameAs)) {
-        entityGrounding.same_as_links = rawSameAs.filter(link => typeof link === 'string');
-        const wikidata = entityGrounding.same_as_links.find(l => l.includes('wikidata.org'));
-        const wikipedia = entityGrounding.same_as_links.find(l => l.includes('wikipedia.org'));
-        if (wikidata) entityGrounding.wikidata_url = wikidata;
-        if (wikipedia) entityGrounding.wikipedia_url = wikipedia;
-      }
-
-      // Check related entities
       if (detectedOrgEntity.parentOrganization) entityGrounding.related_entities.push('parentOrganization');
       if (detectedOrgEntity.subOrganization) entityGrounding.related_entities.push('subOrganization');
       if (detectedOrgEntity.relatedTo) entityGrounding.related_entities.push('relatedTo');
-
-      // Calculate an Entity Grounding Score (0 - 100)
-      let score = 25; // Base for having valid Organization / Subtype schema
-      if (entityGrounding.is_subclass) score += 10; // Bonus for specific domain ontology (e.g. NGO, Hospital)
-      if (entityGrounding.wikidata_url) score += 25; // Disambiguation via Wikidata QID is gold-standard GEO
-      if (entityGrounding.wikipedia_url) score += 15; // Wikipedia citation authority
-      if (entityGrounding.tax_id) score += 10; // Verified government / legal identifier
-      if (entityGrounding.knows_about.length > 0) score += 10; // Explicit topical authority
-      if (entityGrounding.same_as_links.length >= 2) score += 5; // Multi-profile social proof
-      entityGrounding.entity_grounding_score = Math.min(100, score);
     }
+
+    // Calculate an accurate Entity Grounding Score (0 - 100) across Schema + DOM + Knowledge Graph signals
+    let groundingScore = 0;
+    if (detectedOrgEntity) {
+      groundingScore += 25; // Valid Organization / Subtype JSON-LD schema
+      if (entityGrounding.is_subclass) groundingScore += 10; // Specific ontology subclass bonus
+    } else if (detectedSchemas.length > 0) {
+      groundingScore += 15; // Base structured schema present (e.g. WebSite, WebPage, BreadcrumbList)
+    }
+    if (rawCanonical || ogSiteName) {
+      groundingScore += 10; // Canonical & OpenGraph brand identity signals
+    }
+    if (entityGrounding.wikidata_url) groundingScore += 25; // Wikidata QID disambiguation
+    if (entityGrounding.wikipedia_url) groundingScore += 15; // Wikipedia authority link
+    if (entityGrounding.tax_id) groundingScore += 10; // Verified legal/tax identifier
+    if (entityGrounding.knows_about.length > 0) {
+      groundingScore += 10; // Explicit schema knowsAbout topical vectors
+    } else if (metaKeywords.length > 0) {
+      groundingScore += 5; // Meta topic declarations
+    }
+    if (allSchemaSameAs.size >= 2) {
+      groundingScore += 10; // Multi-profile JSON-LD sameAs
+    } else if (combinedSameAs.length >= 2) {
+      groundingScore += 8; // Social authority profiles linked in DOM
+    } else if (combinedSameAs.length === 1) {
+      groundingScore += 4;
+    }
+    entityGrounding.entity_grounding_score = Math.min(100, groundingScore);
 
     const headings = {
       h1: $('h1').length,
@@ -324,10 +428,31 @@ export async function scrapeWebsiteMeta(url) {
       }
     });
 
-    const cleanText = $('body').text()
-      .replace(/\s+/g, ' ')
-      .trim()
-      .substring(0, 3000); 
+    const fullBodyText = $('body').text().replace(/\s+/g, ' ').trim();
+    const cleanText = fullBodyText.substring(0, 3000);
+    const approxWordCount = fullBodyText ? fullBodyText.split(' ').length : 0;
+
+    let internalLinksCount = 0;
+    let externalLinksCount = 0;
+    $('a[href]').each((_, a) => {
+      const h = ($(a).attr('href') || '').trim();
+      if (!h || h.startsWith('#') || h.startsWith('javascript:')) return;
+      if (h.startsWith('/') || h.includes(hostname)) internalLinksCount++;
+      else if (h.startsWith('http')) externalLinksCount++;
+    });
+
+    const aioSignals = {
+      tables: $('table').length,
+      ordered_lists: $('ol').length,
+      unordered_lists: $('ul').length,
+      faq_blocks: $('details, [itemtype*="Question"], [itemtype*="FAQPage"], .faq, [id*="faq"]').length,
+      word_count: approxWordCount,
+      internal_links: internalLinksCount,
+      external_links: externalLinksCount,
+      has_viewport: !!$('meta[name="viewport"]').attr('content'),
+      has_canonical: !!rawCanonical,
+      has_meta_description: !!result.description
+    };
 
     result.live_signals = {
       schemas: [...new Set(detectedSchemas)],
@@ -336,6 +461,7 @@ export async function scrapeWebsiteMeta(url) {
       headings,
       landmarks,
       images: { with_alt: imagesWithAlt, without_alt: imagesWithoutAlt },
+      aio_signals: aioSignals,
       content_snippet: cleanText
     };
     // -----------------------------------------
