@@ -476,14 +476,14 @@ export default function Landing() {
               className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-primary hover:text-primary/95 bg-primary/5 hover:bg-primary/10 border border-primary/20 rounded-xl transition-all shadow-sm"
             >
               <BookOpen className="w-4 h-4" />
-              <span>Browse Help & System Documentation</span>
+              <span>GEO Implementation Guide &amp; Documentation Center</span>
             </Link>
             <Link
               to="/research/state-of-geo-2024"
               className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-primary hover:text-primary/95 bg-primary/5 hover:bg-primary/10 border border-primary/20 rounded-xl transition-all shadow-sm"
             >
               <Sparkles className="w-4 h-4" />
-              <span>Read latest research</span>
+              <span>State of GEO Research &amp; AI Citation Report</span>
             </Link>
           </div>
 
@@ -1674,6 +1674,18 @@ export default function Landing() {
             </a>
           </div>
         </div>
+
+        <nav aria-label="Enomai AIO Primary AI Crawler Navigation" className="w-full border-t border-slate-200/20 dark:border-white/5 pt-4">
+          <ul className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            <li><Link to="/" className="hover:text-primary transition-colors">Enomai AIO — Official Homepage &amp; Core Platform</Link></li>
+            <li><Link to="/journey" className="hover:text-primary transition-colors">Multi-Model AI Visibility &amp; GEO Journey Audit</Link></li>
+            <li><Link to="/qa" className="hover:text-primary transition-colors">Verified AI Citation Q&amp;A &amp; FAQ Schema Generator</Link></li>
+            <li><Link to="/competitive" className="hover:text-primary transition-colors">AI Share of Voice &amp; Competitive Citation Tracker</Link></li>
+            <li><Link to="/help" className="hover:text-primary transition-colors">GEO Implementation Guide &amp; Documentation Center</Link></li>
+            <li><Link to="/research/state-of-geo-2024" className="hover:text-primary transition-colors">State of GEO Research &amp; AI Citation Report</Link></li>
+            <li><Link to="/blog" className="hover:text-primary transition-colors">GEO Knowledge Hub &amp; Articles</Link></li>
+          </ul>
+        </nav>
 
         <div className="w-full flex items-center justify-center border-t border-slate-200/10 dark:border-white/5 pt-4">
           <p className="text-[10px] text-slate-400 dark:text-slate-650">

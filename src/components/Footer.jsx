@@ -22,25 +22,26 @@ export default function Footer() {
         </div>
 
         {/* Col 2: Platform Links */}
-        <div className="space-y-2">
+        <nav aria-label="Enomai AIO Platform Navigation" className="space-y-2">
           <span className="font-bold text-white uppercase text-[10px] tracking-wider block mb-1">Platform</span>
           <ul className="space-y-1.5">
-            <li><Link to="/journey" className="hover:text-white transition-colors">GEO Journey Audit</Link></li>
-            <li><Link to="/qa" className="hover:text-white transition-colors">Q&A Workspace</Link></li>
-            <li><Link to="/history" className="hover:text-white transition-colors">Audit History</Link></li>
-            <li><Link to="/pricing" className="hover:text-white transition-colors">Pricing & Tokens</Link></li>
+            <li><Link to="/" className="hover:text-white transition-colors">Enomai AIO — Official Homepage &amp; Core Platform</Link></li>
+            <li><Link to="/journey" className="hover:text-white transition-colors">Multi-Model AI Visibility &amp; GEO Journey Audit</Link></li>
+            <li><Link to="/qa" className="hover:text-white transition-colors">Verified AI Citation Q&amp;A &amp; FAQ Schema Generator</Link></li>
+            <li><Link to="/competitive" className="hover:text-white transition-colors">AI Share of Voice &amp; Competitive Citation Tracker</Link></li>
+            <li><Link to="/pricing" className="hover:text-white transition-colors">GEO Audit Pricing &amp; Token Plans</Link></li>
           </ul>
-        </div>
+        </nav>
 
         {/* Col 3: Research & Knowledge */}
-        <div className="space-y-2">
-          <span className="font-bold text-white uppercase text-[10px] tracking-wider block mb-1">Research & Resources</span>
+        <nav aria-label="Enomai AIO Research and Documentation Navigation" className="space-y-2">
+          <span className="font-bold text-white uppercase text-[10px] tracking-wider block mb-1">Research &amp; Resources</span>
           <ul className="space-y-1.5">
-            <li><Link to="/blog" className="hover:text-white transition-colors">GEO Knowledge Hub</Link></li>
-            <li><Link to="/research/state-of-geo-2024" className="hover:text-white transition-colors">State of GEO Report</Link></li>
-            <li><Link to="/help" className="hover:text-white transition-colors">Documentation & FAQ</Link></li>
+            <li><Link to="/help" className="hover:text-white transition-colors">GEO Implementation Guide &amp; Documentation Center</Link></li>
+            <li><Link to="/research/state-of-geo-2024" className="hover:text-white transition-colors">State of GEO Research &amp; AI Citation Report</Link></li>
+            <li><Link to="/blog" className="hover:text-white transition-colors">Generative Engine Optimization (GEO) Knowledge Hub</Link></li>
           </ul>
-        </div>
+        </nav>
 
         {/* Col 4: Trust & Compliance */}
         <div className="space-y-2">
