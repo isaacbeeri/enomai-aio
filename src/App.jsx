@@ -549,6 +549,7 @@ function App() {
                   <>
                     <Route path="/" element={<AuthenticatedLayout><Home /></AuthenticatedLayout>} />
                     <Route path="/journey" element={<AuthenticatedLayout><GEOJourney /></AuthenticatedLayout>} />
+                    <Route path="/competitive" element={<AuthenticatedLayout><CompetitiveMonitoring /></AuthenticatedLayout>} />
                       <Route path="/brand-safety" element={<AuthenticatedLayout><BrandSafetyScanner /></AuthenticatedLayout>} />
                     <Route path="/qa" element={<AuthenticatedLayout><GenerateQA /></AuthenticatedLayout>} />
                     <Route path="/history" element={<AuthenticatedLayout><HistoryPage /></AuthenticatedLayout>} />
