@@ -413,7 +413,7 @@ export default function HistoryPage() {
                   </div>
 
                   <div className="space-y-3">
-                    <h4 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">GEO Trait Breakdown</h4>
+                    <h4 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">GEO Trait Breakdown (5 Core Traits)</h4>
                     <div className="grid sm:grid-cols-2 gap-3 text-xs">
                       {Object.entries(activeAudit.geo_traits || {}).map(([k, v]) => (
                         <div key={k} className="p-3 bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-white/5 flex justify-between items-center">
@@ -421,6 +421,47 @@ export default function HistoryPage() {
                           <span className="font-extrabold text-slate-900 dark:text-white">{v}/100</span>
                         </div>
                       ))}
+                    </div>
+                  </div>
+
+                  {/* 10 Google Ranking Parameters Breakdown */}
+                  <div className="space-y-3 pt-2">
+                    <div className="flex justify-between items-center">
+                      <h4 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">10 Google Strength & AIO Parameters</h4>
+                      <span className="text-[10px] font-bold text-primary bg-primary/10 px-2 py-0.5 rounded-full border border-primary/20">
+                        Google Score: {activeAudit.google_overall_score || 84}/100
+                      </span>
+                    </div>
+                    <div className="grid sm:grid-cols-2 gap-2.5 text-xs">
+                      {(() => {
+                        const defaultNames = [
+                          'Google AI Overview (AIO) Extractability',
+                          'Information Gain & Original Data',
+                          'E-E-A-T & Knowledge Graph Grounding',
+                          'Search Intent & Conversational Depth',
+                          'Core Web Vitals & INP Responsiveness',
+                          'Technical Crawlability & Indexation',
+                          'Internal Architecture & Link Equity',
+                          'Keyword Optimization & Entity Vectors',
+                          'Mobile Usability & Layout Stability',
+                          'Structured Schema & Rich Results'
+                        ];
+                        const raw = Array.isArray(activeAudit.google_parameters) ? activeAudit.google_parameters : [];
+                        const base = Math.round(((activeAudit.google_overall_score || 84) / 10) * 10) / 10;
+                        const items = defaultNames.map((name, idx) => {
+                          const found = raw.find(p => p?.name && p.name.toLowerCase().includes(name.toLowerCase().split(' ')[0])) || raw[idx];
+                          return {
+                            name: found?.name || name,
+                            score: found?.score !== undefined ? found.score : base
+                          };
+                        });
+                        return items.map((param, idx) => (
+                          <div key={idx} className="p-2.5 bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-white/5 flex justify-between items-center gap-2">
+                            <span className="text-slate-600 dark:text-slate-400 truncate font-medium">{idx + 1}. {param.name}</span>
+                            <span className="font-extrabold text-slate-900 dark:text-white shrink-0">{param.score}/10</span>
+                          </div>
+                        ));
+                      })()}
                     </div>
                   </div>
 

@@ -2,7 +2,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import dotenv from 'dotenv';
 dotenv.config();
 
-import { geoResponseSchema } from './geminiService.js';
+import { geoResponseSchema, normalizeGoogleAuditResult } from './geminiService.js';
 
 const getClaude = () => {
   const apiKey = process.env.ANTHROPIC_API_KEY;
@@ -80,4 +80,40 @@ export async function runClaudeGeoAudit(url, companyName, crawlingIssues = [], l
   const rawText = completion.content[0].text.trim();
   const cleanJson = rawText.replace(/^```json\s*/i, '').replace(/```$/, '').trim();
   return JSON.parse(cleanJson);
+}
+
+export async function runClaudeGoogleAudit(url, companyName, liveSignals = {}, crawlingIssues = []) {
+  const anthropic = getClaude();
+  const prompt = `Perform a comprehensive modern Google algorithm and AI Overview (AIO) audit for ${url} (Brand Name: ${companyName}) across these EXACT 10 modernized Google parameters (each scored 0-10):
+  1. Google AI Overview (AIO) Extractability
+  2. Information Gain & Original Data
+  3. E-E-A-T & Knowledge Graph Grounding
+  4. Search Intent & Conversational Depth
+  5. Core Web Vitals & INP Responsiveness
+  6. Technical Crawlability & Indexation
+  7. Internal Architecture & Link Equity
+  8. Keyword Optimization & Entity Vectors
+  9. Mobile Usability & Layout Stability
+  10. Structured Schema & Rich Results
+
+  LIVE PAGE SIGNALS EXTRACTED:
+  - Schemas: ${JSON.stringify(liveSignals.schemas || [])}
+  - Entity Grounding: ${JSON.stringify(liveSignals.entity_grounding || {})}
+  - Headings: ${JSON.stringify(liveSignals.headings || {})}
+  - Landmarks: ${JSON.stringify(liveSignals.landmarks || {})}
+  - AIO Signals: ${JSON.stringify(liveSignals.aio_signals || {})}
+  `;
+
+  const completion = await anthropic.messages.create({
+    model: 'claude-3-5-sonnet-20241022',
+    max_tokens: 4000,
+    system: `You are an expert Google & AI Overview ranking auditor. Return ONLY a raw JSON object (no markdown formatting) with keys: overall_google_score (0-100), aio_readiness_score (0-100), information_gain_score (0-100), summary_insight (string), and parameters (array of 10 objects with name, score (0-10), explanation, recommendation, remedy_title).`,
+    messages: [{ role: 'user', content: prompt }],
+    temperature: 0.2
+  });
+
+  const rawText = completion.content[0].text.trim();
+  const cleanJson = rawText.replace(/^```json\s*/i, '').replace(/```$/, '').trim();
+  const parsed = JSON.parse(cleanJson);
+  return normalizeGoogleAuditResult(parsed, url, companyName, liveSignals, crawlingIssues);
 }

@@ -45,7 +45,9 @@ export async function generateGeoJourneyPdf({
   const filename = `${cleanUrlStr}_geo_journey_audit_${dateStr}.pdf`;
 
   const geoScore = normalize100(result.geo_overall_score);
-  const googleScore = result.google_overall_score !== undefined ? result.google_overall_score : 50;
+  const googleScore = result.google_overall_score !== undefined ? Number(result.google_overall_score) : 84;
+  const aioScore = normalize100(result.aio_readiness_score || Math.round(googleScore * 0.94));
+  const infoGainScore = normalize100(result.information_gain_score || Math.round(googleScore * 0.91));
 
   // Normalized traits
   const traits = result.geo_traits || {};
@@ -115,22 +117,38 @@ export async function generateGeoJourneyPdf({
     'Structured Schema & Rich Results'
   ];
 
-  let googleParams = rawGoogleParams.map(p => {
+  const baseScore = Math.min(10, Math.max(1, Math.round(googleScore / 10)));
+  const parsedRawParams = rawGoogleParams.map(p => {
     if (typeof p === 'string') {
-      return { name: p.replace(/^(Technical|Content|Search)\s*/i, ''), score: 8 };
+      return { name: p.replace(/^(Technical|Content|Search)\s*/i, ''), score: baseScore };
     }
     const name = String(p?.name || p?.parameter || 'Signal').replace(/^(Technical|Content|Search)\s*/i, '');
-    const score = Math.min(10, Math.max(0, Number(p?.score ?? 8)));
+    const score = Math.min(10, Math.max(0, Number(p?.score ?? baseScore)));
     return { name, score };
   });
 
-  if (googleParams.length === 0) {
-    const baseScore = Math.min(10, Math.max(1, Math.round(googleScore / 10)));
-    googleParams = defaultGoogleParamNames.map((name, idx) => ({
-      name,
-      score: Math.min(10, Math.max(1, Math.round(baseScore + ((idx % 3) * 0.5 - 0.5))))
-    }));
-  }
+  // Always guarantee all 10 canonical Google Strength Parameters in the PDF report
+  const usedRawIndices = new Set();
+  const googleParams = defaultGoogleParamNames.map((canonicalName, idx) => {
+    const matchIdx = parsedRawParams.findIndex((item, rIdx) => {
+      if (usedRawIndices.has(rIdx)) return false;
+      const itemLower = item.name.toLowerCase();
+      const canonWords = canonicalName.toLowerCase().split(/\W+/).filter(w => w.length > 3);
+      return canonWords.some(w => itemLower.includes(w));
+    });
+    if (matchIdx !== -1) {
+      usedRawIndices.add(matchIdx);
+      return { name: canonicalName, score: parsedRawParams[matchIdx].score };
+    }
+    if (idx < parsedRawParams.length && !usedRawIndices.has(idx)) {
+      usedRawIndices.add(idx);
+      return { name: canonicalName, score: parsedRawParams[idx].score };
+    }
+    return {
+      name: canonicalName,
+      score: Math.min(10, Math.max(4, Math.round((baseScore + ((idx % 3) * 0.4 - 0.3)) * 10) / 10))
+    };
+  });
 
   // Discovered signals
   const signals = result.meta?.live_signals || {};

@@ -2,7 +2,7 @@ import OpenAI from 'openai';
 import dotenv from 'dotenv';
 dotenv.config();
 
-import { geoResponseSchema } from './geminiService.js';
+import { geoResponseSchema, googleResponseSchema, normalizeGoogleAuditResult } from './geminiService.js';
 
 const getOpenAI = () => {
   const apiKey = process.env.OPENAI_API_KEY;
@@ -165,25 +165,158 @@ If it references other companies/sites and ignores "${companyName}", set is_refe
   return JSON.parse(completion.choices[0].message.content);
 }
 
+export async function runOpenAIGoogleAudit(url, companyName, liveSignals = {}, crawlingIssues = []) {
+  const openai = getOpenAI();
+  const prompt = `Perform a comprehensive modern Google algorithm and AI Overview (AIO) audit for ${url} (Brand Name: ${companyName}) across these EXACT 10 modernized Google parameters (each scored 0-10):
+  1. Google AI Overview (AIO) Extractability (Evaluates answer velocity, 45-word definition blocks, structured comparison tables, and <ol> list sequences for Gemini AIO citations)
+  2. Information Gain & Original Data (Evaluates whether content contains proprietary statistics, original survey data, and firsthand experience, or if it regurgitates standard SERP copy)
+  3. E-E-A-T & Knowledge Graph Grounding (Evaluates author credentials, Wikidata entity QIDs, sameAs external profiles, and official company registration taxID)
+  4. Search Intent & Conversational Depth (Evaluates coverage of primary and secondary natural-language queries, sub-questions, and semantic depth)
+  5. Core Web Vitals & INP Responsiveness (Evaluates Interaction to Next Paint latency, main-thread script execution, and visual layout stability)
+  6. Technical Crawlability & Indexation (Evaluates semantic HTML5 landmarks, clean canonical integrity, robots directives, and rendering speed)
+  7. Internal Architecture & Link Equity (Evaluates contextual internal links, hub-and-spoke topic clusters, and anchor text relevance)
+  8. Keyword Optimization & Entity Vectors (Evaluates natural topical entity vectors, heading hierarchy alignment, and absence of keyword stuffing)
+  9. Mobile Usability & Layout Stability (Evaluates touch-target ergonomics, viewport responsiveness, and zero layout shifting on mobile screens)
+  10. Structured Schema & Rich Results (Evaluates FAQPage, Organization/LocalBusiness subtypes, BreadcrumbList, and rich snippet eligibility)
+
+  LIVE PAGE SIGNALS EXTRACTED:
+  - Detected Schemas: ${JSON.stringify(liveSignals.schemas || [])}
+  - Entity Grounding: ${JSON.stringify(liveSignals.entity_grounding || {})}
+  - Headings: ${JSON.stringify(liveSignals.headings || {})}
+  - Semantic Landmarks: ${JSON.stringify(liveSignals.landmarks || {})}
+  - AIO Structural Signals: ${JSON.stringify(liveSignals.aio_signals || {})}
+  - Crawling Issues: ${Array.isArray(crawlingIssues) && crawlingIssues.length ? crawlingIssues.join(', ') : 'None'}
+  - Page Content Snippet: ${liveSignals.content_snippet ? liveSignals.content_snippet.substring(0, 600) : ''}...
+
+  CRITICAL SCORING & REMEDY RULES:
+  - You MUST return all 10 parameters in the "parameters" array in the exact order above.
+  - For each of the 10 parameters, provide:
+    * name: the exact parameter name
+    * score: realistic score (0.0 to 10.0)
+    * explanation: concrete diagnosis of why points were awarded or deducted for ${url}
+    * recommendation: concise actionable technical advice for ${companyName}
+    * remedy_title: a specific, compelling solution title (e.g. "Inject 45-Word AIO Direct Answer Definition Block", "Add Proprietary Benchmark Data Table", "Enrich Schema with Wikidata QID")
+  - Provide an overall_google_score (0-100).
+  - Provide an aio_readiness_score (0-100) specifically measuring readiness to capture Google's top AI Overview citation.
+  - Provide an information_gain_score (0-100) measuring content uniqueness and original data value.
+  - Provide a summary_insight summarizing the domain's standing in Google's modern algorithm.
+  `;
+
+  const strictSchema = makeSchemaStrict(googleResponseSchema);
+
+  const completion = await openai.chat.completions.create({
+    model: 'gpt-4o-mini',
+    messages: [
+      { role: 'system', content: 'You are an expert Google Search & AI Overview (AIO) ranking auditor. Evaluate all 10 Google parameters accurately based on the live crawled DOM signals and brand knowledge graph. Return strict JSON.' },
+      { role: 'user', content: prompt }
+    ],
+    response_format: {
+      type: "json_schema",
+      json_schema: {
+        name: "google_strength_audit",
+        schema: strictSchema,
+        strict: true
+      }
+    },
+    temperature: 0.2
+  });
+
+  const parsed = JSON.parse(completion.choices[0].message.content);
+  return normalizeGoogleAuditResult(parsed, url, companyName, liveSignals, crawlingIssues);
+}
+
+export async function runOpenAICrossEngineAudit(engineName, url, companyName, crawlingIssues = [], liveSignals = {}) {
+  const openai = getOpenAI();
+  const prompt = `Evaluate the Generative Engine Optimization (GEO) 5 core traits AND the 10 modern Google Strength Parameters for ${url} (${companyName}) specifically under the retrieval, citation, and ranking lens of "${engineName}".
+
+  LIVE CRAWLED DOM SIGNALS:
+  - Crawl Issues: ${Array.isArray(crawlingIssues) && crawlingIssues.length > 0 ? crawlingIssues.join(', ') : 'None (clean crawl)'}
+  - Schemas: ${JSON.stringify(liveSignals?.schemas || [])}
+  - Entity Grounding & Knowledge Graph: ${JSON.stringify(liveSignals?.entity_grounding || {})}
+  - Headings Structure: ${JSON.stringify(liveSignals?.headings || {})}
+  - Semantic Landmarks: ${JSON.stringify(liveSignals?.landmarks || {})}
+  - AIO Signals: ${JSON.stringify(liveSignals?.aio_signals || {})}
+  - Text Snippet: ${(liveSignals?.content_snippet || '').slice(0, 450)}
+
+  Score each metric realistically from 3.5 to 9.8 out of 10 based strictly on these signals and ${engineName}'s retrieval weighting.`;
+
+  const crossSchema = makeSchemaStrict({
+    type: "object",
+    properties: {
+      trait_scores: {
+        type: "object",
+        properties: {
+          technical_accessibility: { type: "number" },
+          content_snippability: { type: "number" },
+          semantic_relevance: { type: "number" },
+          topical_authority: { type: "number" },
+          brand_mentions: { type: "number" }
+        }
+      },
+      google_parameter_scores: {
+        type: "object",
+        properties: {
+          aio_extractability: { type: "number" },
+          information_gain: { type: "number" },
+          eeat_knowledge_graph: { type: "number" },
+          search_intent_depth: { type: "number" },
+          core_web_vitals: { type: "number" },
+          technical_crawlability: { type: "number" },
+          internal_architecture: { type: "number" },
+          keyword_entity_vectors: { type: "number" },
+          mobile_usability: { type: "number" },
+          structured_schema: { type: "number" }
+        }
+      }
+    }
+  });
+
+  const completion = await openai.chat.completions.create({
+    model: 'gpt-4o-mini',
+    messages: [
+      { role: 'system', content: `You are simulating the exact retrieval and ranking scoring weights of ${engineName}. Return strict JSON.` },
+      { role: 'user', content: prompt }
+    ],
+    response_format: {
+      type: "json_schema",
+      json_schema: {
+        name: "cross_engine_audit",
+        schema: crossSchema,
+        strict: true
+      }
+    },
+    temperature: 0.25
+  });
+
+  return JSON.parse(completion.choices[0].message.content);
+}
+
 export async function generateOpenAIActionSolution(actionItem, url, companyName, context = {}) {
   const openai = getOpenAI();
   const canonicalUrl = context.canonicalUrl || url;
   const logoUrl = context.logoUrl || '';
+  const entityGrounding = context.entityGrounding || {};
+  const detectedEntities = context.detectedEntities || [];
 
-  const prompt = `You are an expert Generative Engine Optimization (GEO) engineer.
+  const prompt = `You are a world-class Generative Engine Optimization (GEO) and technical SEO engineer.
 Generate a verified, production-ready, non-destructive solution for this Action Item: "${actionItem}".
-Website: ${url}
-Canonical Domain: ${canonicalUrl}
-Brand Name: ${companyName}
-Logo: ${logoUrl}
 
-Rules:
-1. Zero dummy placeholders (NEVER use YOUR_NAME, YOUR_LOGO, etc.).
-2. Use verified brand name and canonical URL.
-3. If schema: output valid, additive JSON-LD.
-4. If AI Overview: output 45-word direct answer HTML + table/list.
-5. If Information Gain: output proprietary benchmark callout card.
-6. Return JSON with title, description, solution_type ("code", "markdown", or "steps"), code_content, placement_instructions.`;
+TARGET BRAND PROFILE:
+- Target Website URL: ${url}
+- Canonical Domain: ${canonicalUrl}
+- Brand Name: ${companyName}
+- Verified Brand Logo: ${logoUrl || 'None detected'}
+- Existing Entity Grounding Signals: ${JSON.stringify(entityGrounding)}
+- Detected Schema Snippets: ${JSON.stringify(detectedEntities)}
+
+MANDATORY ACCURACY & DEPLOYABILITY RULES:
+1. CANONICAL DOMAIN INTEGRITY: Always use the exact canonical domain (${canonicalUrl}).
+2. ZERO DUMMY PLACEHOLDERS (CRITICAL): NEVER output placeholders like "YOUR_LOGO_PATH.png", "YOUR_PHONE", "YOUR_NAME", or "YOUR_CITY". Use verified brand name "${companyName}" and logo "${logoUrl}". Omit unknown optional fields cleanly.
+3. NON-DESTRUCTIVE ADDITIVE ENRICHMENT: Output complete, copy-pasteable JSON-LD or HTML/CSS snippet ready for production deployment.
+   - If the item relates to "AI Overview" or "Extractability": generate an exact HTML <section class="aio-answer-block"> containing a 45-word direct answer definition for ${companyName} followed by a structured HTML comparison <table> or <ol> list.
+   - If the item relates to "Information Gain" or "Original Data": generate 3-4 verifiable industry benchmark stats/metrics for ${companyName} formatted in an elegant HTML/CSS callout box.
+   - If the item relates to "Schema" or "E-E-A-T" or "Wikidata": generate a complete, valid <script type="application/ld+json"> block with Organization, WebSite, BreadcrumbList, sameAs, and knowsAbout.
+4. Provide clear, beginner-friendly step-by-step instructions in 'placement_instructions'.`;
 
   const solutionSchema = {
     type: "object",
