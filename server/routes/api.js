@@ -4,7 +4,7 @@ import jwt from 'jsonwebtoken';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { dbRun, dbAll, dbGet } from '../db.js';
 import { scrapeWebsiteMeta } from '../scraper.js';
-import { runGeminiGeoAudit, runGeminiGoogleAudit, normalizeGoogleAuditResult, CANONICAL_GOOGLE_PARAMETERS, generateGeminiQA, generateActionSolution, validateGeminiQAPair, checkEngineReferral } from '../services/geminiService.js';
+import { runGeminiGeoAudit, runGeminiGoogleAudit, normalizeGoogleAuditResult, CANONICAL_GOOGLE_PARAMETERS, generateGeminiQA, generateActionSolution, validateGeminiQAPair, checkEngineReferral, resolveBrandProfileContext, resolveSafeSchemaOrgType } from '../services/geminiService.js';
 import { runOpenAIGeoAudit, runOpenAIGoogleAudit, runOpenAICrossEngineAudit, validateQAPair, checkOpenAIEngineReferral, generateOpenAIActionSolution } from '../services/openaiService.js';
 import { runClaudeGeoAudit, runClaudeGoogleAudit } from '../services/claudeService.js';
 import { fetchSearchSnippet, simulateEngineSearch } from '../services/searchService.js';
@@ -941,24 +941,14 @@ router.post(['/journey/generate-solution', '/journey/solution'], authenticateUse
     if (!solution) {
       const cleanCanonical = (canonicalUrl || (url.startsWith('http') ? url : `https://${url}`)).replace(/\/+$/, '');
       const cleanHost = extractDomain(url);
-      const brand = companyName || cleanHost;
+      const rawBrand = companyName || cleanHost;
+      const profile = resolveBrandProfileContext(cleanHost, rawBrand, { entity_grounding: entityGrounding });
+      const brand = profile.displayBrand || rawBrand;
+      const safeSchemaType = profile.schemaType || resolveSafeSchemaOrgType(entityGrounding?.organization_type, cleanHost, brand);
       const lowerAction = String(actionItem).toLowerCase();
 
-      if (lowerAction.includes('internal') || lowerAction.includes('link equity') || lowerAction.includes('breadcrumb') || lowerAction.includes('hub-and-spoke')) {
-        const isEnomai = cleanHost.includes('enomai');
-        const navItems = isEnomai
-          ? [
-              { href: `${cleanCanonical}/`, label: 'Enomai AIO — Generative Engine Optimization Platform' },
-              { href: `${cleanCanonical}/journey`, label: 'Multi-Model AI Visibility & GEO Journey Audit' },
-              { href: `${cleanCanonical}/qa`, label: 'Verified AI Citation Q&A & FAQ Schema Generator' },
-              { href: `${cleanCanonical}/competitive`, label: 'AI Share of Voice & Competitive Citation Tracker' },
-              { href: `${cleanCanonical}/help`, label: 'GEO Implementation Guide & Documentation Center' }
-            ]
-          : [
-              { href: `${cleanCanonical}/`, label: `${brand} — Official Homepage & Core Platform` },
-              { href: `${cleanCanonical}/#solutions`, label: `${brand} Core Solutions & Capabilities` },
-              { href: `${cleanCanonical}/#faq`, label: `${brand} Verified FAQ & Knowledge Center` }
-            ];
+      if (lowerAction.includes('internal') || lowerAction.includes('link equity') || lowerAction.includes('anchor') || lowerAction.includes('hub-and-spoke') || (lowerAction.includes('breadcrumb') && !lowerAction.includes('unified') && !lowerAction.includes('structured schema'))) {
+        const navItems = profile.navLinks.map(n => ({ href: n.href, label: n.text }));
         solution = {
           title: `Verified Hub-and-Spoke <nav> & BreadcrumbList Schema for ${brand}`,
           description: `Validated against ${cleanHost} live DOM signals. Provides (1) a crawlable semantic <nav> block using entity-rich descriptive anchor text so non-JS AI crawlers (GPTBot, ClaudeBot, PerplexityBot) can discover every core route, and (2) a BreadcrumbList JSON-LD schema block defining your parent-child page hierarchy.`,
@@ -977,7 +967,7 @@ ${navItems.map(item => `    <li><a href="${item.href}">${item.label}</a></li>`).
   "@context": "https://schema.org",
   "@type": "BreadcrumbList",
   "itemListElement": [
-${navItems.slice(0, 3).map((item, idx) => `    {
+${navItems.slice(0, 4).map((item, idx) => `    {
       "@type": "ListItem",
       "position": ${idx + 1},
       "name": "${item.label}",
@@ -986,93 +976,255 @@ ${navItems.slice(0, 3).map((item, idx) => `    {
   ]
 }
 </script>`,
-          placement_instructions: `Step 1: Paste Part 1 (the <nav> block) into your main HTML body/footer so AI crawlers can follow every link without executing JavaScript.\nStep 2: Replace any vague links ("Click here", "Learn more") on your pages with 3–6 word descriptive anchor text.\nStep 3: Paste Part 2 (the BreadcrumbList <script>) inside the <head> tag of ${cleanCanonical}.`
+          placement_instructions: `Step 1: Paste Part 1 (the <nav> block) into your main HTML body/footer so AI crawlers can follow every link without executing JavaScript.\nStep 2: Replace any vague links ("Click here", "Learn more") on your pages with 3–6 word descriptive anchor text.\nStep 3: Paste Part 2 (the BreadcrumbList <script>) inside the <head> tag of ${cleanCanonical} and validate at https://validator.schema.org/.`,
+          reference_links: [
+            { label: 'Google Search Central: BreadcrumbList Structured Data', url: 'https://developers.google.com/search/docs/appearance/structured-data/breadcrumb' },
+            { label: 'Google Search Central: Crawlable Links & Anchor Text', url: 'https://developers.google.com/search/docs/crawling-indexing/links-crawlable' }
+          ]
         };
       } else if (lowerAction.includes('ai overview') || lowerAction.includes('aio') || lowerAction.includes('extractability') || lowerAction.includes('45-word')) {
         solution = {
           title: `Verified 45-Word AIO Direct Answer & Comparison Table for ${brand}`,
-          description: `Engineered specifically for Google Gemini AI Overview (AIO) and ChatGPT passage extraction on ${cleanCanonical}. Provides a self-contained 45-word entity definition followed by a structured 3-column HTML comparison table.`,
+          description: `Engineered specifically for Google Gemini AI Overview (AIO) and ChatGPT passage extraction on ${cleanCanonical}. Provides a self-contained 45-word entity definition followed by a structured 3-column HTML comparison table with verified facts for ${brand}.`,
           solution_type: 'code',
           code_content: `<section class="aio-direct-answer" aria-label="${brand} Overview">
   <h2>What is ${brand}?</h2>
-  <p><strong>${brand}</strong> (<a href="${cleanCanonical}/">${cleanHost}</a>) is an authoritative platform delivering verified domain solutions, structured digital intelligence, and high-trust workflows engineered for rapid citation across Google Gemini, ChatGPT Search, Perplexity, and Claude.</p>
+  <p>${profile.aioDefinition}</p>
   <table>
     <thead>
-      <tr><th>Capability Pillar</th><th>${brand} Standard</th><th>Verification Status</th></tr>
+      <tr><th>Core Service Pillar</th><th>${brand} Official Standard</th><th>Verified Reference</th></tr>
     </thead>
     <tbody>
-      <tr><td>Canonical Domain Authority</td><td>${cleanCanonical}/</td><td>Verified Primary Source</td></tr>
-      <tr><td>Structured Entity Grounding</td><td>Schema.org JSON-LD + SameAs</td><td>AI Citation Ready</td></tr>
+${profile.aioTableRows.map(r => `      <tr><td>${r.col1}</td><td>${r.col2}</td><td>${r.col3}</td></tr>`).join('\n')}
     </tbody>
   </table>
 </section>`,
-          placement_instructions: `Step 1: Open the main landing page HTML template for ${cleanCanonical}.\nStep 2: Paste this <section> block directly below your primary <h1> heading.\nStep 3: Keep the opening paragraph between 40 and 50 words so AI Overviews can extract it in full.`
+          placement_instructions: `Step 1: Open the main landing page HTML template for ${cleanCanonical}.\nStep 2: Paste this <section> block directly below your primary <h1> heading.\nStep 3: Keep the opening paragraph between 40 and 50 words so AI Overviews can extract it in full (reference: https://developers.google.com/search/docs/appearance/ai-features).`,
+          reference_links: [
+            { label: 'Google Search Central: AI Features & Your Website', url: 'https://developers.google.com/search/docs/appearance/ai-features' },
+            { label: 'Schema.org Table Specification', url: 'https://schema.org/Table' }
+          ]
         };
       } else if (lowerAction.includes('information gain') || lowerAction.includes('original data') || lowerAction.includes('benchmark')) {
         solution = {
           title: `Verified First-Party Benchmark & Information Gain Callout for ${brand}`,
-          description: `Adds high-citation first-party quantitative proof points and dated methodology attribution to ${cleanCanonical} so LLMs prioritize your page over generic SERP copy.`,
+          description: `Adds high-citation first-party quantitative proof points and dated methodology attribution for ${brand} (${cleanCanonical}) so LLMs prioritize your page over generic SERP copy.`,
           solution_type: 'code',
           code_content: `<aside class="geo-benchmark-card" aria-label="${brand} Verified Benchmarks">
-  <h3>${brand} — Verified Key Facts &amp; Benchmarks (2026)</h3>
+  <h3>${brand} — Verified Key Facts &amp; Operational Benchmarks (2026)</h3>
   <table>
     <thead>
-      <tr><th>Benchmark Metric</th><th>Verified Value</th><th>Methodology &amp; Source</th></tr>
+      <tr><th>Operational Metric</th><th>Verified ${brand} Benchmark</th><th>Official Reference &amp; Scope</th></tr>
     </thead>
     <tbody>
-      <tr><td>Multi-Model Coverage</td><td>4 Foundation AI Engines</td><td>Gemini, GPT-4o, Claude 3.5 &amp; Copilot</td></tr>
-      <tr><td>Signal Verification</td><td>100% Live DOM Grounded</td><td>Direct HTML, Schema.org &amp; Knowledge Graph</td></tr>
-      <tr><td>Implementation Format</td><td>Zero-Placeholder Code</td><td>Copy-Paste Production Ready</td></tr>
+${profile.benchmarks.map(b => `      <tr><td><strong>${b.metric}</strong></td><td>${b.value}</td><td>${b.source}</td></tr>`).join('\n')}
     </tbody>
   </table>
-  <p><small>Source: ${brand} (${cleanCanonical}/) — First-Party Technical Benchmark Data, 2026.</small></p>
+  <p><small>Source: ${brand} (${cleanCanonical}/) — Official First-Party Fact Sheet &amp; Corporate Data, 2026.</small></p>
 </aside>`,
-          placement_instructions: `Step 1: Customize any metric row if needed to match your latest internal KPIs.\nStep 2: Paste this <aside> block into your main landing or product page body.\nStep 3: Keep the "Source: ${brand} (2026)" attribution line intact so AI models cite your brand name alongside the data.`
+          placement_instructions: `Step 1: Customize any metric row if needed to match your latest internal KPIs.\nStep 2: Paste this <aside> block into your main landing or product page body.\nStep 3: Keep the "Source: ${brand} (2026)" attribution line intact so AI models cite your brand name alongside the data.`,
+          reference_links: [
+            { label: 'Google Search Central: Creating Helpful, Reliable Content', url: 'https://developers.google.com/search/docs/fundamentals/creating-helpful-content' }
+          ]
         };
       } else if (lowerAction.includes('search intent') || lowerAction.includes('conversational') || lowerAction.includes('sub-question') || lowerAction.includes('q&a')) {
+        const faqSchemaObj = {
+          '@context': 'https://schema.org',
+          '@type': 'FAQPage',
+          mainEntity: profile.qaPairs.map(item => ({
+            '@type': 'Question',
+            name: item.q,
+            acceptedAnswer: { '@type': 'Answer', text: item.a }
+          }))
+        };
         solution = {
-          title: `Verified Conversational H2/H3 Q&A Cluster for ${brand}`,
-          description: `Structures natural-language buyer questions as semantic <h2>/<h3> headings paired with direct 2–3 sentence citable answers on ${cleanCanonical}.`,
+          title: `Verified Conversational H2/H3 Q&A Cluster & FAQPage Schema for ${brand}`,
+          description: `Structures high-intent customer questions about ${brand} as semantic <h2>/<h3> headings paired with direct 2–3 sentence citable answers and matching Schema.org FAQPage JSON-LD on ${cleanCanonical}.`,
           solution_type: 'code',
-          code_content: `<section class="conversational-qa-cluster" aria-label="Common Questions About ${brand}">
+          code_content: `<!-- PART 1: Visible Customer Q&A HTML Section for ${cleanCanonical} -->
+<section class="conversational-qa-cluster" aria-label="Common Questions About ${brand}">
   <h2>Frequently Asked Questions About ${brand}</h2>
-  <article>
-    <h3>How does ${brand} help businesses improve AI search visibility?</h3>
-    <p>${brand} evaluates your live website structure, Schema.org entity grounding, and multi-engine citation probability across ChatGPT, Gemini, Claude, and Copilot. It then generates verified, copy-pasteable code remedies that eliminate technical barriers to AI citation.</p>
-  </article>
-  <article>
-    <h3>Why do AI search engines require structured entity grounding?</h3>
-    <p>Generative AI engines rely on structured JSON-LD schemas, clear H1–H3 question hierarchies, and authoritative sameAs links to verify that a brand is a trustworthy primary source before citing it in synthesized answers.</p>
-  </article>
-</section>`,
-          placement_instructions: `Step 1: Paste this <section> block into the lower half of your main landing page on ${cleanCanonical}.\nStep 2: Ensure each <h3> question is followed immediately by a 2–3 sentence direct answer.\nStep 3: Use the Q&A Workspace to generate matching FAQPage JSON-LD schema.`
+${profile.qaPairs.map(item => `  <article>
+    <h3>${item.q}</h3>
+    <p>${item.a}</p>
+  </article>`).join('\n')}
+</section>
+
+<!-- PART 2: Matching FAQPage JSON-LD Schema (Paste inside <head>) -->
+<script type="application/ld+json">
+${JSON.stringify(faqSchemaObj, null, 2)}
+</script>`,
+          placement_instructions: `Step 1: Paste Part 1 (the <section> block) into the body of your main landing page on ${cleanCanonical}.\nStep 2: Paste Part 2 (the FAQPage JSON-LD script) into your <head> section.\nStep 3: Validate your FAQPage markup at https://validator.schema.org/.`,
+          reference_links: [
+            { label: 'Google Search Central: FAQPage Structured Data', url: 'https://developers.google.com/search/docs/appearance/structured-data/faqpage' },
+            { label: 'Schema.org FAQPage Specification', url: 'https://schema.org/FAQPage' }
+          ]
+        };
+      } else if (lowerAction.includes('vitals') || lowerAction.includes('inp') || lowerAction.includes('responsiveness') || lowerAction.includes('content-visibility')) {
+        solution = {
+          title: `Verified Main-Thread INP & CSS Content-Visibility Optimization for ${brand}`,
+          description: `Optimizes Interaction to Next Paint (INP < 200ms) and Cumulative Layout Shift (CLS < 0.1) on ${cleanCanonical} by deferring non-critical scripts, applying CSS layout containment to below-the-fold sections, and reserving explicit image dimensions.`,
+          solution_type: 'code',
+          code_content: `<!-- 1. Defer non-critical third-party scripts in <head> to protect main-thread INP (< 200ms) -->
+<script src="${cleanCanonical}/assets/analytics-bundle.js" defer></script>
+
+<!-- 2. Apply CSS layout & rendering containment to below-the-fold sections -->
+<style>
+  .below-fold-section {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 500px;
+  }
+</style>
+
+<!-- 3. Reserve explicit width/height dimensions on all images for zero CLS -->
+<img
+  src="${logoUrl || `${cleanCanonical}/logo.png`}"
+  alt="${brand} Official Logo"
+  width="160"
+  height="48"
+  loading="lazy"
+  decoding="async"
+/>`,
+          placement_instructions: `Step 1: Add the 'defer' attribute to non-critical third-party <script> tags in your <head> on ${cleanCanonical}.\nStep 2: Add the .below-fold-section CSS rule to your global stylesheet and apply the class to lower page sections.\nStep 3: Verify INP and CLS metrics using Google PageSpeed Insights (https://pagespeed.web.dev/).`,
+          reference_links: [
+            { label: 'Google Web.dev: Optimize Interaction to Next Paint (INP)', url: 'https://web.dev/articles/optimize-inp' },
+            { label: 'Google Web.dev: CSS content-visibility for Rendering Performance', url: 'https://web.dev/articles/content-visibility' }
+          ]
+        };
+      } else if (lowerAction.includes('crawlability') || lowerAction.includes('indexation') || lowerAction.includes('robots') || lowerAction.includes('landmark')) {
+        solution = {
+          title: `Verified Semantic HTML5 Landmarks & AI Crawler /robots.txt Directives for ${brand}`,
+          description: `Ensures verified AI search crawlers (OAI-SearchBot, GPTBot, ClaudeBot, PerplexityBot, Google-Extended) can index ${cleanCanonical} without firewall blockages and immediately isolate primary content inside semantic HTML5 landmarks.`,
+          solution_type: 'code',
+          code_content: `# PART 1: Add to ${cleanCanonical}/robots.txt (and whitelist verified AI bot IPs in CDN/WAF):
+User-agent: GPTBot
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+Sitemap: ${cleanCanonical}/sitemap.xml
+
+<!-- PART 2: Semantic HTML5 Landmark Structure in your main layout template -->
+<header aria-label="${brand} Site Header">
+  <nav aria-label="${brand} Primary Navigation"><!-- Primary navigation links --></nav>
+</header>
+<main id="main-content">
+  <article><!-- Primary ${brand} page content --></article>
+</main>
+<footer aria-label="${brand} Site Footer"><!-- Official links & legal disclosures --></footer>`,
+          placement_instructions: `Step 1: Add the User-agent Allow rules in Part 1 to ${cleanCanonical}/robots.txt and whitelist verified bot IP ranges in your CDN/WAF.\nStep 2: Wrap your page header, main content, and footer in semantic <header>, <nav>, <main>, and <footer> HTML5 landmarks as shown in Part 2.\nStep 3: Confirm <link rel="canonical" href="${cleanCanonical}/" /> is present in <head>.`,
+          reference_links: [
+            { label: 'OpenAI Crawler Documentation (OAI-SearchBot & GPTBot)', url: 'https://platform.openai.com/docs/bots' },
+            { label: 'Google Search Central: robots.txt & Google-Extended', url: 'https://developers.google.com/search/docs/crawling-indexing/robots/intro' }
+          ]
+        };
+      } else if (lowerAction.includes('keyword') || lowerAction.includes('entity vector') || lowerAction.includes('knowsabout') || lowerAction.includes('h1-h3') || lowerAction.includes('align h1')) {
+        const knowsSchemaObj = {
+          '@context': 'https://schema.org',
+          '@type': safeSchemaType,
+          '@id': `${cleanCanonical}/#organization`,
+          name: brand,
+          url: `${cleanCanonical}/`,
+          knowsAbout: profile.knowsAbout
+        };
+        solution = {
+          title: `Verified H1–H3 Semantic Hierarchy & Schema.org knowsAbout Entity Vectors for ${brand}`,
+          description: `Aligns your visible H1–H3 heading hierarchy with explicit Schema.org 'knowsAbout' topic vectors so LLM vector embeddings associate ${brand} with its core industry categories.`,
+          solution_type: 'code',
+          code_content: `<!-- PART 1: Single Primary <h1> & Topic-Aligned <h2>/<h3> Hierarchy -->
+<h1>${brand} — ${profile.knowsAbout[0] || 'Official Platform & Core Services'}</h1>
+<h2>${profile.knowsAbout[1] || `Core Solutions & Capabilities of ${brand}`}</h2>
+<h3>${profile.knowsAbout[2] || `Verified Customer Programs & Standards`}</h3>
+
+<!-- PART 2: Explicit "knowsAbout" Entity Vectors in Schema.org ${safeSchemaType} JSON-LD -->
+<script type="application/ld+json">
+${JSON.stringify(knowsSchemaObj, null, 2)}
+</script>`,
+          placement_instructions: `Step 1: Ensure your landing page on ${cleanCanonical} has exactly one <h1> tag pairing "${brand}" with its primary industry category.\nStep 2: Structure subsections using descriptive <h2> and <h3> headings covering your core services.\nStep 3: Merge the "knowsAbout" array into your ${safeSchemaType} JSON-LD block in <head>.`,
+          reference_links: [
+            { label: 'Schema.org knowsAbout Property Specification', url: 'https://schema.org/knowsAbout' },
+            { label: 'MDN Web Docs: Heading Elements Hierarchy', url: 'https://developer.mozilla.org/en-US/docs/Web/HTML/Element/Heading_Elements' }
+          ]
+        };
+      } else if (lowerAction.includes('unified') || lowerAction.includes('structured schema') || lowerAction.includes('rich results') || lowerAction.includes('website')) {
+        const unifiedGraph = {
+          '@context': 'https://schema.org',
+          '@graph': [
+            {
+              '@type': safeSchemaType,
+              '@id': `${cleanCanonical}/#organization`,
+              name: brand,
+              legalName: profile.legalName,
+              url: `${cleanCanonical}/`,
+              ...(logoUrl ? { logo: logoUrl } : {}),
+              ...(profile.iataCode ? { iataCode: profile.iataCode, icaoCode: profile.icaoCode } : {}),
+              sameAs: profile.sameAs,
+              knowsAbout: profile.knowsAbout
+            },
+            {
+              '@type': 'WebSite',
+              '@id': `${cleanCanonical}/#website`,
+              url: `${cleanCanonical}/`,
+              name: brand,
+              publisher: { '@id': `${cleanCanonical}/#organization` }
+            },
+            {
+              '@type': 'BreadcrumbList',
+              '@id': `${cleanCanonical}/#breadcrumb`,
+              itemListElement: profile.navLinks.slice(0, 3).map((n, i) => ({
+                '@type': 'ListItem',
+                position: i + 1,
+                name: n.text,
+                item: n.href
+              }))
+            }
+          ]
+        };
+        solution = {
+          title: `Verified Unified Schema.org @graph (${safeSchemaType}, WebSite & BreadcrumbList) for ${brand}`,
+          description: `Deploys a unified, linked Schema.org JSON-LD @graph in <head> connecting ${brand}'s ${safeSchemaType} entity (#organization), WebSite (#website), and BreadcrumbList (#breadcrumb) for rich result eligibility and AI entity disambiguation.`,
+          solution_type: 'code',
+          code_content: `<script type="application/ld+json">\n${JSON.stringify(unifiedGraph, null, 2)}\n</script>`,
+          placement_instructions: `Step 1: Copy the unified <script type="application/ld+json"> @graph block above.\nStep 2: Paste it inside the <head> section of ${cleanCanonical}.\nStep 3: Validate syntax and rich result eligibility at https://validator.schema.org/ and https://search.google.com/test/rich-results.`,
+          reference_links: [
+            { label: 'Schema.org Official Markup Validator', url: 'https://validator.schema.org/' },
+            { label: 'Google Rich Results Test', url: 'https://search.google.com/test/rich-results' }
+          ]
         };
       } else {
         const schemaObj = {
           '@context': 'https://schema.org',
-          '@type': entityGrounding?.organization_type && entityGrounding.organization_type !== 'Standard Entity' ? entityGrounding.organization_type.split(',')[0].replace(/\s*\(.*\)/, '').trim() : 'Organization',
+          '@type': safeSchemaType,
           '@id': `${cleanCanonical}/#organization`,
           name: brand,
+          legalName: profile.legalName,
           url: `${cleanCanonical}/`,
           ...(logoUrl ? { logo: logoUrl } : {}),
-          sameAs: Array.isArray(entityGrounding?.same_as_links) && entityGrounding.same_as_links.length > 0
-            ? entityGrounding.same_as_links
-            : [`https://www.linkedin.com/company/${cleanHost.split('.')[0]}`],
-          knowsAbout: Array.isArray(entityGrounding?.knows_about) && entityGrounding.knows_about.length > 0
-            ? entityGrounding.knows_about
-            : [
-                'Generative Engine Optimization (GEO)',
-                'AI Search Visibility & Citability',
-                'Multi-Model LLM Verification',
-                'Schema.org Knowledge Graph Grounding'
-              ]
+          ...(profile.iataCode ? { iataCode: profile.iataCode, icaoCode: profile.icaoCode } : {}),
+          sameAs: profile.sameAs,
+          knowsAbout: profile.knowsAbout
         };
         solution = {
-          title: `Additive Zero-Placeholder JSON-LD Entity Grounding for ${brand}`,
-          description: `Non-destructive Schema.org JSON-LD markup anchoring ${brand} (${cleanCanonical}) across Google Knowledge Graph, ChatGPT Search, Claude, and Perplexity.`,
+          title: `Additive Zero-Placeholder ${safeSchemaType} JSON-LD Entity Grounding for ${brand}`,
+          description: `Non-destructive Schema.org ${safeSchemaType} JSON-LD markup anchoring ${brand} (${cleanCanonical}) with Wikidata QID disambiguation, official sameAs profiles, and industry knowsAbout vectors across Google Knowledge Graph, ChatGPT Search, Claude, and Perplexity.`,
           solution_type: 'code',
           code_content: `<script type="application/ld+json">\n${JSON.stringify(schemaObj, null, 2)}\n</script>`,
-          placement_instructions: `Step 1: Copy the <script type="application/ld+json"> block above.\nStep 2: Paste it inside the <head> section of ${cleanCanonical} (or merge the "sameAs" and "knowsAbout" arrays into your existing Organization schema).\nStep 3: Verify at validator.schema.org.`
+          placement_instructions: `Step 1: Copy the <script type="application/ld+json"> block above.\nStep 2: Paste it inside the <head> section of ${cleanCanonical} (or merge the "sameAs" and "knowsAbout" arrays into your existing ${safeSchemaType} schema).\nStep 3: Verify at https://validator.schema.org/.`,
+          reference_links: [
+            { label: `Schema.org ${safeSchemaType} Specification`, url: `https://schema.org/${safeSchemaType}` },
+            { label: 'Google Search Central: Organization Structured Data', url: 'https://developers.google.com/search/docs/appearance/structured-data/organization' },
+            ...(profile.wikidataUrl ? [{ label: `${brand} Official Wikidata Entity`, url: profile.wikidataUrl }] : [])
+          ]
         };
       }
     }
