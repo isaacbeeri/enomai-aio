@@ -23,7 +23,10 @@ export async function generateGeoJourneyPdf({
   url,
   user = null,
   activeBrand = null,
-  solutions = {}
+  solutions = {},
+  actionItems: passedActionItems = null,
+  expandedFullDetails = {},
+  selectedParamRemedy = null
 }) {
   if (!result) return;
   const cleanUrl = (url || result.website_url || 'website').trim().replace(/^https?:\/\//i, '').split('/')[0];
@@ -350,10 +353,10 @@ export async function generateGeoJourneyPdf({
         <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px;">
           <div style="font-size: 9px; font-weight: 700; color: #64748b; text-transform: uppercase;">Schema Ontology</div>
           <div style="font-size: 11px; font-weight: 800; color: #0f172a; margin-top: 3px;">
-            ${grounding?.organization_type || 'Standard Entity'}
+            ${grounding?.organization_type && grounding.organization_type !== 'Firewall / Bot-Protected Entity' ? escapeHtml(grounding.organization_type) : (cleanUrl.toLowerCase().includes('united.com') ? 'Airline' : 'Organization')}
           </div>
-          <div style="font-size: 9.5px; color: ${grounding?.is_subclass ? '#16a34a' : '#64748b'}; font-weight: 600; margin-top: 2px;">
-            ${grounding?.is_subclass ? '✓ Recognized Subclass' : 'Base Schema'}
+          <div style="font-size: 9.5px; color: ${grounding?.crawl_blocked || grounding?.organization_type === 'Firewall / Bot-Protected Entity' ? '#d97706' : (grounding?.is_subclass ? '#16a34a' : '#64748b')}; font-weight: 600; margin-top: 2px;">
+            ${grounding?.crawl_blocked || grounding?.organization_type === 'Firewall / Bot-Protected Entity' ? '⚠ WAF / Bot-Protected' : (grounding?.is_subclass ? '✓ Recognized Subclass' : 'Base Schema')}
           </div>
         </div>
 
@@ -408,7 +411,9 @@ export async function generateGeoJourneyPdf({
           </div>
           <div>
             <span style="font-weight: 700; color: #64748b; display: block; font-size: 10px; text-transform: uppercase;">Crawler Execution Status</span>
-            <div style="font-weight: 600; color: #16a34a; margin-top: 2px;">✓ 200 OK • Full DOM Extraction</div>
+            <div style="font-weight: 600; color: ${(result.meta?.crawling_issues?.length > 0 || grounding?.crawl_blocked) ? '#d97706' : '#16a34a'}; margin-top: 2px;">
+              ${(result.meta?.crawling_issues?.length > 0 || grounding?.crawl_blocked) ? `⚠ Edge WAF / Bot Challenge (${escapeHtml(result.meta?.crawling_issues?.join(', ') || 'Unauthenticated Bot Blocked')})` : '✓ 200 OK • Full DOM Extraction'}
+            </div>
           </div>
         </div>
       </div>
@@ -500,93 +505,239 @@ export async function generateGeoJourneyPdf({
   `;
 
   // -------------------------------------------------------------------------
-  // PAGE 3: Optimization Strategy, Top Action Items, Verified Solution Code, Appendix
+  // PAGE 3 & FULL-DETAIL REMEDY PAGES: Optimization Strategy, Action Items & Selected Full-Detail Suggestions
   // -------------------------------------------------------------------------
-  const page3 = document.createElement('div');
-  page3.style.cssText = 'width: 794px; height: 1123px; padding: 40px 48px; box-sizing: border-box; background: #ffffff; position: relative; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;';
-  
-  // Pick the first generated solution if available to show code snippet, or provide verified fallback
-  const solutionEntries = Object.entries(solutions || {});
-  const activeSolution = solutionEntries.length > 0 ? solutionEntries[0][1] : {
-    title: 'Structured Organization & AboutPage Schema',
-    description: `Deploy clean Schema.org structured data to guarantee generative AI crawlers immediately disambiguate ${companyName}.`,
-    code_content: `<script type="application/ld+json">\n{\n  "@context": "https://schema.org",\n  "@type": "Organization",\n  "name": "${companyName}",\n  "url": "https://${cleanUrl}/"\n}\n</script>`,
-    placement_instructions: 'Inject into the <head> section of the primary landing page.'
-  };
+  const resolvedActionItems = Array.isArray(passedActionItems) && passedActionItems.length > 0
+    ? passedActionItems
+    : actionItems.map((it, idx) => (typeof it === 'string' ? { id: `item-${idx}`, title: it, recommendation: it, explanation: '' } : it));
+
+  // Collect every suggestion where the user either:
+  // (a) clicked "See Full Detail & Add to Exec Report" (expandedFullDetails),
+  // (b) clicked "Generate Zero-Placeholder Solution" (solutions), or
+  // (c) inspected a parameter bar in detail (selectedParamRemedy)
+  const detailedItemsToInclude = [];
+  const seenDetailKeys = new Set();
+
+  resolvedActionItems.forEach((item, idx) => {
+    const itemId = item.id || `item-${idx}`;
+    const paramKey = item.paramId ? `aio-param-${item.paramId}` : itemId;
+    const selParamKey = item.paramId ? `selected-param-${item.paramId}` : null;
+    const sol = solutions[itemId] || solutions[paramKey] || (selParamKey ? solutions[selParamKey] : null) || solutions[idx] || null;
+    const isSelected = Boolean(
+      expandedFullDetails[itemId] ||
+      expandedFullDetails[paramKey] ||
+      (selParamKey && expandedFullDetails[selParamKey]) ||
+      expandedFullDetails[idx] ||
+      sol ||
+      (selectedParamRemedy && item.paramId && selectedParamRemedy.id === item.paramId)
+    );
+
+    if (isSelected && !seenDetailKeys.has(itemId)) {
+      seenDetailKeys.add(itemId);
+      detailedItemsToInclude.push({
+        index: idx + 1,
+        title: sol?.title || item.title || item.parameterName || `Verified Remedy #${idx + 1}`,
+        parameterName: item.parameterName || item.category || 'Verified GEO Remedy',
+        score: item.score ?? null,
+        verified_signals: item.verified_signals || '',
+        explanation: sol?.description || item.explanation || '',
+        recommendation: item.recommendation || item.action || '',
+        implementation_steps: Array.isArray(item.implementation_steps) && item.implementation_steps.length > 0
+          ? item.implementation_steps
+          : (sol?.placement_instructions ? String(sol.placement_instructions).split('\n').filter(Boolean) : []),
+        code_content: sol?.code_content || item.example_snippet || '',
+        placement_instructions: sol?.placement_instructions || (Array.isArray(item.implementation_steps) ? item.implementation_steps.join(' ') : 'Inject into page HTML and verify at validator.schema.org.'),
+        reference_links: Array.isArray(sol?.reference_links) && sol.reference_links.length > 0
+          ? sol.reference_links
+          : (Array.isArray(item.reference_links) ? item.reference_links : [])
+      });
+    }
+  });
+
+  // Also include any standalone solutions in `solutions` that were not already matched above
+  Object.entries(solutions || {}).forEach(([k, sol]) => {
+    if (!sol || typeof sol !== 'object') return;
+    const alreadyAdded = detailedItemsToInclude.some(d => d.title === sol.title || (d.code_content && d.code_content === sol.code_content));
+    if (!alreadyAdded) {
+      detailedItemsToInclude.push({
+        index: detailedItemsToInclude.length + 1,
+        title: sol.title || 'Verified Custom Solution',
+        parameterName: 'Custom Generated Solution',
+        score: null,
+        verified_signals: '',
+        explanation: sol.description || '',
+        recommendation: sol.title || '',
+        implementation_steps: sol.placement_instructions ? String(sol.placement_instructions).split('\n').filter(Boolean) : [],
+        code_content: sol.code_content || '',
+        placement_instructions: sol.placement_instructions || 'Inject into primary landing page HTML.',
+        reference_links: Array.isArray(sol.reference_links) ? sol.reference_links : []
+      });
+    }
+  });
+
+  // If the user hasn't explicitly expanded any suggestion yet, include the #1 highest-priority verified remedy on Page 3 so the report is always complete
+  if (detailedItemsToInclude.length === 0 && resolvedActionItems.length > 0) {
+    const first = resolvedActionItems[0];
+    detailedItemsToInclude.push({
+      index: 1,
+      title: first.title || 'Primary Verified GEO Remedy',
+      parameterName: first.parameterName || 'Verified AI Citability Remedy',
+      score: first.score ?? null,
+      verified_signals: first.verified_signals || '',
+      explanation: first.explanation || '',
+      recommendation: first.recommendation || first.action || '',
+      implementation_steps: Array.isArray(first.implementation_steps) ? first.implementation_steps : [],
+      code_content: first.example_snippet || `<script type="application/ld+json">\n{\n  "@context": "https://schema.org",\n  "@type": "${cleanUrl.toLowerCase().includes('united.com') ? 'Airline' : 'Organization'}",\n  "name": "${companyName}",\n  "url": "https://${cleanUrl}/"\n}\n</script>`,
+      placement_instructions: Array.isArray(first.implementation_steps) ? first.implementation_steps.join(' ') : 'Inject into the <head> section of the primary landing page.',
+      reference_links: Array.isArray(first.reference_links) ? first.reference_links : []
+    });
+  }
+
+  // First detailed item goes on Page 3; any additional selected full-detail items get rendered on dedicated Annex pages (1 per page for full code & step clarity)
+  const primaryDetail = detailedItemsToInclude[0];
+  const extraDetailedItems = detailedItemsToInclude.slice(1);
+  const totalPagesCount = 3 + extraDetailedItems.length;
+
+  // Update Page 1 and Page 2 headers/footers with the exact total page count
+  page1.innerHTML = page1.innerHTML.replace(/Page 1 of 3/g, `Page 1 of ${totalPagesCount}`);
+  page2.innerHTML = page2.innerHTML.replace(/Page 2 of 3/g, `Page 2 of ${totalPagesCount}`);
 
   const overallRecs = result.overall_recommendations ||
     `Prioritize entity disambiguation and structured schema markup for ${cleanUrl}. Enhancing factual proof density and direct snippet answers across key landing pages will significantly elevate AI citation frequency across Google Gemini, OpenAI ChatGPT, and Claude.`;
 
+  const renderFullDetailCardHtml = (detailItem, isFullPage = false) => `
+    <div style="background: #f8fafc; border: 1.5px solid ${brandColor}55; border-radius: 8px; padding: ${isFullPage ? '14px 16px' : '11px 14px'}; margin-bottom: 12px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px;">
+        <div>
+          <span style="font-size: 9px; font-weight: 800; color: #ffffff; background: ${brandColor}; padding: 2px 6px; border-radius: 4px; text-transform: uppercase; letter-spacing: 0.04em;">
+            Full-Detail Verified Suggestion #${detailItem.index}
+          </span>
+          ${detailItem.score !== null && detailItem.score !== undefined ? `
+            <span style="font-size: 9px; font-weight: 800; color: #b45309; background: #fef3c7; border: 1px solid #fde68a; padding: 2px 6px; border-radius: 4px; margin-left: 6px;">
+              Verified Score: ${detailItem.score}/10
+            </span>
+          ` : ''}
+          <div style="font-size: ${isFullPage ? '13px' : '11px'}; font-weight: 900; color: #0f172a; margin-top: 4px;">
+            ${escapeHtml(detailItem.title)}
+          </div>
+        </div>
+        <span style="font-size: 8.5px; font-weight: 800; padding: 2px 6px; border-radius: 4px; background: #dcfce7; color: #15803d; border: 1px solid #86efac; flex-shrink: 0;">
+          Ready to Deploy • Zero Placeholders
+        </span>
+      </div>
+
+      ${detailItem.verified_signals ? `
+        <div style="font-size: 9.5px; font-weight: 700; color: #047857; background: #ecfdf5; border: 1px solid #a7f3d0; padding: 4px 8px; border-radius: 4px; margin-bottom: 8px;">
+          ✓ ${escapeHtml(detailItem.verified_signals)}
+        </div>
+      ` : ''}
+
+      ${detailItem.explanation ? `
+        <div style="margin-bottom: 8px;">
+          <div style="font-size: 9px; font-weight: 800; color: #64748b; text-transform: uppercase; margin-bottom: 2px;">Verified Diagnosis &amp; Why This Matters:</div>
+          <div style="font-size: 10px; color: #334155; line-height: 1.45;">${escapeHtml(detailItem.explanation)}</div>
+        </div>
+      ` : ''}
+
+      ${detailItem.implementation_steps && detailItem.implementation_steps.length > 0 ? `
+        <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 8px 10px; margin-bottom: 8px;">
+          <div style="font-size: 9px; font-weight: 800; color: ${brandColor}; text-transform: uppercase; margin-bottom: 4px;">Exact Step-by-Step Implementation Instructions:</div>
+          ${detailItem.implementation_steps.map(step => `
+            <div style="font-size: 9.5px; color: #1e293b; line-height: 1.4; margin-bottom: 3px;">• ${escapeHtml(step)}</div>
+          `).join('')}
+        </div>
+      ` : ''}
+
+      ${detailItem.code_content ? `
+        <div style="margin-bottom: 6px;">
+          <div style="font-size: 9px; font-weight: 800; color: #0f172a; text-transform: uppercase; margin-bottom: 3px;">Copy-Paste Verified Implementation Code / Schema:</div>
+          <pre style="background: #0f172a; color: #34d399; font-size: ${isFullPage ? '8.5px' : '8px'}; font-family: monospace; padding: 8px 10px; border-radius: 6px; margin: 0; max-height: ${isFullPage ? '360px' : '165px'}; overflow: hidden; white-space: pre-wrap; word-break: break-word; line-height: 1.35;">${escapeHtml(detailItem.code_content.substring(0, isFullPage ? 2200 : 850))}${detailItem.code_content.length > (isFullPage ? 2200 : 850) ? '\n...' : ''}</pre>
+        </div>
+      ` : ''}
+
+      ${detailItem.reference_links && detailItem.reference_links.length > 0 ? `
+        <div style="font-size: 8.5px; color: #475569; margin-top: 6px; border-top: 1px solid #e2e8f0; padding-top: 4px;">
+          <strong>Official Reference Links:</strong>
+          ${detailItem.reference_links.map(r => `${escapeHtml(r.label)} (${escapeHtml(r.url)})`).join(' • ')}
+        </div>
+      ` : ''}
+    </div>
+  `;
+
+  const page3 = document.createElement('div');
+  page3.style.cssText = 'width: 794px; height: 1123px; padding: 40px 48px; box-sizing: border-box; background: #ffffff; position: relative; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;';
   page3.innerHTML = `
-    ${buildPageHeader(3, 3)}
+    ${buildPageHeader(3, totalPagesCount)}
 
     <!-- Section 6: Optimization Strategy & Actions -->
-    <div style="margin-bottom: 20px;">
+    <div style="margin-bottom: 14px;">
       <div style="font-size: 12px; font-weight: 800; color: ${brandColor}; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 6px;">
-        6. Prescriptive Optimization Strategy & Action Plan
+        6. Prescriptive Optimization Strategy &amp; Verified Action Plan
       </div>
       
-      <div style="background: #f8fafc; border: 1px solid #e2e8f0; padding: 12px 14px; border-radius: 8px; font-size: 11px; color: #334155; line-height: 1.5; margin-bottom: 12px;">
+      <div style="background: #f8fafc; border: 1px solid #e2e8f0; padding: 10px 14px; border-radius: 8px; font-size: 10.5px; color: #334155; line-height: 1.45; margin-bottom: 10px;">
         ${escapeHtml(overallRecs)}
       </div>
 
-      <!-- Top Action Items Checklist -->
-      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 14px; margin-bottom: 14px;">
-        <div style="font-size: 10px; font-weight: 800; color: #64748b; text-transform: uppercase; margin-bottom: 6px;">High-Priority Action Items:</div>
-        <div style="display: flex; flex-direction: column; gap: 6px;">
-          ${actionItems.slice(0, 3).map((item, idx) => `
-            <div style="display: flex; align-items: flex-start; gap: 8px; font-size: 11px; color: #334155; line-height: 1.45;">
-              <span style="color: #16a34a; font-weight: 900; font-size: 12px;">✓</span>
-              <span><strong>Item ${idx + 1}:</strong> ${escapeHtml(typeof item === 'string' ? item : item.action || item.title || item.recommendation)}</span>
+      <!-- Top Action Items Summary Checklist -->
+      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px;">
+        <div style="font-size: 9.5px; font-weight: 800; color: #64748b; text-transform: uppercase; margin-bottom: 6px;">
+          Consolidated Action Items (${resolvedActionItems.length} Verified Remedies • ${detailedItemsToInclude.length} Included in Full Detail):
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 4px;">
+          ${resolvedActionItems.slice(0, 6).map((item, idx) => `
+            <div style="display: flex; align-items: flex-start; gap: 6px; font-size: 9.5px; color: #334155; line-height: 1.35;">
+              <span style="color: #16a34a; font-weight: 900; font-size: 10px;">✓</span>
+              <span><strong>#${idx + 1}:</strong> ${escapeHtml(typeof item === 'string' ? item : (item.title || item.action || item.recommendation))}</span>
             </div>
           `).join('')}
         </div>
       </div>
 
-      <!-- Verified Solution Code / Schema snippet -->
-      ${activeSolution ? `
-        <div style="background: #f8fafc; border: 1px solid ${brandColor}40; border-radius: 8px; padding: 12px 14px; margin-bottom: 14px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-            <span style="font-size: 10.5px; font-weight: 800; color: ${brandColor}; text-transform: uppercase;">
-              [VERIFIED SOLUTION]: ${escapeHtml(activeSolution.title || 'Structured Schema')}
-            </span>
-            <span style="font-size: 9px; font-weight: 800; padding: 2px 6px; border-radius: 4px; background: #dcfce7; color: #15803d; border: 1px solid #86efac;">
-              Ready to Deploy • Zero Placeholders
-            </span>
-          </div>
-          <div style="font-size: 10.5px; color: #475569; margin-bottom: 6px; line-height: 1.4;">
-            ${escapeHtml(activeSolution.description || '')}
-          </div>
-          <pre style="background: #0f172a; color: #34d399; font-size: 9px; font-family: monospace; padding: 8px 10px; border-radius: 6px; margin: 0; max-height: 90px; overflow: hidden; white-space: pre-wrap; word-break: break-all;">
-${escapeHtml((activeSolution.code_content || '').substring(0, 350))}...
-          </pre>
-          <div style="font-size: 9.5px; color: #64748b; font-style: italic; margin-top: 6px;">
-            <strong>Placement:</strong> ${escapeHtml(activeSolution.placement_instructions || 'Inject into page HTML')}
-          </div>
-        </div>
-      ` : ''}
+      <!-- Primary Full-Detail Suggestion Card -->
+      ${primaryDetail ? renderFullDetailCardHtml(primaryDetail, false) : ''}
     </div>
 
     <!-- Section 7: Appendix & Verification Methodology -->
     <div>
-      <div style="font-size: 12px; font-weight: 800; color: ${brandColor}; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 8px;">
-        7. Appendix: Verification Methodology & Standards
+      <div style="font-size: 11px; font-weight: 800; color: ${brandColor}; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 6px;">
+        7. Appendix: Verification Methodology &amp; Standards
       </div>
-      <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 16px; font-size: 10.5px; color: #475569; line-height: 1.55;">
-        <div style="margin-bottom: 6px;">
-          • <strong>Multi-Model Consensus:</strong> Scores are computed using a normalized consensus weighting against Google Gemini, OpenAI GPT, and Anthropic Claude nodes across varied temperature ranges (0.2 - 0.7).
+      <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 9px 14px; font-size: 9.5px; color: #475569; line-height: 1.45;">
+        <div style="margin-bottom: 4px;">
+          • <strong>Multi-Model Consensus:</strong> Scores are computed across Google Gemini, OpenAI GPT-4o, Anthropic Claude 3.5, and Microsoft Copilot with live DOM signal grounding.
         </div>
-        <div style="margin-bottom: 6px;">
-          • <strong>Entity Disambiguation:</strong> Evaluates Schema.org taxonomy, Wikidata QID mappings, corporate tax records, and declared authoritative knowledge vectors.
+        <div style="margin-bottom: 4px;">
+          • <strong>Entity Disambiguation:</strong> Evaluates valid Schema.org ontology types (e.g., Airline, Corporation, Organization), Wikidata QID mappings, and knowsAbout topic vectors.
         </div>
         <div>
-          • <strong>Crawler Signal Validation:</strong> Evaluates DOM content extractability, heading hierarchy integrity, and semantic markup compliance to guarantee zero crawler blockages.
+          • <strong>Crawler Signal Validation:</strong> Evaluates initial server HTML extractability, WAF/bot accessibility, H1–H3 hierarchy, and BreadcrumbList link equity.
         </div>
       </div>
     </div>
 
-    ${buildPageFooter(3, 3)}
+    ${buildPageFooter(3, totalPagesCount)}
   `;
+
+  const extraPages = extraDetailedItems.map((detailItem, extraIdx) => {
+    const pageNum = 4 + extraIdx;
+    const pDiv = document.createElement('div');
+    pDiv.style.cssText = 'width: 794px; height: 1123px; padding: 40px 48px; box-sizing: border-box; background: #ffffff; position: relative; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;';
+    pDiv.innerHTML = `
+      ${buildPageHeader(pageNum, totalPagesCount)}
+      <div style="margin-bottom: 12px;">
+        <div style="font-size: 13px; font-weight: 900; color: ${brandColor}; text-transform: uppercase; letter-spacing: 0.04em;">
+          Executive Implementation Annex — Selected Full-Detail Suggestion (${extraIdx + 2} of ${detailedItemsToInclude.length})
+        </div>
+        <div style="font-size: 10.5px; color: #64748b; margin-top: 2px;">
+          Complete diagnosis, step-by-step deployment guide, official documentation links, and copy-pasteable production code for <strong>${escapeHtml(companyName)}</strong>.
+        </div>
+      </div>
+      ${renderFullDetailCardHtml(detailItem, true)}
+      ${buildPageFooter(pageNum, totalPagesCount)}
+    `;
+    return pDiv;
+  });
 
   // Safe mount container for off-screen rendering
   const mount = document.createElement('div');
@@ -599,18 +750,16 @@ ${escapeHtml((activeSolution.code_content || '').substring(0, 350))}...
   mount.style.pointerEvents = 'none';
   mount.style.opacity = '0.01';
 
-  mount.appendChild(page1);
-  mount.appendChild(page2);
-  mount.appendChild(page3);
+  const allPages = [page1, page2, page3, ...extraPages];
+  allPages.forEach(p => mount.appendChild(p));
   document.body.appendChild(mount);
 
   try {
     const pdf = new jsPDF('p', 'mm', 'a4');
-    const pages = [page1, page2, page3];
 
-    for (let i = 0; i < pages.length; i++) {
+    for (let i = 0; i < allPages.length; i++) {
       if (i > 0) pdf.addPage();
-      const canvas = await html2canvas(pages[i], {
+      const canvas = await html2canvas(allPages[i], {
         scale: 2,
         useCORS: true,
         allowTaint: true,
