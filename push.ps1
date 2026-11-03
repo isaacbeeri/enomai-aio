@@ -15,7 +15,7 @@ cd $DestDir
 # Run Git status to ensure it is configured
 Write-Host "Triggering Git commit and push..." -ForegroundColor Cyan
 & "C:\Program Files\Git\cmd\git.exe" add .
-& "C:\Program Files\Git\cmd\git.exe" commit -m "feat(geo-journey): validated domain remedies, official reference links, and full-detail executive report annex"
+& "C:\Program Files\Git\cmd\git.exe" commit -m "chore(ui): remove Brand Safety Scanner tab and route"
 & "C:\Program Files\Git\cmd\git.exe" push origin main --force
 
 Write-Host "Sync complete! Google Cloud Build is now building the revision." -ForegroundColor Green
