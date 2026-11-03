@@ -647,7 +647,6 @@ export default function HelpPage() {
                 { id: 'section-paradigm', label: t.sections.platform.title, icon: Sparkles },
                 { id: 'section-traits', label: t.sections.traits.title, icon: Compass },
                 { id: 'section-journey', label: t.sections.journey.title, icon: Cpu },
-                { id: 'section-brandsafety', label: t.sections.brandSafety.title, icon: ShieldAlert },
                 { id: 'section-qa', label: t.sections.qaWorkspace.title, icon: BrainCircuit },
                 { id: 'section-competitive', label: t.sections.competitive.title, icon: Layers },
                 { id: 'section-reports', label: t.sections.reports.title, icon: FileText },
@@ -888,60 +887,6 @@ export default function HelpPage() {
                     Click <strong>Download Report (PDF)</strong> to instantly render an executive multi-page deliverable with exact A4 pagination, radar graphics, and complete UTF-8 Unicode support.
                   </p>
                 </div>
-              </div>
-            </div>
-          </section>
-
-          {/* --------------------------------------------------------------------- */}
-          {/* SECTION 4: BRAND SAFETY SCANNER & HALLUCINATION DEFENSE */}
-          {/* --------------------------------------------------------------------- */}
-          <section id="section-brandsafety" className="glass-panel rounded-3xl p-6 sm:p-8 space-y-6 scroll-mt-6 border border-slate-200 dark:border-white/10">
-            <div className="space-y-2">
-              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-primary uppercase tracking-widest">
-                <ShieldAlert className="w-3.5 h-3.5" />
-                Hallucination & Brand Equity Defense
-              </div>
-              <h2 className="text-2xl font-black text-slate-900 dark:text-white">
-                {t.sections.brandSafety.title}
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                When AI search engines lack structured facts about your business, they hallucinate. They invent pricing models, misquote return policies, or name your competitors. The Brand Safety Scanner detects and eliminates these risks.
-              </p>
-            </div>
-
-            {/* Infographic Slide 3 */}
-            <div className="rounded-2xl overflow-hidden border border-slate-200 dark:border-white/10 shadow-lg bg-slate-950/20">
-              <img 
-                src="/slide-3.png" 
-                alt="Generative Engine Optimization: Protect Your Brand Equity" 
-                className="w-full h-auto object-cover max-h-[340px]"
-              />
-            </div>
-
-            {/* 3-Step Scanner Architecture */}
-            <div className="grid sm:grid-cols-3 gap-4 text-xs">
-              <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
-                <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-bold">1</div>
-                <h4 className="font-bold text-slate-900 dark:text-white text-sm">Ground Truth Baseline</h4>
-                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                  The scanner scrapes authoritative facts directly from your website or lets you specify mission-critical facts (pricing, founding year, core features, locations).
-                </p>
-              </div>
-
-              <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
-                <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-bold">2</div>
-                <h4 className="font-bold text-slate-900 dark:text-white text-sm">Multi-Model Probing</h4>
-                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Simulated user questions are sent to isolated AI nodes (Gemini, ChatGPT, Claude) with neutral context to test if they answer truthfully or fabricate claims.
-                </p>
-              </div>
-
-              <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
-                <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-bold">3</div>
-                <h4 className="font-bold text-slate-900 dark:text-white text-sm">Data Void Elimination</h4>
-                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Every detected hallucination generates an instant Schema.org FAQPage JSON-LD snippet and prescriptive fix to lock in the true knowledge vector.
-                </p>
               </div>
             </div>
           </section>
@@ -1198,7 +1143,6 @@ export default function HelpPage() {
                 { id: 'all', label: 'All Questions' },
                 { id: 'Concepts & Fundamentals', label: 'Concepts & Fundamentals' },
                 { id: 'Scoring & Methodology', label: 'Scoring & Methodology' },
-                { id: 'Brand Safety & Hallucinations', label: 'Brand Safety & Hallucinations' },
                 { id: 'Technical Implementation', label: 'Technical Implementation' },
                 { id: 'Reports & Auditing', label: 'Reports & Auditing' },
                 { id: 'Account & Tokens', label: 'Account & Tokens' }

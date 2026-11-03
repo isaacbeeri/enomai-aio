@@ -25,7 +25,6 @@ import {
 import Home from './pages/Home';
 import GenerateQA from './pages/GenerateQA';
 import GEOJourney from './pages/GEOJourney';
-import BrandSafetyScanner from './pages/BrandSafetyScanner';
 import CompetitiveMonitoring from './pages/CompetitiveMonitoring';
 import HistoryPage from './pages/History';
 import APIKeysPage from './pages/API';
@@ -120,7 +119,6 @@ function AuthenticatedLayout({ children }) {
     { name: 'Home', path: '/', icon: LayoutDashboard },
     { name: 'Q&A Workspace', path: '/qa', icon: BrainCircuit },
     { name: 'GEO Journey', path: '/journey', icon: Compass },
-      { name: 'Brand Safety Scanner', path: '/brand-safety', icon: Shield },
     { name: 'Audit History', path: '/history', icon: History },
     { name: 'Research Report', path: '/research/state-of-geo-2024', icon: Sparkles },
     { name: 'Help & Docs', path: '/help', icon: HelpCircle },
@@ -550,7 +548,6 @@ function App() {
                     <Route path="/" element={<AuthenticatedLayout><Home /></AuthenticatedLayout>} />
                     <Route path="/journey" element={<AuthenticatedLayout><GEOJourney /></AuthenticatedLayout>} />
                     <Route path="/competitive" element={<AuthenticatedLayout><CompetitiveMonitoring /></AuthenticatedLayout>} />
-                      <Route path="/brand-safety" element={<AuthenticatedLayout><BrandSafetyScanner /></AuthenticatedLayout>} />
                     <Route path="/qa" element={<AuthenticatedLayout><GenerateQA /></AuthenticatedLayout>} />
                     <Route path="/history" element={<AuthenticatedLayout><HistoryPage /></AuthenticatedLayout>} />
                     <Route path="/help" element={<AuthenticatedLayout><HelpPage /></AuthenticatedLayout>} />
