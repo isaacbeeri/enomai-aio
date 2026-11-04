@@ -201,6 +201,11 @@ export default function GEOJourney() {
         body: JSON.stringify({ url })
       });
       const previewData = await previewRes.json();
+
+      if (!previewRes.ok || previewData.is_unreachable) {
+        setLogoUrl('');
+        throw new Error(previewData.error || previewData.message || `The website "${domain}" does not exist or could not be reached.`);
+      }
       
       // Use the actual scraped company logo if available, with robust fallback
       const resolvedLogo = previewData.logo_url || initialLogo;

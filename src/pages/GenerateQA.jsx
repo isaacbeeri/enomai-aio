@@ -185,32 +185,29 @@ export default function GenerateQA() {
     const cleanDomain = extractCleanDomain(url);
     const initialLogo = `https://www.google.com/s2/favicons?domain=${cleanDomain}&sz=128`;
     setTargetLogo(initialLogo);
-    updateBrandTheme(cleanDomain, initialLogo, '#7c3aed');
 
     const token = localStorage.getItem('geo_token');
     const filteredTargets = targetQueries.filter(q => q.trim() !== '');
 
-    // Instantly pre-fetch brand theme to update styles as we run the analysis!
     try {
+      // Pre-validate website reachability and fetch brand theme before running LLM Q&A generation
       const previewRes = await fetch('/api/journey/preview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url })
       });
-      if (previewRes.ok) {
-        const previewData = await previewRes.json();
-        const resolvedLogo = previewData.logo_url || initialLogo;
-        setTargetLogo(resolvedLogo);
-        if (previewData.company_name) {
-          setCompanyName(previewData.company_name);
-          updateBrandTheme(previewData.company_name, resolvedLogo, previewData.primary_color);
-        }
+      const previewData = await previewRes.json();
+      if (!previewRes.ok || previewData.is_unreachable) {
+        setTargetLogo('');
+        throw new Error(previewData.error || previewData.message || `The website "${cleanDomain}" does not exist or could not be reached.`);
       }
-    } catch (err) {
-      console.warn('Failed to pre-fetch brand theme:', err.message);
-    }
+      const resolvedLogo = previewData.logo_url || initialLogo;
+      setTargetLogo(resolvedLogo);
+      if (previewData.company_name) {
+        setCompanyName(previewData.company_name);
+        updateBrandTheme(previewData.company_name, resolvedLogo, previewData.primary_color);
+      }
 
-    try {
       const res = await fetch('/api/qa/generate', {
         method: 'POST',
         headers: {

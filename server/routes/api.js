@@ -518,17 +518,23 @@ router.post('/journey/preview', async (req, res) => {
     try {
       meta = await scrapeWebsiteMeta(url);
     } catch (e) {
-      meta = { is_unreachable: true, company_name: extractDomain(url) };
+      meta = {
+        is_unreachable: true,
+        unreachable_reason: 'scrape_error',
+        unreachable_message: `The website "${extractDomain(url)}" does not exist or could not be reached.`,
+        company_name: extractDomain(url)
+      };
     }
     if (meta.is_unreachable && !meta.company_name) {
       meta.company_name = extractDomain(url);
     }
     if (meta.is_unreachable) {
+      const errMsg = meta.unreachable_message || `The website "${extractDomain(url)}" does not exist or could not be reached.`;
       return res.status(400).json({
-        error: meta.unreachable_message,
+        error: errMsg,
         is_unreachable: true,
-        reason: meta.unreachable_reason,
-        message: meta.unreachable_message
+        reason: meta.unreachable_reason || 'unreachable',
+        message: errMsg
       });
     }
     res.json(meta);
@@ -558,10 +564,24 @@ router.post('/public/journey-audit', async (req, res) => {
     try {
       meta = await scrapeWebsiteMeta(url);
     } catch (e) {
-      meta = { is_unreachable: true, company_name: extractDomain(url) };
+      meta = {
+        is_unreachable: true,
+        unreachable_reason: 'scrape_error',
+        unreachable_message: `The website "${extractDomain(url)}" does not exist or could not be reached.`,
+        company_name: extractDomain(url)
+      };
     }
     if (meta.is_unreachable && !meta.company_name) {
       meta.company_name = extractDomain(url);
+    }
+    if (meta.is_unreachable) {
+      const errMsg = meta.unreachable_message || `The website "${extractDomain(url)}" does not exist or could not be reached.`;
+      return res.status(400).json({
+        error: errMsg,
+        is_unreachable: true,
+        reason: meta.unreachable_reason || 'unreachable',
+        message: errMsg
+      });
     }
 
     const domain = extractDomain(url);
@@ -692,17 +712,23 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
     try {
       meta = await scrapeWebsiteMeta(url);
     } catch (e) {
-      meta = { is_unreachable: true, company_name: extractDomain(url) };
+      meta = {
+        is_unreachable: true,
+        unreachable_reason: 'scrape_error',
+        unreachable_message: `The website "${extractDomain(url)}" does not exist or could not be reached.`,
+        company_name: extractDomain(url)
+      };
     }
     if (meta.is_unreachable && !meta.company_name) {
       meta.company_name = extractDomain(url);
     }
     if (meta.is_unreachable) {
+      const errMsg = meta.unreachable_message || `The website "${extractDomain(url)}" does not exist or could not be reached.`;
       return res.status(400).json({
-        error: meta.unreachable_message,
+        error: errMsg,
         is_unreachable: true,
-        reason: meta.unreachable_reason,
-        message: meta.unreachable_message
+        reason: meta.unreachable_reason || 'unreachable',
+        message: errMsg
       });
     }
     
@@ -1364,10 +1390,24 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
     try {
       meta = await scrapeWebsiteMeta(url);
     } catch (e) {
-      meta = { is_unreachable: true, company_name: extractDomain(url) };
+      meta = {
+        is_unreachable: true,
+        unreachable_reason: 'scrape_error',
+        unreachable_message: `The website "${extractDomain(url)}" does not exist or could not be reached.`,
+        company_name: extractDomain(url)
+      };
     }
     if (meta.is_unreachable && !meta.company_name) {
       meta.company_name = extractDomain(url);
+    }
+    if (meta.is_unreachable) {
+      const errMsg = meta.unreachable_message || `The website "${extractDomain(url)}" does not exist or could not be reached.`;
+      return res.status(400).json({
+        error: errMsg,
+        is_unreachable: true,
+        reason: meta.unreachable_reason || 'unreachable',
+        message: errMsg
+      });
     }
     const isPremium = req.user.is_premium === 1;
     const maxQuestions = isPremium ? 50 : 10;
@@ -2542,8 +2582,11 @@ router.post('/brand-safety/suggest', authenticateUser, async (req, res) => {
 
   try {
     const meta = await scrapeWebsiteMeta(url);
-    if (meta.is_unreachable && !meta.company_name) {
-      return res.status(400).json({ error: 'Unreachable URL.' });
+    if (meta.is_unreachable) {
+      return res.status(400).json({
+        error: meta.unreachable_message || `The website "${extractDomain(url)}" does not exist or could not be reached.`,
+        is_unreachable: true
+      });
     }
 
     const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || '');
@@ -2588,7 +2631,13 @@ router.post('/brand-safety/run', authenticateUser, async (req, res) => {
   if (!url || !facts || !Array.isArray(facts)) return res.status(400).json({ error: 'URL and facts array are required' });
 
   try {
-    const meta = (clientMeta && clientMeta.company_name) ? clientMeta : await scrapeWebsiteMeta(url);
+    const meta = (clientMeta && clientMeta.company_name && !clientMeta.is_unreachable) ? clientMeta : await scrapeWebsiteMeta(url);
+    if (meta.is_unreachable) {
+      return res.status(400).json({
+        error: meta.unreachable_message || `The website "${extractDomain(url)}" does not exist or could not be reached.`,
+        is_unreachable: true
+      });
+    }
     const company = meta.company_name || url;
 
     // Dynamically import engines
