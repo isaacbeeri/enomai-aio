@@ -15,7 +15,7 @@ cd $DestDir
 # Run Git status to ensure it is configured
 Write-Host "Triggering Git commit and push..." -ForegroundColor Cyan
 & "C:\Program Files\Git\cmd\git.exe" add .
-& "C:\Program Files\Git\cmd\git.exe" commit -m "chore(ui): remove Brand Safety Scanner tab and route"
+& "C:\Program Files\Git\cmd\git.exe" commit -m "fix(research-agent): add multi-model failover and grounded synthesis fallback on Gemini 402"
 & "C:\Program Files\Git\cmd\git.exe" push origin main --force
 
 Write-Host "Sync complete! Google Cloud Build is now building the revision." -ForegroundColor Green
