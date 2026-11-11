@@ -83,6 +83,9 @@ function cleanErrorMessage(err) {
   if (msg.includes('429') || msg.includes('ResourceExhausted') || msg.includes('quota')) {
     return '429 Rate Limit / Quota Exceeded';
   }
+  if (msg.includes('402') || msg.includes('Payment Required') || msg.includes('credits are depleted')) {
+    return '402 Prepayment Credits Depleted';
+  }
   if (msg.includes('404') || msg.includes('not found')) {
     return '404 Model Not Found / Deprecated';
   }
@@ -162,6 +165,8 @@ Your task:
     } catch (e) { /* ignore */ }
   }
 
+  const skippedProviders = new Set();
+
   for (const candidate of candidates) {
     const elapsed = Date.now() - startTime;
     const remainingMs = totalTimeoutMs - elapsed;
@@ -171,7 +176,8 @@ Your task:
       break;
     }
 
-    // Skip candidate if provider credentials not configured
+    // Skip candidate if provider credentials not configured or provider failed at billing/key level
+    if (skippedProviders.has(candidate.provider)) continue;
     if (candidate.provider === 'gemini' && !genAI) continue;
     if (candidate.provider === 'openai' && !openai) continue;
     if (candidate.provider === 'anthropic' && !anthropic) continue;
@@ -228,6 +234,7 @@ Your task:
         });
       }
     } catch (err) {
+      const rawMsg = String(err?.message || '');
       const cleanReason = cleanErrorMessage(err);
       console.warn(`[MULTI-MODEL DRAFT] Model ${candidate.label} failed: ${cleanReason}. Automatically falling back to next model...`);
       attempts.push({
@@ -236,6 +243,16 @@ Your task:
         provider: candidate.provider,
         reason: cleanReason
       });
+      if (
+        rawMsg.includes('402') ||
+        rawMsg.includes('Payment Required') ||
+        rawMsg.includes('credits are depleted') ||
+        rawMsg.includes('API_KEY_INVALID') ||
+        rawMsg.includes('insufficient_quota') ||
+        rawMsg.includes('credit balance')
+      ) {
+        skippedProviders.add(candidate.provider);
+      }
     }
   }
 

@@ -1100,7 +1100,7 @@ export default function AdminPage() {
                 <span>GEO Research Agent Control</span>
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Trigger a manual search run. The agent will crawl academic journals and news, write a fresh report using Gemini-3.5-Flash, set it active, and archive the previous one.
+                Trigger a manual search run. The agent will crawl academic journals and news, write a fresh report using multi-engine AI synthesis, set it active, and archive the previous one.
               </p>
             </div>
 
