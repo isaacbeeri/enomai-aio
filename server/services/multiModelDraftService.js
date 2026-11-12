@@ -132,7 +132,6 @@ Your task:
   // Candidate models across providers in priority order
   const candidates = [
     { provider: 'gemini', model: 'gemini-2.5-flash', label: 'Google Gemini 2.5 Flash' },
-    { provider: 'gemini', model: 'gemini-3.5-flash', label: 'Google Gemini 3.5 Flash' },
     { provider: 'gemini', model: 'gemini-3.8-flash', label: 'Google Gemini 3.8 Flash' },
     { provider: 'gemini', model: 'gemini-3.1-pro-preview', label: 'Google Gemini 3.1 Pro Preview' },
     { provider: 'openai', model: 'gpt-4o-mini', label: 'OpenAI GPT-4o Mini' },

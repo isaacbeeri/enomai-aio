@@ -1,13 +1,11 @@
 import React from 'react';
 import { useAuth } from '../App';
 import { 
-  CreditCard, 
   Coins, 
   Check, 
   Sparkles, 
   ShieldCheck, 
   ArrowRight,
-  Info,
   Mail,
   MessageSquare
 } from 'lucide-react';
@@ -25,20 +23,11 @@ export default function PricingPage() {
       description: 'Ideal for marketing professionals needing unlimited ongoing GEO audits.',
       features: [
         'Unlimited GEO Analysis Credits',
-        'Gemini 3.5 Consensus Cross-checks',
+        'Multi-Model Consensus Cross-checks',
         'Instant FAQ JSON-LD Generator',
         'Competitive Share-of-Voice Tracking',
         'Priority API Support'
-      ],
-      // PayPal Subscription button form code:
-      paypalFormCode: `
-        <form action="https://www.paypal.com/cgi-bin/webscr" method="post" target="_top">
-          <input type="hidden" name="cmd" value="_s-xclick" />
-          <input type="hidden" name="hosted_button_id" value="SBUVS83RE5BNE" />
-          <input type="hidden" name="currency_code" value="USD" />
-          <input type="image" src="https://enomai.com/logo.png" border="0" name="submit" title="PayPal - The safer, easier way to pay online!" alt="Subscribe" />
-        </form>
-      `
+      ]
     },
     {
       id: 'premium-yearly',
@@ -54,16 +43,7 @@ export default function PricingPage() {
         'Priority API Bandwidth (Dedicated Support)',
         'Equivalent to only $20/month'
       ],
-      popular: true,
-      // PayPal Subscription button form code:
-      paypalFormCode: `
-        <form action="https://www.paypal.com/cgi-bin/webscr" method="post" target="_top">
-          <input type="hidden" name="cmd" value="_s-xclick" />
-          <input type="hidden" name="hosted_button_id" value="5XMGEKHSRBESJ" />
-          <input type="hidden" name="currency_code" value="USD" />
-          <input type="image" src="https://enomai.com/logo.png" border="0" name="submit" title="PayPal - The safer, easier way to pay online!" alt="Subscribe" />
-        </form>
-      `
+      popular: true
     }
   ];
 
@@ -74,11 +54,10 @@ export default function PricingPage() {
       name: '5 Enomai Tokens Pack',
       tokens: 5,
       price: 10,
-      paypalLink: 'https://www.paypal.com/ncp/payment/ABTG82KSPR6HL',
       description: 'Ideal for occasional audits or small marketing landing page reviews.',
       features: [
         '5 GEO Analysis Credits',
-        'Gemini 3.5 Consensus Cross-checks',
+        'Multi-Model Consensus Cross-checks',
         'Instant FAQ JSON-LD Generator',
         'Credits Never Expire'
       ]
@@ -88,7 +67,6 @@ export default function PricingPage() {
       name: '10 Enomai Tokens Pack',
       tokens: 10,
       price: 15,
-      paypalLink: 'https://www.paypal.com/ncp/payment/7UKRFU2LEX5JJ',
       description: 'Perfect for tracking campaigns and benchmarking competitors.',
       features: [
         '10 GEO Analysis Credits',
@@ -104,7 +82,6 @@ export default function PricingPage() {
       name: '50 Enomai Tokens Pack',
       tokens: 50,
       price: 30,
-      paypalLink: 'https://www.paypal.com/ncp/payment/ZZNM2J7JTKTHE',
       description: 'Best for digital agencies looking to optimize multiple client portals.',
       features: [
         '50 GEO Analysis Credits',
@@ -128,14 +105,6 @@ export default function PricingPage() {
         <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">
           Top up your token balance or upgrade to unlimited premium access to keep your GEO optimization active.
         </p>
-      </div>
-
-      {/* Draft Warning Banner */}
-      <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-700 dark:text-amber-400 text-xs flex items-center gap-3">
-        <Info className="w-5 h-5 shrink-0" />
-        <div className="leading-relaxed">
-          <strong>Draft pricing sheet under review:</strong> PayPal subscription forms and token links have been integrated into the code. The purchase buttons below are currently greyed out and set to draft state.
-        </div>
       </div>
 
       {/* Account Credit Status Banner */}
@@ -204,14 +173,13 @@ export default function PricingPage() {
                 </ul>
               </div>
 
-              {/* Disabled PayPal subscribe form visual wrapper */}
-              <button
-                disabled={true}
-                className="w-full mt-6 py-2.5 rounded-xl font-bold text-xs bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-white/5 text-slate-400 cursor-not-allowed flex items-center justify-center gap-1.5"
+              <a
+                href={`mailto:isaacb@teddybear.today?subject=${encodeURIComponent(`Enomai AIO Subscription Request: ${sub.name}`)}`}
+                className="w-full mt-6 py-2.5 rounded-xl font-bold text-xs bg-primary hover:bg-primary/90 text-white shadow-sm shadow-primary/20 transition-all flex items-center justify-center gap-1.5"
               >
-                <span>Subscribe with PayPal (Draft)</span>
+                <span>Request Subscription Access</span>
                 <ArrowRight className="w-3.5 h-3.5" />
-              </button>
+              </a>
             </div>
           ))}
         </div>
@@ -263,53 +231,15 @@ export default function PricingPage() {
                 </ul>
               </div>
 
-              {/* Disabled PayPal link purchase visual wrapper */}
-              <button
-                disabled={true}
-                className="w-full mt-6 py-2.5 rounded-xl font-bold text-xs bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-white/5 text-slate-400 cursor-not-allowed flex items-center justify-center gap-1.5"
+              <a
+                href={`mailto:isaacb@teddybear.today?subject=${encodeURIComponent(`Enomai AIO Token Pack Request: ${pkg.name}`)}`}
+                className="w-full mt-6 py-2.5 rounded-xl font-bold text-xs bg-primary hover:bg-primary/90 text-white shadow-sm shadow-primary/20 transition-all flex items-center justify-center gap-1.5"
               >
-                <span>Buy Credits via PayPal (Draft)</span>
+                <span>Request Token Pack</span>
                 <ArrowRight className="w-3.5 h-3.5" />
-              </button>
+              </a>
             </div>
           ))}
-        </div>
-      </div>
-
-      {/* Production Billing Architecture Section */}
-      <div className="glass-panel rounded-2xl p-6 space-y-4">
-        <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-          <CreditCard className="w-5 h-5 text-primary" />
-          Production PayPal Billing Architecture
-        </h3>
-        <p className="text-xs text-slate-655 dark:text-slate-400 leading-relaxed">
-          To transition this pricing plan to production with your active PayPal accounts:
-        </p>
-
-        <div className="grid md:grid-cols-2 gap-6 text-xs">
-          <div className="space-y-2 bg-slate-50 dark:bg-slate-900/40 p-4 rounded-xl border border-slate-200 dark:border-white/5">
-            <h4 className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-primary" />
-              1. Webhook Notification Fulfillment
-            </h4>
-            <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-              Register a secure HTTPS endpoint (e.g. `/api/billing/paypal-webhook`) with PayPal Developer portal. Set it to listen for `PAYMENT.SALE.COMPLETED` and `BILLING.SUBSCRIPTION.CREATED` webhook events.
-            </p>
-            <ul className="space-y-1.5 pl-3 list-disc text-slate-550 mt-2">
-              <li>Webhooks verify transaction signatures to prevent spoofing.</li>
-              <li>Fulfillment handler increments tokens or sets `is_premium` = 1 in SQLite database based on the metadata custom fields.</li>
-            </ul>
-          </div>
-
-          <div className="space-y-2 bg-slate-50 dark:bg-slate-900/40 p-4 rounded-xl border border-slate-200 dark:border-white/5">
-            <h4 className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-primary" />
-              2. PayPal JavaScript SDK Option
-            </h4>
-            <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-              For a highly responsive user experience, use the `@paypal/react-paypal-js` library. This renders native PayPal buttons inline and completes transactions in a pop-up window without redirecting users away from the dashboard page.
-            </p>
-          </div>
         </div>
       </div>
 

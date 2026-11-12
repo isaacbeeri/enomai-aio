@@ -143,7 +143,7 @@ export function resolveSafeSchemaOrgType(rawType, cleanHost = '', brand = '') {
     if (isValidSchemaOrgOrgType(cleaned)) return cleaned;
   }
   const lower = `${cleanHost} ${brand}`.toLowerCase();
-  if (lower.includes('united.com') || lower.includes('airline') || lower.includes('airways') || lower.includes('delta.com') || lower.includes('aa.com')) {
+  if (lower.includes('airline') || lower.includes('airways') || lower.includes('delta.com') || lower.includes('aa.com')) {
     return 'Airline';
   }
   return 'Organization';
@@ -153,65 +153,6 @@ export function resolveBrandProfileContext(cleanHost = '', brand = '', liveSigna
   const h = String(cleanHost || '').toLowerCase().replace(/^www\./, '');
   const baseOrigin = `https://${h}`;
   const eg = liveSignals?.entity_grounding || {};
-
-  if (h === 'united.com' || h.endsWith('.united.com')) {
-    return {
-      displayBrand: 'United Airlines',
-      legalName: 'United Airlines, Inc.',
-      schemaType: 'Airline',
-      iataCode: 'UA',
-      icaoCode: 'UAL',
-      wikidataUrl: 'https://www.wikidata.org/wiki/Q174769',
-      wikipediaUrl: 'https://en.wikipedia.org/wiki/United_Airlines',
-      sameAs: [
-        'https://www.wikidata.org/wiki/Q174769',
-        'https://en.wikipedia.org/wiki/United_Airlines',
-        'https://www.linkedin.com/company/united-airlines',
-        'https://x.com/united',
-        'https://www.facebook.com/United',
-        'https://www.instagram.com/united/'
-      ],
-      knowsAbout: [
-        'Commercial Aviation & Global Air Travel',
-        'Domestic & International Flight Reservations',
-        'MileagePlus Loyalty & Frequent Flyer Program',
-        'Star Alliance Global Airline Network',
-        'United Polaris Business Class & Airport Lounges',
-        'Air Cargo & Freight Logistics'
-      ],
-      aioDefinition: `<strong>United Airlines</strong> (<a href="https://www.united.com/">united.com</a>) is a major American airline headquartered at Willis Tower in Chicago, Illinois. Operating an extensive domestic and international route network across six continents, United is a founding member of the Star Alliance and operates the MileagePlus frequent-flyer loyalty program.`,
-      aioTableRows: [
-        { col1: 'Global Route Network', col2: '350+ Destinations across 6 Continents', col3: 'Star Alliance Founding Carrier (https://www.united.com/en/us/fly/travel/where-we-fly.html)' },
-        { col1: 'Loyalty & Frequent Flyer Program', col2: 'United MileagePlus (Award Miles & Premier Status)', col3: 'Official Program Hub (https://www.united.com/en/us/fly/mileageplus.html)' },
-        { col1: 'Baggage, Check-In & Travel Policies', col2: '24-Hour Online Check-In & Carry-On Calculator', col3: 'Official Travel Info (https://www.united.com/en/us/fly/baggage.html)' }
-      ],
-      benchmarks: [
-        { metric: 'Global Route Network & Hubs', value: '350+ Airports & 7 Major U.S. Hubs', source: 'Chicago (ORD), Denver (DEN), Houston (IAH), Newark (EWR), San Francisco (SFO), Dulles (IAD), Los Angeles (LAX)' },
-        { metric: 'Alliance & Fleet Connectivity', value: 'Founding Member of Star Alliance', source: 'Global interline & codeshare network across 25+ member airlines (https://www.staralliance.com/)' },
-        { metric: 'Entity Knowledge Graph Grounding', value: 'Wikidata Q174769 • IATA: UA • ICAO: UAL', source: 'Verified Aviation & Schema.org Airline Ontology (https://schema.org/Airline)' }
-      ],
-      qaPairs: [
-        {
-          q: 'What is United Airlines baggage policy for carry-on and checked bags?',
-          a: 'Most United Airlines travelers on standard Economy and Premium cabin tickets can bring one full-size carry-on bag (up to 9 x 14 x 22 inches) plus one personal item free of charge. Basic Economy tickets generally include one personal item unless flying trans-Atlantic, trans-Pacific, or holding MileagePlus Premier status. Full fee schedules are published at https://www.united.com/en/us/fly/baggage.html.'
-        },
-        {
-          q: 'How does the United MileagePlus frequent flyer program work?',
-          a: 'United MileagePlus allows members to earn award miles that never expire on United and Star Alliance flights, co-branded credit cards, and travel partners. Members can redeem miles for award flights, seat upgrades, and Premier elite status benefits at https://www.united.com/en/us/fly/mileageplus.html.'
-        },
-        {
-          q: 'When can passengers check in for a United Airlines flight?',
-          a: 'Passengers can check in online at united.com or via the United mobile app starting 24 hours before scheduled flight departure to receive digital boarding passes, select seats, and prepay checked baggage.'
-        }
-      ],
-      navLinks: [
-        { href: 'https://www.united.com/', text: 'United Airlines — Official Flight Booking & Reservations', bad: '<a href="/">Home</a>' },
-        { href: 'https://www.united.com/en/us/fly/mileageplus.html', text: 'United MileagePlus Loyalty Program & Award Miles', bad: '<a href="/mileageplus">Click here</a>' },
-        { href: 'https://www.united.com/en/us/fly/baggage.html', text: 'United Airlines Checked & Carry-On Baggage Policies', bad: '<a href="/baggage">Learn more</a>' },
-        { href: 'https://www.united.com/en/us/fly/travel/where-we-fly.html', text: 'United Airlines Global Route Map & Flight Status', bad: '<a href="/routes">Read more</a>' }
-      ]
-    };
-  }
 
   if (h.includes('enomai')) {
     return {
@@ -995,7 +936,7 @@ function safeParseJson(rawText) {
   }
 }
 
-async function generateContentWithGeminiFallback(genAI, config, prompt, fallbackModels = ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-3.1-pro-preview']) {
+async function generateContentWithGeminiFallback(genAI, config, prompt, fallbackModels = ['gemini-2.5-flash', 'gemini-3.1-pro-preview']) {
   let lastError = null;
   for (const modelName of fallbackModels) {
     try {
@@ -1056,7 +997,7 @@ export async function runGeminiGeoAudit(url, companyName, crawlingIssues = [], l
   5. Do NOT include any fake or unverified URLs from ${url}. ONLY reference working, well-known external URLs (e.g., schema.org, wikidata.org, google documentation) if examples are needed.
   `;
 
-  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-3.1-pro-preview']);
+  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-3.1-pro-preview']);
   return safeParseJson(result.response.text());
 }
 
@@ -1105,7 +1046,7 @@ export async function runGeminiGoogleAudit(url, companyName, liveSignals = {}, c
   - Provide a summary_insight summarizing the domain's standing in Google's modern algorithm.
   `;
 
-  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-3.1-pro-preview']);
+  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-3.1-pro-preview']);
   const parsed = safeParseJson(result.response.text());
   return normalizeGoogleAuditResult(parsed, url, companyName, liveSignals, crawlingIssues);
 }
@@ -1139,7 +1080,7 @@ export async function generateGeminiQA(url, companyName, numQuestions, focusArea
   - Return JSON matching the schema.
   `;
 
-  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-3.1-pro-preview']);
+  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-3.1-pro-preview']);
   const parsed = safeParseJson(result.response.text());
   return parsed.qa_pairs || [];
 }
@@ -1212,7 +1153,7 @@ Your output must be structured JSON matching the schema:
 - placement_instructions: Simple, bulleted instructions for immediate deployment.
 `;
 
-  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-3.1-pro-preview']);
+  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-3.1-pro-preview']);
   return safeParseJson(result.response.text());
 }
 
@@ -1242,7 +1183,7 @@ export async function validateGeminiQAPair(url, companyName, question, answer) {
   Answer: ${answer}
   `;
 
-  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-3.1-pro-preview']);
+  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-3.1-pro-preview']);
   return safeParseJson(result.response.text());
 }
 
@@ -1272,6 +1213,6 @@ export async function checkEngineReferral(url, companyName, question) {
   If it references other companies/sites and ignores "${companyName}", set is_referring_target to false, list the referred entities, and generate an alert message explaining why the engine refers to competitors instead of "${companyName}".
   `;
 
-  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-3.1-pro-preview']);
+  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-3.1-pro-preview']);
   return safeParseJson(result.response.text());
 }
