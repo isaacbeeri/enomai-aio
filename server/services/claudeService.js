@@ -117,3 +117,46 @@ export async function runClaudeGoogleAudit(url, companyName, liveSignals = {}, c
   const parsed = JSON.parse(cleanJson);
   return normalizeGoogleAuditResult(parsed, url, companyName, liveSignals, crawlingIssues);
 }
+
+
+export async function generateClaudeQA(url, companyName, numQuestions, focusAreas = [], languages = ['english'], exampleQuestions = [], liveContext = {}) {
+  const anthropic = getClaude();
+  const language = languages[0] || 'english';
+  const hasExample = exampleQuestions.length > 0;
+
+  const targetQuestionsBlock = hasExample ? `
+  TARGET QUESTIONS:
+  The user wants AI engines to cite their site when users ask these questions:
+  ${exampleQuestions.map((q, i) => `  ${i + 1}. "${q}"`).join('\n')}
+  
+  Every Q&A generated must be a direct semantic variant or sub-question of these target queries, and the answers must contain specific factual details from ${url} that directly satisfy the query.
+  ` : `Focus Areas: ${focusAreas.join(', ') || 'general'}`;
+
+  const contextLines = [
+    liveContext.title ? `Page Title: ${liveContext.title}` : '',
+    liveContext.description ? `Meta Description: ${liveContext.description}` : '',
+    liveContext.live_signals?.aio_signals?.h1_text ? `Main H1: ${liveContext.live_signals.aio_signals.h1_text}` : '',
+    liveContext.live_signals?.content_snippet ? `Page Content Snippet: ${String(liveContext.live_signals.content_snippet).slice(0, 1200)}` : ''
+  ].filter(Boolean).join('\n  ');
+
+  const prompt = `Generate ${numQuestions} high-quality, GEO-optimized Q&A pairs for the company "${companyName}" at website ${url} in ${language}.
+  ${targetQuestionsBlock}
+  ${contextLines ? `\n  LIVE WEBSITE CONTEXT:\n  ${contextLines}` : ''}
+
+  Rules:
+  - Answers must be direct, citable, and 2-3 sentences long.
+  - Ground answers in the target brand "${companyName}" and domain ${url}.`;
+
+  const completion = await anthropic.messages.create({
+    model: 'claude-3-5-sonnet-20241022',
+    max_tokens: 4000,
+    system: `You are an expert GEO strategist generating citable Q&A pairs. Return ONLY a raw JSON object (no markdown formatting) with key "qa_pairs" containing an array of objects with keys: question (string), answer (string), category (string), search_intent (string), keywords (array of strings).`,
+    messages: [{ role: 'user', content: prompt }],
+    temperature: 0.7
+  });
+
+  const rawText = completion.content[0].text.trim();
+  const cleanJson = rawText.replace(/^```json\s*/i, '').replace(/```$/, '').trim();
+  const parsed = JSON.parse(cleanJson);
+  return parsed.qa_pairs || [];
+}
