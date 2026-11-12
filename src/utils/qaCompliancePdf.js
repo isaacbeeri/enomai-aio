@@ -20,9 +20,9 @@ export async function generateQaCompliancePdf({
 }) {
   if (!qas || qas.length === 0) return;
 
-  const cleanUrl = (url || 'website').trim().replace(/^https?:\/\//i, '').split('/')[0];
-  const company = companyName || cleanUrl;
-  const analyst = user?.email || 'Administrator';
+  const cleanUrl = (url || qas[0]?.website_url || 'website').trim().replace(/^https?:\/\//i, '').split('/')[0];
+  const company = companyName || (cleanUrl !== 'website' ? cleanUrl.split('.')[0].toUpperCase() : 'Your Organization');
+  const analyst = user?.email || user?.username || 'Executive Audit';
 
   const auditDateObj = new Date();
   const timestamp = auditDateObj.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
@@ -127,7 +127,7 @@ export async function generateQaCompliancePdf({
         Executive Q&A Compliance & Retrieval Audit
       </div>
       <div style="font-size: 11.5px; color: #64748b; margin-top: 3px;">
-        Factual Verification, LLM Citation Locking & Competitor Neutrality for <strong>${escapeHtml(company)}</strong>
+        Factual Verification & Simulated Generative Retrieval Audit for <strong>${escapeHtml(company)}</strong>
       </div>
     </div>
 
@@ -136,8 +136,8 @@ export async function generateQaCompliancePdf({
       <div style="font-size: 11px; font-weight: 800; color: ${brandColor}; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 5px;">Executive Summary</div>
       <p style="font-size: 11.5px; color: #334155; line-height: 1.6; margin: 0;">
         Enomai AIO has generated and validated <strong>${totalQas} structured Question & Answer compliance items</strong> for <strong>${escapeHtml(company)}</strong> (<em>${escapeHtml(cleanUrl)}</em>). 
-        Each Q&A item was cross-examined against simulated generative AI search engines to evaluate citation locking, factual consistency, and competitor substitution hazards. 
-        Overall <strong>Direct Citation Alignment scored ${complianceRate}%</strong>, with <strong>${directCitations} citations locked</strong> and <strong>${competitorAlerts} GEO displacement opportunities flagged</strong>.
+        Each Q&A item was evaluated against simulated generative AI search queries to analyze answer extractability, factual consistency, and domain attribution likelihood. 
+        Overall <strong>Simulated Citation Alignment scored ${complianceRate}%</strong>, with <strong>${directCitations} queries directly referencing the domain</strong> in simulated engine baselines and <strong>${competitorAlerts} queries flagged for citation optimization</strong>.
       </p>
     </div>
 
@@ -150,9 +150,9 @@ export async function generateQaCompliancePdf({
       </div>
 
       <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
-        <div style="font-size: 9px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em;">Citations Locked</div>
+        <div style="font-size: 9px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em;">Simulated Citations</div>
         <div style="font-size: 22px; font-weight: 900; color: #16a34a; margin-top: 4px;">${directCitations}</div>
-        <div style="font-size: 9.5px; color: #16a34a; font-weight: 700; margin-top: 2px;">✓ Direct Referral</div>
+        <div style="font-size: 9.5px; color: #16a34a; font-weight: 700; margin-top: 2px;">✓ Domain Referenced</div>
       </div>
 
       <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
@@ -371,7 +371,7 @@ export async function generateQaCompliancePdf({
         </span>
       </div>
 
-      <pre style="background: #0f172a; color: #34d399; font-size: 9.5px; font-family: monospace; padding: 10px 14px; border-radius: 8px; margin: 0; max-height: 140px; overflow: hidden; white-space: pre-wrap; word-break: break-all;">
+      <pre style="background: #0f172a; color: #34d399; font-size: 8.5px; font-family: monospace; padding: 10px 14px; border-radius: 8px; margin: 0; white-space: pre-wrap; word-break: break-all; line-height: 1.35;">
 ${escapeHtml(JSON.stringify(faqSchema, null, 2))}
       </pre>
       <div style="font-size: 9.5px; color: #64748b; font-style: italic; margin-top: 6px;">
@@ -392,7 +392,7 @@ ${escapeHtml(JSON.stringify(faqSchema, null, 2))}
           • <strong>Competitor Displacement Simulation:</strong> AI prompts test whether competitor entities are named when target queries lack domain qualifiers.
         </div>
         <div>
-          • <strong>Citation Locking Guarantee:</strong> Implementing the output JSON-LD establishes canonical schema ownership under ISO-27001 audit compliance.
+          • <strong>Simulated Search Evaluation Notice:</strong> Evaluations measure simulated generative search behavior. Implementing Schema.org FAQPage JSON-LD establishes structured entity ownership and enhances extractability across modern generative engines.
         </div>
       </div>
     </div>
@@ -411,7 +411,7 @@ ${escapeHtml(JSON.stringify(faqSchema, null, 2))}
     for (let i = 0; i < createdPageElements.length; i++) {
       if (i > 0) pdf.addPage();
       const canvas = await html2canvas(createdPageElements[i], {
-        scale: 2,
+        scale: 1.5,
         useCORS: true,
         allowTaint: true,
         logging: false,
@@ -421,8 +421,8 @@ ${escapeHtml(JSON.stringify(faqSchema, null, 2))}
         scrollX: 0,
         scrollY: 0
       });
-      const imgData = canvas.toDataURL('image/png');
-      pdf.addImage(imgData, 'PNG', 0, 0, 210, 297);
+      const imgData = canvas.toDataURL('image/jpeg', 0.84);
+      pdf.addImage(imgData, 'JPEG', 0, 0, 210, 297, undefined, 'FAST');
     }
 
     pdf.save(filename);

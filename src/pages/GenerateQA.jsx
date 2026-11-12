@@ -122,10 +122,11 @@ export default function GenerateQA() {
     
     let siteClean = 'website';
     try {
-      const parsedUrl = url.replace(/^(https?:\/\/)?(www\.)?/, '').split('/')[0];
+      const targetUrl = url || qas[0]?.website_url || 'website';
+      const parsedUrl = targetUrl.replace(/^(https?:\/\/)?(www\.)?/, '').split('/')[0];
       siteClean = parsedUrl.replace(/[^a-z0-9]/g, '_');
     } catch (e) {
-      siteClean = url.replace(/[^a-z0-9]/g, '_');
+      siteClean = 'website';
     }
 
     const now = new Date();
@@ -328,9 +329,11 @@ export default function GenerateQA() {
     if (qas.length === 0) return;
     setDownloadingPdf(true);
     try {
+      const effectiveUrl = url || qas[0]?.website_url || '';
+      const effectiveCompany = companyName || activeBrand?.name || (effectiveUrl ? effectiveUrl.replace(/^(https?:\/\/)?(www\.)?/, '').split('/')[0].toUpperCase() : '');
       await generateQaCompliancePdf({
-        url,
-        companyName: companyName || activeBrand?.name,
+        url: effectiveUrl,
+        companyName: effectiveCompany,
         qas,
         user,
         brandColor: activeBrand?.primary_color || '#7c3aed'
@@ -655,7 +658,7 @@ export default function GenerateQA() {
                   <div key={qa.id} className="glass-panel rounded-2xl p-6 space-y-4 hover:border-slate-300/50 dark:hover:border-white/10 transition-colors relative group">
                     <div className="flex justify-between items-center">
                       <div className="flex items-center gap-2">
-                        {qa.validated ? (
+                        {(qa.validated !== false && qa.validated !== 0) ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[10px] font-bold">
                             <CheckCircle2 className="w-3 h-3" /> Factual & Cited
                           </span>

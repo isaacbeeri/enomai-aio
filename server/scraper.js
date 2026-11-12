@@ -637,9 +637,16 @@ export async function scrapeWebsiteMeta(url) {
       }
     });
 
-    const fullBodyText = $('body').text().replace(/\s+/g, ' ').trim();
-    const cleanText = fullBodyText.substring(0, 3000);
-    const approxWordCount = fullBodyText ? fullBodyText.split(' ').length : 0;
+    const bodyClone = $('body').clone();
+    bodyClone.find('script, style, noscript, svg').remove();
+    bodyClone.find('p, div, span, a, button, h1, h2, h3, h4, h5, h6, li, td, th, section, article').each((_, el) => {
+      $(el).append(' ');
+    });
+    let fullBodyText = bodyClone.text().replace(/\s+/g, ' ').trim();
+    // Fix camelCase glued words (e.g. "FindGet" -> "Find Get", "AutomateKeep" -> "Automate Keep")
+    fullBodyText = fullBodyText.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/\s+/g, ' ').trim();
+    const cleanText = fullBodyText.substring(0, 3500);
+    const approxWordCount = fullBodyText ? fullBodyText.split(' ').filter(w => w.length > 0).length : 0;
 
     let internalLinksCount = 0;
     let externalLinksCount = 0;

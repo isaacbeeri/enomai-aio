@@ -95,7 +95,7 @@ export default function GEOJourney() {
   const [visionMode, setVisionMode] = useState('human');
   const [copiedId, setCopiedId] = useState(null);
 
-  const { user, logout } = useAuth();
+  const { user, setUser, logout } = useAuth();
 
   const handleDownloadFullReport = async () => {
     if (!result) return;
@@ -248,6 +248,9 @@ export default function GEOJourney() {
       }
 
       setResult(auditData);
+      if (auditData.tokens_remaining !== undefined && typeof setUser === 'function') {
+        setUser(prev => prev ? ({ ...prev, tokens_remaining: auditData.tokens_remaining }) : prev);
+      }
       
       const finalLogo = auditData.meta?.logo_url || previewData?.logo_url || initialLogo;
       setLogoUrl(finalLogo);
@@ -1208,6 +1211,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
             className="bg-primary hover:bg-primary/95 text-white font-semibold text-sm px-6 rounded-xl transition-all shadow-lg shadow-primary/20 flex items-center gap-2 shrink-0"
           >
             {loading ? 'Analyzing...' : 'Trigger Audit'}
+            {!loading && <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-black/25 text-white font-bold">1 Token</span>}
             <ArrowRight className="w-4.5 h-4.5" />
           </button>
         </form>
@@ -1300,7 +1304,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
             <div className="flex items-center gap-4 shrink-0 self-end sm:self-center">
               <div className="text-right">
                 <div className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">GEO Score</div>
-                <div className="text-2xl font-black text-primary">{result.geo_overall_score}/100</div>
+                <div className="text-2xl font-black text-primary dark:text-sky-400">{result.geo_overall_score}/100</div>
               </div>
               <div className="h-8 w-px bg-slate-200 dark:bg-white/10" />
               <div className="text-right">
