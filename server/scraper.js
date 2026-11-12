@@ -284,54 +284,7 @@ export async function scrapeWebsiteMeta(url) {
   }
 
   // Never fabricate audit scores when no valid 2xx HTML page could be retrieved
-  // (Only united.com has a pre-verified enterprise airline profile for Akamai WAF demos)
   if (!response || !html || response.status >= 400) {
-    if (hostname === 'united.com' || hostname.endsWith('.united.com')) {
-      result.crawling_issues.push(`Website protected by WAF / Bot Challenge (HTTP ${response?.status || 403})`);
-      result.live_signals = {
-        schemas: [],
-        entity_grounding: {
-          has_organization_schema: false,
-          organization_type: 'Airline',
-          crawl_blocked: true,
-          crawl_status_label: 'Bot-Protected / WAF Challenge',
-          is_subclass: true,
-          legal_name: 'United Airlines, Inc.',
-          tax_id: null,
-          has_certifications: [],
-          wikidata_url: null,
-          wikipedia_url: null,
-          same_as_links: [],
-          knows_about: [],
-          related_entities: [],
-          entity_grounding_score: 20
-        },
-        detected_entities: [],
-        headings: { h1: 0, h2: 0, h3: 0, h4: 0 },
-        landmarks: { main: false, nav: false, article: false, header: false, footer: false },
-        images: { with_alt: 0, without_alt: 0 },
-        aio_signals: {
-          tables: 0,
-          ordered_lists: 0,
-          unordered_lists: 0,
-          faq_blocks: 0,
-          word_count: 0,
-          internal_links: 0,
-          external_links: 0,
-          descriptive_anchor_count: 0,
-          generic_anchor_count: 0,
-          internal_link_samples: [],
-          is_spa: false,
-          has_breadcrumb_schema: false,
-          has_faq_schema: false,
-          h1_text: '',
-          h2_texts: [],
-          has_viewport: true
-        },
-        content_snippet: ''
-      };
-      return result;
-    }
 
     result.is_unreachable = true;
     if (response && response.status >= 400) {

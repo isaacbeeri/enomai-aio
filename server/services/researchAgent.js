@@ -263,7 +263,7 @@ Return a strict JSON output matching this schema:
   if (geminiKey) {
     try {
       const genAI = new GoogleGenerativeAI(geminiKey);
-      const geminiModels = ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-3.1-pro-preview'];
+      const geminiModels = ['gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-3.1-pro-preview'];
       for (const modelName of geminiModels) {
         try {
           console.log(`[RESEARCH AGENT] Trying Gemini model ${modelName}...`);

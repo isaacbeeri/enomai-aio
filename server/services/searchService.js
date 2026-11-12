@@ -100,7 +100,7 @@ export async function simulateEngineSearch(engineName, query, snippets, targetUr
 
   if (process.env.GEMINI_API_KEY) {
     const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-    const candidateModels = ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-3.1-pro-preview'];
+    const candidateModels = ['gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-3.1-pro-preview'];
 
     for (const modelName of candidateModels) {
       try {

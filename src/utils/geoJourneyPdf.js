@@ -353,7 +353,7 @@ export async function generateGeoJourneyPdf({
         <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px;">
           <div style="font-size: 9px; font-weight: 700; color: #64748b; text-transform: uppercase;">Schema Ontology</div>
           <div style="font-size: 11px; font-weight: 800; color: #0f172a; margin-top: 3px;">
-            ${grounding?.organization_type && grounding.organization_type !== 'Firewall / Bot-Protected Entity' ? escapeHtml(grounding.organization_type) : (cleanUrl.toLowerCase().includes('united.com') ? 'Airline' : 'Organization')}
+            ${grounding?.organization_type && grounding.organization_type !== 'Firewall / Bot-Protected Entity' ? escapeHtml(grounding.organization_type) : 'Organization'}
           </div>
           <div style="font-size: 9.5px; color: ${grounding?.crawl_blocked || grounding?.organization_type === 'Firewall / Bot-Protected Entity' ? '#d97706' : (grounding?.is_subclass ? '#16a34a' : '#64748b')}; font-weight: 600; margin-top: 2px;">
             ${grounding?.crawl_blocked || grounding?.organization_type === 'Firewall / Bot-Protected Entity' ? '⚠ WAF / Bot-Protected' : (grounding?.is_subclass ? '✓ Recognized Subclass' : 'Base Schema')}
@@ -587,7 +587,7 @@ export async function generateGeoJourneyPdf({
       explanation: first.explanation || '',
       recommendation: first.recommendation || first.action || '',
       implementation_steps: Array.isArray(first.implementation_steps) ? first.implementation_steps : [],
-      code_content: first.example_snippet || `<script type="application/ld+json">\n{\n  "@context": "https://schema.org",\n  "@type": "${cleanUrl.toLowerCase().includes('united.com') ? 'Airline' : 'Organization'}",\n  "name": "${companyName}",\n  "url": "https://${cleanUrl}/"\n}\n</script>`,
+      code_content: first.example_snippet || `<script type="application/ld+json">\n{\n  "@context": "https://schema.org",\n  "@type": "Organization",\n  "name": "${companyName}",\n  "url": "https://${cleanUrl}/"\n}\n</script>`,
       placement_instructions: Array.isArray(first.implementation_steps) ? first.implementation_steps.join(' ') : 'Inject into the <head> section of the primary landing page.',
       reference_links: Array.isArray(first.reference_links) ? first.reference_links : []
     });

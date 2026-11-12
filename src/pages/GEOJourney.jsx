@@ -215,7 +215,7 @@ export default function GEOJourney() {
       }
 
       setCrawlingStage('Evaluating technical accessibility...');
-      setActiveEngine('Gemini (gemini-3.5-flash)');
+      setActiveEngine('Gemini (gemini-2.5-flash)');
       await new Promise(r => setTimeout(r, 1200));
 
       setCrawlingStage('Parsing semantic structure and entities...');
@@ -439,7 +439,6 @@ export default function GEOJourney() {
     const snippetLen = (signals.content_snippet || '').length;
 
     const hLower = cleanHost.toLowerCase().replace(/^www\./, '');
-    const isUnited = hLower === 'united.com' || hLower.endsWith('.united.com');
     const isEnomai = hLower.includes('enomai');
 
     const VALID_SCHEMA_ORG_TYPES = new Set([
@@ -450,36 +449,16 @@ export default function GEOJourney() {
       'CommunityHealth', 'SoftwareApplication', 'WebApplication', 'FinancialService', 'InsuranceAgency'
     ]);
     const rawOrgType = eg.organization_type ? String(eg.organization_type).split(',')[0].replace(/\s*\(.*\)/, '').trim() : '';
-    const safeSchemaType = isUnited
-      ? 'Airline'
-      : (VALID_SCHEMA_ORG_TYPES.has(rawOrgType) ? rawOrgType : (isEnomai ? 'SoftwareApplication' : 'Organization'));
+    const safeSchemaType = VALID_SCHEMA_ORG_TYPES.has(rawOrgType) ? rawOrgType : (isEnomai ? 'SoftwareApplication' : 'Organization');
 
-    const brand = isUnited ? 'United Airlines' : (isEnomai ? 'Enomai AIO' : rawBrand);
-    const legalName = isUnited ? 'United Airlines, Inc.' : (eg.legal_name || brand);
+    const brand = isEnomai ? 'Enomai AIO' : rawBrand;
+    const legalName = eg.legal_name || brand;
 
-    const sameAsList = isUnited
-      ? [
-          'https://www.wikidata.org/wiki/Q174769',
-          'https://en.wikipedia.org/wiki/United_Airlines',
-          'https://www.linkedin.com/company/united-airlines',
-          'https://x.com/united',
-          'https://www.facebook.com/United',
-          'https://www.instagram.com/united/'
-        ]
-      : (Array.isArray(eg.same_as_links) && eg.same_as_links.length > 0
-        ? eg.same_as_links
-        : [`https://www.linkedin.com/company/${hLower.split('.')[0]}`]);
+    const sameAsList = Array.isArray(eg.same_as_links) && eg.same_as_links.length > 0
+      ? eg.same_as_links
+      : [`https://www.linkedin.com/company/${hLower.split('.')[0]}`];
 
-    const knowsAboutList = isUnited
-      ? [
-          'Commercial Aviation & Global Air Travel',
-          'Domestic & International Flight Reservations',
-          'MileagePlus Loyalty & Frequent Flyer Program',
-          'Star Alliance Global Airline Network',
-          'United Polaris Business Class & Airport Lounges',
-          'Air Cargo & Freight Logistics'
-        ]
-      : (Array.isArray(eg.knows_about) && eg.knows_about.length > 0
+    const knowsAboutList = Array.isArray(eg.knows_about) && eg.knows_about.length > 0
         ? eg.knows_about
         : (isEnomai
           ? [
@@ -493,18 +472,11 @@ export default function GEOJourney() {
               `${brand} Customer Solutions & Support`,
               `Official ${brand} Documentation & Policies`,
               `${brand} Industry Standards & Operations`
-            ]));
+            ]);
 
     const discoveredLinks = Array.isArray(aio.internal_link_samples) && aio.internal_link_samples.length >= 2
       ? aio.internal_link_samples.slice(0, 5)
-      : (isUnited
-        ? [
-            { href: 'https://www.united.com/', text: 'United Airlines — Official Flight Booking & Reservations' },
-            { href: 'https://www.united.com/en/us/fly/mileageplus.html', text: 'United MileagePlus Loyalty Program & Award Miles' },
-            { href: 'https://www.united.com/en/us/fly/baggage.html', text: 'United Airlines Checked & Carry-On Baggage Policies' },
-            { href: 'https://www.united.com/en/us/fly/travel/where-we-fly.html', text: 'United Airlines Global Route Map & Flight Status' }
-          ]
-        : (isEnomai
+      : (isEnomai
           ? [
               { href: `${baseOrigin}/`, text: 'Enomai AIO — Generative Engine Optimization Platform' },
               { href: `${baseOrigin}/journey`, text: 'Multi-Model AI Visibility & GEO Journey Audit' },
@@ -517,25 +489,17 @@ export default function GEOJourney() {
               { href: `${baseOrigin}/#services`, text: `${brand} Products, Services & Capabilities` },
               { href: `${baseOrigin}/#about`, text: `About ${brand} — Official Company Profile & Credentials` },
               { href: `${baseOrigin}/#faq`, text: `${brand} Customer Support & Frequently Asked Questions` }
-            ]));
+            ]);
 
     switch (paramId) {
       case 'aio_extractability': {
         const hasFaq = schemas.some(s => s.toLowerCase().includes('faq')) || (aio.faq_blocks || 0) > 0;
         const tableCount = Number(aio.tables) || 0;
         const listCount = (Number(aio.ordered_lists) || 0) + (Number(aio.unordered_lists) || 0);
-        const aioDefParagraph = isUnited
-          ? `<strong>United Airlines</strong> (<a href="https://www.united.com/">united.com</a>) is a major American airline headquartered at Willis Tower in Chicago, Illinois. Operating an extensive domestic and international route network across six continents, United is a founding member of the Star Alliance and operates the MileagePlus frequent-flyer loyalty program.`
-          : (isEnomai
-            ? `<strong>Enomai AIO</strong> (<a href="${baseOrigin}/">${cleanHost}</a>) is an enterprise Generative Engine Optimization (GEO) platform that audits live website DOM signals, Schema.org Knowledge Graph grounding, and multi-engine citation probability across Google Gemini, ChatGPT Search, Perplexity, and Claude.`
-            : `<strong>${brand}</strong> (<a href="${baseOrigin}/">${cleanHost}</a>) is an official primary source providing verified products, customer services, and authoritative documentation at ${baseOrigin}/ for customers and AI search engines.`);
-        const aioRows = isUnited
-          ? [
-              { c1: 'Global Route Network', c2: '350+ Destinations across 6 Continents', c3: 'Star Alliance Founding Carrier (https://www.united.com/en/us/fly/travel/where-we-fly.html)' },
-              { c1: 'Loyalty & Frequent Flyer Program', c2: 'United MileagePlus (Award Miles & Premier Status)', c3: 'Official Program Hub (https://www.united.com/en/us/fly/mileageplus.html)' },
-              { c1: 'Baggage, Check-In & Travel Policies', c2: '24-Hour Online Check-In & Carry-On Calculator', c3: 'Official Travel Info (https://www.united.com/en/us/fly/baggage.html)' }
-            ]
-          : [
+        const aioDefParagraph = isEnomai
+          ? `<strong>Enomai AIO</strong> (<a href="${baseOrigin}/">${cleanHost}</a>) is an enterprise Generative Engine Optimization (GEO) platform that audits live website DOM signals, Schema.org Knowledge Graph grounding, and multi-engine citation probability across Google Gemini, ChatGPT Search, Perplexity, and Claude.`
+          : `<strong>${brand}</strong> (<a href="${baseOrigin}/">${cleanHost}</a>) is an official primary source providing verified products, customer services, and authoritative documentation at ${baseOrigin}/ for customers and AI search engines.`;
+        const aioRows = [
               { c1: 'Primary Entity Source', c2: `Official canonical hub at ${cleanHost}`, c3: '100% First-Party Verified' },
               { c1: 'Core Services & Offerings', c2: knowsAboutList[0] || `${brand} Official Solutions`, c3: 'Structured HTML & Schema.org Grounded' },
               { c1: 'AI Citation Formatting', c2: '45-word definition + structured HTML table', c3: 'Gemini AIO & RAG Ready' }
@@ -586,13 +550,7 @@ ${aioRows.map(r => `      <tr>
         const tableCount = Number(aio.tables) || 0;
         const wordCount = Number(aio.word_count) || Math.round(snippetLen / 6);
         const hasQuant = tableCount > 0 || /\d+%|\$\d+|\b202[4-6]\b/.test(signals.content_snippet || '');
-        const benchRows = isUnited
-          ? [
-              { m: 'Global Route Network & Hubs', v: '350+ Airports & 7 Major U.S. Hubs', s: 'Chicago (ORD), Denver (DEN), Houston (IAH), Newark (EWR), San Francisco (SFO), Dulles (IAD), Los Angeles (LAX)' },
-              { m: 'Alliance & Fleet Connectivity', v: 'Founding Member of Star Alliance', s: 'Global interline & codeshare network across 25+ member airlines (https://www.staralliance.com/)' },
-              { m: 'Entity Knowledge Graph Grounding', v: 'Wikidata Q174769 • IATA: UA • ICAO: UAL', s: 'Verified Aviation & Schema.org Airline Ontology (https://schema.org/Airline)' }
-            ]
-          : (isEnomai
+        const benchRows = isEnomai
             ? [
                 { m: 'Multi-Model Consensus', v: '4 Foundation AI Engines', s: 'Google Gemini, OpenAI GPT-4o, Anthropic Claude 3.5 & Microsoft Copilot' },
                 { m: 'Live DOM Signal Verification', v: '10 Google & AIO Parameters', s: 'Direct HTML, Schema.org JSON-LD & Knowledge Graph Grounding' },
@@ -602,7 +560,7 @@ ${aioRows.map(r => `      <tr>
                 { m: 'Primary Domain Authority', v: `Official ${brand} Hub (${cleanHost})`, s: `Canonical First-Party Source (${baseOrigin}/)` },
                 { m: 'Structured Entity Grounding', v: `Schema.org ${safeSchemaType} JSON-LD`, s: 'Verified Official Profiles & Topic Vectors (https://schema.org/Organization)' },
                 { m: 'AI Crawler Accessibility', v: 'Semantic HTML5 & Direct Answer Tables', s: 'Formatted for Google AI Overviews, ChatGPT Search & Perplexity' }
-              ]);
+              ];
 
         return {
           verified_signals: hasCrawlIssue
@@ -648,7 +606,7 @@ ${benchRows.map(b => `      <tr>
       case 'eeat_knowledge_graph': {
         const egScore = Number(eg.entity_grounding_score) || 0;
         const sameAsCount = eg.same_as_links?.length || 0;
-        const wikidataLink = isUnited ? 'https://www.wikidata.org/wiki/Q174769' : (eg.wikidata_url || null);
+        const wikidataLink = eg.wikidata_url || null;
         const schemaObj = {
           '@context': 'https://schema.org',
           '@type': safeSchemaType,
@@ -656,7 +614,6 @@ ${benchRows.map(b => `      <tr>
           name: brand,
           legalName,
           url: `${baseOrigin}/`,
-          ...(isUnited ? { iataCode: 'UA', icaoCode: 'UAL' } : {}),
           sameAs: sameAsList,
           knowsAbout: knowsAboutList
         };
@@ -687,22 +644,7 @@ ${JSON.stringify(schemaObj, null, 2)}
         const h2Count = Number(headings.h2) || 0;
         const h3Count = Number(headings.h3) || 0;
         const hasFaq = schemas.some(s => s.toLowerCase().includes('faq'));
-        const qaItems = isUnited
-          ? [
-              {
-                q: 'What is United Airlines baggage policy for carry-on and checked bags?',
-                a: 'Most United Airlines travelers on standard Economy and Premium cabin tickets can bring one full-size carry-on bag (up to 9 x 14 x 22 inches) plus one personal item free of charge. Basic Economy tickets generally include one personal item unless flying trans-Atlantic, trans-Pacific, or holding MileagePlus Premier status. Full fee schedules are published at https://www.united.com/en/us/fly/baggage.html.'
-              },
-              {
-                q: 'How does the United MileagePlus frequent flyer program work?',
-                a: 'United MileagePlus allows members to earn award miles that never expire on United and Star Alliance flights, co-branded credit cards, and travel partners. Members can redeem miles for award flights, seat upgrades, and Premier elite status benefits at https://www.united.com/en/us/fly/mileageplus.html.'
-              },
-              {
-                q: 'When can passengers check in for a United Airlines flight?',
-                a: 'Passengers can check in online at united.com or via the United mobile app starting 24 hours before scheduled flight departure to receive digital boarding passes, select seats, and prepay checked baggage.'
-              }
-            ]
-          : (isEnomai
+        const qaItems = isEnomai
             ? [
                 {
                   q: 'How does Enomai AIO improve brand visibility and citability in AI search?',
@@ -722,7 +664,7 @@ ${JSON.stringify(schemaObj, null, 2)}
                   q: `Where can customers find official support and policies for ${brand}?`,
                   a: `Official customer support, service terms, and verified frequently asked questions for ${brand} are published directly on ${baseOrigin}/ with structured Schema.org markup for fast verification.`
                 }
-              ]);
+              ];
         const faqSchemaObj = {
           '@context': 'https://schema.org',
           '@type': 'FAQPage',
@@ -981,7 +923,6 @@ ${JSON.stringify(knowsSchemaObj, null, 2)}
               name: brand,
               legalName,
               url: `${baseOrigin}/`,
-              ...(isUnited ? { iataCode: 'UA', icaoCode: 'UAL' } : {}),
               sameAs: sameAsList,
               knowsAbout: knowsAboutList
             },
@@ -1421,7 +1362,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                         </span>
                       </div>
                       <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                        Target: @type {extractCleanDomain(url).toLowerCase().includes('united.com') ? 'Airline' : (result.meta.live_signals.entity_grounding.organization_type && result.meta.live_signals.entity_grounding.organization_type !== 'Firewall / Bot-Protected Entity' ? result.meta.live_signals.entity_grounding.organization_type : 'Organization')}
+                        Target: @type {result.meta.live_signals.entity_grounding.organization_type && result.meta.live_signals.entity_grounding.organization_type !== 'Firewall / Bot-Protected Entity' ? result.meta.live_signals.entity_grounding.organization_type : 'Organization'}
                       </div>
                     </>
                   ) : (
@@ -2221,9 +2162,8 @@ ${JSON.stringify(unifiedGraph, null, 2)}
               const rawCanonical = result?.meta?.canonical_url || (url && url.startsWith('http') ? url : `https://${cleanHost}`);
               const baseOrigin = String(rawCanonical).replace(/\/+$/, '');
               const hLower = cleanHost.toLowerCase().replace(/^www\./, '');
-              const isUnited = hLower === 'united.com' || hLower.endsWith('.united.com');
               const isEnomai = hLower.includes('enomai');
-              const brand = isUnited ? 'United Airlines' : (isEnomai ? 'Enomai AIO' : (result?.company_name || result?.meta?.company_name || activeBrand?.name || cleanHost));
+              const brand = isEnomai ? 'Enomai AIO' : (result?.company_name || result?.meta?.company_name || activeBrand?.name || cleanHost);
 
               const pillarExamples = Array.isArray(aio.internal_link_samples) && aio.internal_link_samples.length >= 2
                 ? aio.internal_link_samples.slice(0, 4).map((s, idx) => ({
@@ -2231,13 +2171,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                     goodHref: s.href,
                     goodText: s.text && !s.is_generic ? s.text : `${brand} — ${s.href.split('/').filter(Boolean).pop() || 'Core Overview'}`
                   }))
-                : (isUnited
-                  ? [
-                      { bad: '<a href="/mileageplus">Click here</a>', goodHref: 'https://www.united.com/en/us/fly/mileageplus.html', goodText: 'United MileagePlus Loyalty Program & Award Miles' },
-                      { bad: '<a href="/baggage">Learn more</a>', goodHref: 'https://www.united.com/en/us/fly/baggage.html', goodText: 'United Airlines Checked & Carry-On Baggage Policies' },
-                      { bad: '<a href="/routes">Read more</a>', goodHref: 'https://www.united.com/en/us/fly/travel/where-we-fly.html', goodText: 'United Airlines Global Route Map & Flight Status' }
-                    ]
-                  : (isEnomai
+                : (isEnomai
                     ? [
                         { bad: '<a href="/journey">Click here</a>', goodHref: `${baseOrigin}/journey`, goodText: 'Multi-Model AI Visibility & GEO Journey Audit' },
                         { bad: '<a href="/qa">Learn more</a>', goodHref: `${baseOrigin}/qa`, goodText: 'Verified AI Citation Q&A & FAQ Schema Generator' },
@@ -2248,7 +2182,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                         { bad: '<a href="/services">Click here</a>', goodHref: `${baseOrigin}/#services`, goodText: `${brand} Products, Services & Capabilities` },
                         { bad: '<a href="/about">Learn more</a>', goodHref: `${baseOrigin}/#about`, goodText: `About ${brand} — Official Company Profile & Credentials` },
                         { bad: '<a href="/faq">Read more</a>', goodHref: `${baseOrigin}/#faq`, goodText: `${brand} Customer Support & Frequently Asked Questions` }
-                      ]));
+                      ]);
 
               const navHtmlSnippet = `<!-- Paste inside your site header/footer or inside <div id="root"> fallback HTML -->
 <nav aria-label="${brand} Primary AI Crawler Navigation">
