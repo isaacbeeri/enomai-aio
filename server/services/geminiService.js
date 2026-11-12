@@ -1075,8 +1075,9 @@ export async function generateGeminiQA(url, companyName, numQuestions, focusArea
   const prompt = `Generate ${numQuestions} high-quality, GEO-optimized Q&A pairs for the company "${companyName}" at website ${url} in ${language}.
   ${targetQuestionsBlock}
 
-  Rules:
+    Rules:
   - Answers must be direct, citable, and 2-3 sentences long.
+  - CRITICAL LANGUAGE RULE: Both questions AND answers must be generated 100% in ${language}. If the website source text is in English and ${language} is Hebrew, you MUST translate and synthesize the facts into fluent, professional Hebrew. Never output English quotations or English phrases inside Hebrew Q&A outputs.
   - Return JSON matching the schema.
   `;
 

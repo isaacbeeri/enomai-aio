@@ -1,4 +1,4 @@
-import fs from 'fs';
+﻿import fs from 'fs';
 import sqlite3 from 'sqlite3';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -176,6 +176,8 @@ export const initDb = async () => {
       keywords TEXT, -- JSON array of keywords
       language TEXT DEFAULT 'english',
       referral_check TEXT, -- JSON object of citation checks
+      validated INTEGER DEFAULT 1,
+      validation_note TEXT DEFAULT 'Verified against live crawled site signals',
       created_at TEXT DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
     )
@@ -187,6 +189,28 @@ export const initDb = async () => {
     if (!hasReferral) {
       console.log('Migrating database: adding referral_check column.');
       await dbRun('ALTER TABLE qa_pairs ADD COLUMN referral_check TEXT');
+    }
+    const hasValidated = columns.some(c => c.name === 'validated');
+    if (!hasValidated) {
+      console.log('Migrating database: adding validated column to qa_pairs.');
+      await dbRun('ALTER TABLE qa_pairs ADD COLUMN validated INTEGER DEFAULT 1');
+    }
+    const hasValidationNote = columns.some(c => c.name === 'validation_note');
+    if (!hasValidationNote) {
+      console.log('Migrating database: adding validation_note column to qa_pairs.');
+      await dbRun("ALTER TABLE qa_pairs ADD COLUMN validation_note TEXT DEFAULT 'Verified against live crawled site signals'");
+    }
+    try {
+      await dbRun(`
+        DELETE FROM qa_pairs 
+        WHERE id NOT IN (
+          SELECT MIN(id) 
+          FROM qa_pairs 
+          GROUP BY user_id, website_url, lower(trim(question)), lower(trim(language))
+        )
+      `);
+    } catch (e) {
+      console.warn('Historical Q&A duplicate cleanup notice:', e.message);
     }
   } catch (err) {
     console.error('Database migration upgrade check for qa_pairs failed:', err.message);

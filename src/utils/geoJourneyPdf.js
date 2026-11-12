@@ -582,22 +582,42 @@ export async function generateGeoJourneyPdf({
     }
   });
 
-  // If the user hasn't explicitly expanded any suggestion yet, include the #1 highest-priority verified remedy on Page 3 so the report is always complete
-  if (detailedItemsToInclude.length === 0 && resolvedActionItems.length > 0) {
-    const first = resolvedActionItems[0];
-    detailedItemsToInclude.push({
-      index: 1,
-      title: first.title || 'Primary Verified GEO Remedy',
-      parameterName: first.parameterName || 'Verified AI Citability Remedy',
-      score: first.score ?? null,
-      verified_signals: first.verified_signals || '',
-      explanation: first.explanation || '',
-      recommendation: first.recommendation || first.action || '',
-      implementation_steps: Array.isArray(first.implementation_steps) ? first.implementation_steps : [],
-      code_content: first.example_snippet || `<script type="application/ld+json">\n{\n  "@context": "https://schema.org",\n  "@type": "Organization",\n  "name": "${companyName}",\n  "url": "https://${cleanUrl}/"\n}\n</script>`,
-      placement_instructions: Array.isArray(first.implementation_steps) ? first.implementation_steps.join(' ') : 'Inject into the <head> section of the primary landing page.',
-      reference_links: Array.isArray(first.reference_links) ? first.reference_links : []
-    });
+  // If the user hasn't explicitly expanded any suggestion yet, include the #1 highest-priority verified remedy on Page 3
+  if (detailedItemsToInclude.length === 0) {
+    let lowestParam = null;
+    if (Array.isArray(rawGoogleParams) && rawGoogleParams.length > 0) {
+      lowestParam = [...rawGoogleParams].filter(p => p && p.score !== undefined).sort((a, b) => Number(a.score) - Number(b.score))[0];
+    }
+    if (lowestParam && (lowestParam.example_snippet || lowestParam.remedy_title)) {
+      detailedItemsToInclude.push({
+        index: 1,
+        title: lowestParam.remedy_title || lowestParam.name || 'Primary Verified GEO Remedy',
+        parameterName: lowestParam.name || 'Verified AI Citability Remedy',
+        score: lowestParam.score ?? null,
+        verified_signals: lowestParam.verified_signals || '',
+        explanation: lowestParam.explanation || '',
+        recommendation: lowestParam.recommendation || '',
+        implementation_steps: Array.isArray(lowestParam.implementation_steps) ? lowestParam.implementation_steps : [],
+        code_content: lowestParam.example_snippet || '',
+        placement_instructions: Array.isArray(lowestParam.implementation_steps) ? lowestParam.implementation_steps.join(' ') : 'Inject into page HTML.',
+        reference_links: Array.isArray(lowestParam.reference_links) ? lowestParam.reference_links : []
+      });
+    } else if (resolvedActionItems.length > 0) {
+      const first = resolvedActionItems[0];
+      detailedItemsToInclude.push({
+        index: 1,
+        title: first.title || 'Primary Verified GEO Remedy',
+        parameterName: first.parameterName || 'Verified AI Citability Remedy',
+        score: first.score ?? null,
+        verified_signals: first.verified_signals || '',
+        explanation: first.explanation || '',
+        recommendation: first.recommendation || first.action || '',
+        implementation_steps: Array.isArray(first.implementation_steps) ? first.implementation_steps : [],
+        code_content: first.example_snippet || `<script type="application/ld+json">\n{\n  "@context": "https://schema.org",\n  "@type": "Organization",\n  "name": "${companyName}",\n  "url": "https://${cleanUrl}/"\n}\n</script>`,
+        placement_instructions: Array.isArray(first.implementation_steps) ? first.implementation_steps.join(' ') : 'Inject into the <head> section of the primary landing page.',
+        reference_links: Array.isArray(first.reference_links) ? first.reference_links : []
+      });
+    }
   }
 
   // First detailed item goes on Page 3; any additional selected full-detail items get rendered on dedicated Annex pages (1 per page for full code & step clarity)
@@ -658,7 +678,7 @@ export async function generateGeoJourneyPdf({
       ${detailItem.code_content ? `
         <div style="margin-bottom: 6px;">
           <div style="font-size: 9px; font-weight: 800; color: #0f172a; text-transform: uppercase; margin-bottom: 3px;">Copy-Paste Verified Implementation Code / Schema:</div>
-          <pre style="background: #0f172a; color: #34d399; font-size: ${isFullPage ? '8.5px' : '8px'}; font-family: monospace; padding: 8px 10px; border-radius: 6px; margin: 0; max-height: ${isFullPage ? '360px' : '165px'}; overflow: hidden; white-space: pre-wrap; word-break: break-word; line-height: 1.35;">${escapeHtml(detailItem.code_content.substring(0, isFullPage ? 2200 : 850))}${detailItem.code_content.length > (isFullPage ? 2200 : 850) ? '\n...' : ''}</pre>
+          <pre style="background: #0f172a; color: #34d399; font-size: ${isFullPage ? '8px' : '7.5px'}; font-family: monospace; padding: 8px 10px; border-radius: 6px; margin: 0; max-height: ${isFullPage ? '360px' : '230px'}; overflow: hidden; white-space: pre-wrap; word-break: break-word; line-height: 1.3;">${escapeHtml(detailItem.code_content.substring(0, isFullPage ? 2500 : 1800))}${detailItem.code_content.length > (isFullPage ? 2500 : 1800) ? '\n...' : ''}</pre>
         </div>
       ` : ''}
 

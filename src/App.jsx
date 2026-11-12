@@ -62,7 +62,7 @@ export const useBrandTheme = () => useContext(BrandThemeContext);
 const DebugContext = createContext(null);
 export const useDebug = () => useContext(DebugContext);
 
-function hexToHsl(hex) {
+function hexToHsl(hex, isDark = false) {
   let r = 0, g = 0, b = 0;
   const cleanHex = String(hex || '#7c3aed').trim();
   
@@ -92,6 +92,14 @@ function hexToHsl(hex) {
       case b: h = (r - g) / d + 4; break;
     }
     h /= 6;
+  }
+
+  // Ensure high contrast in dark mode (prevent dark navy or dark purple from blending into background)
+  if (isDark) {
+    l = Math.max(0.68, Math.min(0.82, l < 0.5 ? l + 0.35 : l));
+    s = Math.min(0.9, Math.max(0.45, s));
+  } else {
+    l = Math.max(0.35, Math.min(0.55, l));
   }
   
   return `${Math.round(h * 360)} ${Math.round(s * 100)}% ${Math.round(l * 100)}%`;
@@ -431,12 +439,13 @@ function App() {
     }
   }, [theme]);
 
-  // Brand mimicking HSL override
+  // Brand mimicking HSL override with dark mode contrast adaptation
   useEffect(() => {
-    const hslString = hexToHsl(activeBrand.primary_color);
+    const isDark = document.documentElement.classList.contains('dark') || theme === 'dark';
+    const hslString = hexToHsl(activeBrand.primary_color, isDark);
     document.documentElement.style.setProperty('--primary', hslString);
     document.documentElement.style.setProperty('--ring', hslString);
-  }, [activeBrand.primary_color]);
+  }, [activeBrand.primary_color, theme]);
 
   const login = (arg1, arg2) => {
     let token = typeof arg1 === 'string' ? arg1 : (typeof arg2 === 'string' ? arg2 : null);
