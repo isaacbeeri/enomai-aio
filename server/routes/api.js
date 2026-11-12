@@ -858,6 +858,9 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
       google_parameters: googleParamCrossValidation
     };
 
+    const aioScore = Number(googleAudit.aio_readiness_score) || Math.round(googleAudit.overall_google_score * 0.94);
+    const infoGainScore = Number(googleAudit.information_gain_score) || Math.round(googleAudit.overall_google_score * 0.91);
+
     // 6. Save to database with verified cross_validation JSON, meta_json, and all 10 Google parameters
     await dbRun(
       `INSERT INTO analysis_history 
@@ -895,9 +898,6 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
       geo_overall_score: calculatedOverall,
       google_overall_score: googleAudit.overall_google_score
     });
-
-    const aioScore = Number(googleAudit.aio_readiness_score) || Math.round(googleAudit.overall_google_score * 0.94);
-    const infoGainScore = Number(googleAudit.information_gain_score) || Math.round(googleAudit.overall_google_score * 0.91);
 
     // Pick the best narrative insights from whichever AI engine succeeded (Gemini, OpenAI, or Claude)
     const bestSummaryInsight = geminiAudit?.summary_insight || openaiAudit?.summary_insight || claudeAudit?.summary_insight || googleAudit.summary_insight;
@@ -1373,20 +1373,27 @@ router.get('/journey/history', authenticateUser, async (req, res) => {
       };
     });
 
-    const formattedQas = qas.map(q => ({
-      id: `qa-${q.id}`,
-      dbId: q.id,
-      type: 'qa',
-      website_url: q.website_url,
-      analysis_date: q.created_at || new Date().toISOString(),
-      question: q.question,
-      answer: q.answer,
-      category: q.category,
-      search_intent: q.search_intent,
-      keywords: JSON.parse(q.keywords || '[]'),
-      language: q.language,
-      referral_check: JSON.parse(q.referral_check || 'null')
-    }));
+    const seenHistoryQuestions = new Set();
+    const formattedQas = [];
+    for (const q of qas) {
+      const qKey = `${(q.website_url || '').toLowerCase()}|${(q.question || '').trim().toLowerCase()}`;
+      if (seenHistoryQuestions.has(qKey)) continue;
+      seenHistoryQuestions.add(qKey);
+      formattedQas.push({
+        id: `qa-${q.id}`,
+        dbId: q.id,
+        type: 'qa',
+        website_url: q.website_url,
+        analysis_date: q.created_at || new Date().toISOString(),
+        question: q.question,
+        answer: q.answer,
+        category: q.category,
+        search_intent: q.search_intent,
+        keywords: JSON.parse(q.keywords || '[]'),
+        language: q.language,
+        referral_check: JSON.parse(q.referral_check || 'null')
+      });
+    }
 
     const formattedBrandSafeties = brandSafeties.map(b => ({
       id: `brand_safety-${b.id}`,
@@ -1491,6 +1498,22 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
       'SELECT question, language FROM qa_pairs WHERE user_id = ? AND website_url = ?',
       [req.user.id, url]
     );
+
+    const skippedTargetQuestions = [];
+    const normalizedTargetQuestions = (Array.isArray(target_questions) ? target_questions : [])
+      .map(t => String(t || '').trim())
+      .filter(Boolean);
+
+    for (const tq of normalizedTargetQuestions) {
+      const tqLower = tq.toLowerCase();
+      const existsInDb = existingQas.some(ex => {
+        const exLower = String(ex.question || '').trim().toLowerCase();
+        return exLower === tqLower || getJaccardSimilarity(tq, ex.question) > 0.85;
+      });
+      if (existsInDb) {
+        skippedTargetQuestions.push(tq);
+      }
+    }
 
     // 3. Validation, Deduplication & Batch Replenishment Pipeline
     const isDuplicateQuestion = (pair, acceptedList) => {
@@ -1659,7 +1682,8 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
       meta,
       requested_count: finalNumQuestions,
       generated_count: finalPairs.length,
-      deduplicated_count: droppedCount
+      deduplicated_count: droppedCount,
+      skipped_target_questions: skippedTargetQuestions
     });
 
   } catch (err) {

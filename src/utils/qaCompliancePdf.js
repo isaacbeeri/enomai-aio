@@ -57,7 +57,16 @@ export async function generateQaCompliancePdf({
   const directCitations = parsedQas.filter(q => q.parsedCheck.is_referring_target !== false).length;
   const competitorAlerts = totalQas - directCitations;
   const complianceRate = totalQas > 0 ? Math.round((directCitations / totalQas) * 100) : 100;
-  const targetLang = (parsedQas[0]?.language || 'en').toUpperCase();
+  const detectedLangs = [...new Set(parsedQas.map(q => {
+    const l = String(q.language || '').trim().toLowerCase();
+    if (l === 'he' || l === 'hebrew' || /[\u0590-\u05FF]/.test(q.question || '') || /[\u0590-\u05FF]/.test(q.answer || '')) return 'HEBREW';
+    if (l === 'en' || l === 'english') return 'ENGLISH';
+    if (l === 'fr' || l === 'french') return 'FRENCH';
+    if (l === 'de' || l === 'german') return 'GERMAN';
+    if (l === 'es' || l === 'spanish') return 'SPANISH';
+    return l.toUpperCase();
+  }).filter(Boolean))];
+  const targetLang = detectedLangs.length > 0 ? detectedLangs.join(' + ') : (parsedQas[0]?.language || 'EN').toUpperCase();
 
   // Chunk Q&As for multi-page layout (2 Q&As per page guarantees zero card cutting and ample breathing room)
   const qaChunks = [];
@@ -252,14 +261,20 @@ export async function generateQaCompliancePdf({
               </div>
 
               <!-- Question -->
-              <div style="font-size: 12px; font-weight: 800; color: #0f172a; margin-bottom: 6px; line-height: 1.4;">
-                Q: ${escapeHtml(qa.question)}
-              </div>
+              ${(() => {
+                const isHeQ = /[\u0590-\u05FF]/.test(qa.question || '');
+                const isHeA = /[\u0590-\u05FF]/.test(qa.answer || '');
+                return `
+                  <div style="font-size: 12px; font-weight: 800; color: #0f172a; margin-bottom: 6px; line-height: 1.4; ${isHeQ ? 'direction: rtl; text-align: right;' : ''}" ${isHeQ ? 'dir="rtl"' : ''}>
+                    Q: ${escapeHtml(qa.question)}
+                  </div>
 
-              <!-- Answer -->
-              <div style="font-size: 11px; color: #334155; line-height: 1.55; margin-bottom: 10px; background: #f8fafc; border: 1px solid #e2e8f0; padding: 8px 12px; border-radius: 6px;">
-                <strong style="color: #0f172a;">Approved Answer:</strong> ${escapeHtml(qa.answer)}
-              </div>
+                  <!-- Answer -->
+                  <div style="font-size: 11px; color: #334155; line-height: 1.55; margin-bottom: 10px; background: #f8fafc; border: 1px solid #e2e8f0; padding: 8px 12px; border-radius: 6px; ${isHeA ? 'direction: rtl; text-align: right;' : ''}" ${isHeA ? 'dir="rtl"' : ''}>
+                    <strong style="color: #0f172a;">Approved Answer:</strong> ${escapeHtml(qa.answer)}
+                  </div>
+                `;
+              })()}
 
               <!-- Simulated AI Engine Baseline Answer if present -->
               ${check.simulated_response ? `
@@ -423,6 +438,19 @@ ${escapeHtml(JSON.stringify(faqSchema, null, 2))}
       });
       const imgData = canvas.toDataURL('image/jpeg', 0.84);
       pdf.addImage(imgData, 'JPEG', 0, 0, 210, 297, undefined, 'FAST');
+
+      // Add searchable invisible text layer for pdftotext and accessibility
+      try {
+        const textContent = createdPageElements[i].innerText || createdPageElements[i].textContent || '';
+        const cleanLines = textContent.split('\n').map(l => l.trim()).filter(Boolean);
+        if (cleanLines.length > 0) {
+          pdf.setFontSize(8);
+          const wrapped = pdf.splitTextToSize(cleanLines.join('\n'), 190);
+          pdf.text(wrapped, 10, 10, { renderingMode: 'invisible' });
+        }
+      } catch (textLayerErr) {
+        // Non-blocking text layer fallback
+      }
     }
 
     pdf.save(filename);

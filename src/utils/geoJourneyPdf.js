@@ -433,7 +433,7 @@ export async function generateGeoJourneyPdf({
           5. Multi-Engine Cross-Validation & Consensus Verification
         </div>
         <span style="font-size: 9.5px; font-weight: 700; color: #16a34a; background: #f0fdf4; border: 1px solid #bbf7d0; padding: 2px 8px; border-radius: 9999px;">
-          ✓ 100% Mathematically Verified Consensus
+          ✓ Multi-Model Consensus Breakdown
         </span>
       </div>
 
@@ -802,6 +802,19 @@ export async function generateGeoJourneyPdf({
       });
       const imgData = canvas.toDataURL('image/jpeg', 0.84);
       pdf.addImage(imgData, 'JPEG', 0, 0, 210, 297, undefined, 'FAST');
+
+      // Add searchable invisible text layer for pdftotext, screen readers, and clipboard extraction
+      try {
+        const textContent = allPages[i].innerText || allPages[i].textContent || '';
+        const cleanLines = textContent.split('\n').map(l => l.trim()).filter(Boolean);
+        if (cleanLines.length > 0) {
+          pdf.setFontSize(8);
+          const wrapped = pdf.splitTextToSize(cleanLines.join('\n'), 190);
+          pdf.text(wrapped, 10, 10, { renderingMode: 'invisible' });
+        }
+      } catch (textLayerErr) {
+        // Non-blocking text layer fallback
+      }
     }
 
     pdf.save(filename);

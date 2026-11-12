@@ -346,9 +346,9 @@ ${profile.aioTableRows.map(r => `      <tr>
           : `Verified on ${cleanHost}: Crawled ~${wordCount} visible words and ${tableCount} data tables in initial HTML. To maximize AI citation priority over competitors, publish a dedicated First-Party Benchmark & Key Facts callout block with concrete numbers.`);
       recommendation = `Publish a dedicated "Verified Key Facts & Operational Benchmarks" HTML callout box on ${cleanHost} containing 3–4 concrete metrics specific to ${displayBrand} and a dated source attribution line.`;
       implementation_steps = [
-        `Step 1 (Gather 3–4 Concrete Brand Metrics): Select 3–4 verifiable numbers specific to ${displayBrand} (e.g., destinations/clients served, operational coverage, loyalty program scale, or service standards).`,
+        `Step 1 (Gather 3–4 Concrete Brand Metrics): Select 3–4 verifiable numbers specific to ${displayBrand} (e.g., verified active customers/clients, platform uptime/availability, throughput/volume, or operational standards).`,
         `Step 2 (Format as a Server-Rendered Fact Box): Place those metrics in a semantic <aside> or <section> fact table in your HTML so AI retrieval bots can extract exact statistics without executing JavaScript.`,
-        `Step 3 (Include Source & Year Attribution): Add a footer inside the box stating "Source: ${displayBrand} Official Fact Sheet (2026)"—LLMs strongly prioritize dated, attributed first-party data.`
+        `Step 3 (Include Source & Attribution): Add an attribution footer citing verified first-party sources (e.g., "Source: ${displayBrand} Published Documentation & Product Specifications")—AI engines prioritize attributed first-party citations over ungrounded claims.`
       ];
       reference_links = [
         { label: 'Google Search Central: Creating Helpful, Reliable, People-First Content', url: 'https://developers.google.com/search/docs/fundamentals/creating-helpful-content' },
@@ -383,7 +383,7 @@ ${profile.benchmarks.map(b => `      <tr>
       score = Math.max(5.8, Math.min(9.6, 6.2 + (egScore / 30) + (eg.wikidata_url ? 0.8 : 0) + (sameAsCount >= 2 ? 0.5 : 0)));
       verified_signals = `Verified DOM: Grounding Score ${egScore}% • Recommended Schema: @type "${safeSchemaType}" • Exposed sameAs Links: ${sameAsCount} • Wikidata QID: ${eg.wikidata_url ? 'Linked' : 'Missing in HTML'}`;
       explanation = hasCrawlIssue
-        ? `Verified on ${cleanHost}: Edge bot protection (${crawlIssueSummary}) prevented AI crawlers from reading a public Organization/Airline JSON-LD graph (0 exposed sameAs links and 0 'knowsAbout' topics in initial response). Exposing a valid Schema.org "${safeSchemaType}" JSON-LD block in <head> with Wikidata QID disambiguation (${profile.wikidataUrl || 'https://www.wikidata.org'}), official social profiles, and 'knowsAbout' topics ensures ChatGPT, Gemini, and Perplexity disambiguate ${displayBrand} with 100% confidence.`
+        ? `Verified on ${cleanHost}: Edge bot protection (${crawlIssueSummary}) prevented AI crawlers from reading a public Organization JSON-LD graph (0 exposed sameAs links and 0 'knowsAbout' topics in initial response). Exposing a valid Schema.org "${safeSchemaType}" JSON-LD block in <head> with Wikidata QID disambiguation (${profile.wikidataUrl || 'https://www.wikidata.org'}), official social profiles, and 'knowsAbout' topics ensures ChatGPT, Gemini, and Perplexity disambiguate ${displayBrand} with 100% confidence.`
         : (eg.wikidata_url
           ? `Verified on ${cleanHost}: Strong Knowledge Graph grounding (${egScore}%) with Wikidata QID linkage and ${sameAsCount} verified authority profile(s) (${(eg.same_as_links || []).slice(0, 3).join(', ')}).`
           : `Verified on ${cleanHost}: Detected ${sameAsCount} sameAs authority profile(s) in initial HTML, but missing explicit Wikidata QID disambiguation and 'knowsAbout' topical authority declarations inside a Schema.org "${safeSchemaType}" JSON-LD block.`);
