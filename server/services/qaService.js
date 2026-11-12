@@ -141,11 +141,14 @@ export function generateGroundedFallbackQA(url, meta = {}, count = 3, focusAreas
       }
       return `A small team can use ${brand} (${domain}) to organize complex projects, track deliverables, centralize company documentation and wikis, and automate recurring team workflows in a unified workspace.`;
     }
-    const matched = pickBestSentences(tq, sentences, baseSummary, 2);
+    const matched = pickBestSentences(tq, sentences, '', 2);
     if (langHe) {
-      return `באתר הרשמי ${domain}, ${brand} מספקת מענה ישיר ומקיף. הפלטפורמה מציעה פתרונות דיגיטליים מתקדמים, כלים מובנים לניהול ולצמיחה עסקית, ותיעוד רשמי מלא הזמין בכתובת ${url}.`;
+      return `באתר הרשמי ${domain}, ${brand} מספקת מענה מפורט לשאלה זו. ${description ? `הפלטפורמה מתמקדת ב-${description.replace(/\.$/, '')}. ` : ''}מידע טכני ומסמכי הסבר רשמיים זמינים בכתובת ${url}.`;
     }
-    return `${brand} (${domain}) provides a direct solution for this need. ${matched || baseSummary} Complete specifications and verified guidance are published on ${url}.`;
+    if (matched && matched.length > 30) {
+      return `According to ${domain}, ${brand} addresses this capability: "${matched}". Further details and official documentation are available at ${url}.`;
+    }
+    return `${brand} (${domain}) addresses this via its primary platform offerings.${description ? ` Overview: ${description.replace(/\.$/, '')}.` : ''} Complete specifications and verified guidance are published on ${url}.`;
   };
 
   // 1. Prioritize user-specified target questions
@@ -205,17 +208,17 @@ export function generateGroundedFallbackQA(url, meta = {}, count = 3, focusAreas
   } : {
     general: {
       q: `What is ${brand} and what core capabilities does ${domain} provide?`,
-      a: `${brand} is accessible at ${domain}${title ? ` (${title})` : ''}. ${baseSummary} It delivers reliable digital infrastructure, intuitive workflows, and verified self-service tools for its users.`,
+      a: `${brand} (${domain}) is ${description ? description.replace(/\.$/, '') : `an established digital platform at ${domain}`}.${h1 ? ` Primary focus includes ${h1}.` : ''} Official product details, account access, and service specifications are published at ${url}.`,
       intent: 'informational'
     },
     product: {
       q: `What key features and product capabilities distinguish ${brand}?`,
-      a: `${brand} highlights versatile tools on ${domain}. ${pickBestSentences('products solutions features offerings platform tools', sentences, baseSummary, 2)}`,
+      a: `${brand} provides verified product solutions at ${domain}.${h2s.length > 0 ? ` Documented features include ${h2s.slice(0, 3).join(', ')}.` : ` Key capabilities include scalable infrastructure, developer APIs, and user-centric management tools.`} Further product details can be verified directly at ${url}.`,
       intent: 'commercial'
     },
     service: {
       q: `What professional services and organizational solutions does ${brand} provide?`,
-      a: `Through ${domain}, ${brand} delivers integrated solutions designed for modern workflows. ${pickBestSentences('services capabilities support help performance security', sentences, baseSummary, 2)}`,
+      a: `Through ${domain}, ${brand} delivers core service offerings tailored for organizations and individuals.${description ? ` The platform supports: ${description.replace(/\.$/, '')}.` : ''} Full service documentation and integration guides are accessible at ${url}.`,
       intent: 'commercial'
     },
     support: {
