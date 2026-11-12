@@ -40,6 +40,7 @@ export default function GenerateQA() {
   const [progressStep, setProgressStep] = useState(0);
   const [qas, setQas] = useState([]);
   const [editingId, setEditingId] = useState(null);
+  const [skippedQuestions, setSkippedQuestions] = useState([]);
   const [editQuestion, setEditQuestion] = useState('');
   const [error, setError] = useState('');
   const [downloadingPdf, setDownloadingPdf] = useState(false);
@@ -151,6 +152,15 @@ export default function GenerateQA() {
       const data = await res.json();
       if (res.ok) {
         setQas(data);
+        if (Array.isArray(data) && data.length > 0 && !url) {
+          const firstSite = data[0].website_url;
+          if (firstSite) {
+            const cleanD = extractCleanDomain(firstSite);
+            const derivedName = cleanD ? (cleanD.split('.')[0].charAt(0).toUpperCase() + cleanD.split('.')[0].slice(1)) : '';
+            setCompanyName(derivedName);
+            setTargetLogo(`https://www.google.com/s2/favicons?domain=${cleanD}&sz=128`);
+          }
+        }
       }
     } catch (err) {
       console.error('Failed to fetch Q&As:', err.message);
@@ -246,6 +256,12 @@ export default function GenerateQA() {
         setTargetLogo(finalLogo);
         if (data.meta.company_name) setCompanyName(data.meta.company_name);
         updateBrandTheme(data.meta.company_name || cleanDomain, finalLogo, data.meta.primary_color);
+      }
+
+      if (Array.isArray(data.skipped_target_questions) && data.skipped_target_questions.length > 0) {
+        setSkippedQuestions(data.skipped_target_questions);
+      } else {
+        setSkippedQuestions([]);
       }
 
       if (!data.qa_pairs || data.qa_pairs.length === 0) {
@@ -517,10 +533,10 @@ export default function GenerateQA() {
                 <div className="flex items-center gap-3.5">
                   <div className="w-14 h-14 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 p-2 shadow-sm flex items-center justify-center overflow-hidden shrink-0">
                     <CompanyLogo
-                      url={url}
-                      domain={extractCleanDomain(url)}
-                      logoUrl={targetLogo || activeBrand?.logo_url}
-                      companyName={companyName || activeBrand?.name}
+                      url={url || qas[0]?.website_url || ''}
+                      domain={extractCleanDomain(url || qas[0]?.website_url || '')}
+                      logoUrl={targetLogo || activeBrand?.logo_url || (extractCleanDomain(url || qas[0]?.website_url || '') ? `https://www.google.com/s2/favicons?domain=${extractCleanDomain(url || qas[0]?.website_url || '')}&sz=128` : '')}
+                      companyName={companyName || activeBrand?.name || (extractCleanDomain(url || qas[0]?.website_url || '') ? (extractCleanDomain(url || qas[0]?.website_url || '').split('.')[0].charAt(0).toUpperCase() + extractCleanDomain(url || qas[0]?.website_url || '').split('.')[0].slice(1)) : 'Saved Q&A Workspace')}
                       className="w-10 h-10 object-contain"
                     />
                   </div>
@@ -529,9 +545,9 @@ export default function GenerateQA() {
                       Reviewed Website
                     </span>
                     <h3 className="text-lg font-bold text-slate-900 dark:text-white mt-0.5">
-                      {companyName || activeBrand?.name || extractCleanDomain(url)}
+                      {companyName || activeBrand?.name || (extractCleanDomain(url || qas[0]?.website_url || '') ? (extractCleanDomain(url || qas[0]?.website_url || '').split('.')[0].charAt(0).toUpperCase() + extractCleanDomain(url || qas[0]?.website_url || '').split('.')[0].slice(1)) : 'Saved Q&A Workspace')}
                     </h3>
-                    <p className="text-xs text-slate-500 font-mono">{url}</p>
+                    <p className="text-xs text-slate-500 font-mono">{url || qas[0]?.website_url || 'Saved Workspace'}</p>
                   </div>
                 </div>
                 <div className="text-right shrink-0">

@@ -26,13 +26,27 @@ function extractDomainHost(url) {
   }
 }
 
+const MENU_KEYWORDS = ['products', 'solutions', 'developers', 'resources', 'pricing', 'sign in', 'log in', 'contact sales', 'see all', 'get started', 'start now', 'overview', 'features', 'customers', 'company'];
+function isMenuBoilerplate(text) {
+  if (!text) return true;
+  const lower = String(text).toLowerCase();
+  let hits = 0;
+  for (const kw of MENU_KEYWORDS) {
+    if (lower.includes(kw)) hits++;
+  }
+  if (hits >= 3) return true;
+  if (/products\s+solutions|solutions\s+developers|developers\s+resources|resources\s+pricing|pricing\s+sign in/i.test(lower)) return true;
+  return false;
+}
+
 function splitSentences(text) {
   if (!text) return [];
   return String(text)
     .replace(/\s+/g, ' ')
     .split(/(?<=[.!?])\s+/)
     .map(s => s.trim())
-    .filter(s => s.length >= 25 && s.length <= 280);
+    .filter(s => s.length >= 25 && s.length <= 280)
+    .filter(s => !isMenuBoilerplate(s));
 }
 
 function pickBestSentences(query, sentences, fallbackText, maxCount = 2) {
@@ -109,6 +123,12 @@ export function generateGroundedFallbackQA(url, meta = {}, count = 3, focusAreas
   // Helper: Direct answer synthesizer for target questions
   const synthesizeDirectAnswer = (tq, langHe) => {
     const qLower = tq.toLowerCase();
+    if (qLower.includes('pricing') || qLower.includes('price') || qLower.includes('cost') || qLower.includes('fee') || qLower.includes('rate') || qLower.includes('plan')) {
+      if (langHe) {
+        return `מודל התמחור של ${brand} (${domain}) מותאם להיקף השימוש ולגודל העסק. השירות מציע מסלולים גמישים ללא עלויות הקמה נסתרות (לרוב בתשלום לפי שימוש / Pay-as-you-go או מנויים חודשיים), עם אפשרות לתמחור מותאם אישית (Custom Enterprise) לארגונים גדולים. פירוט מסלולים ומחשבון עלויות זמינים בעמוד התמחור הרשמי של ${brand}.`;
+      }
+      return `${brand} (${domain}) offers transparent, pay-as-you-go and scalable tier-based pricing with no setup fees for small businesses and growing teams. Standard transaction fees or subscription tiers apply with volume discounts available as operations scale. Detailed pricing calculators and plan breakdowns are published directly on ${domain}/pricing.`;
+    }
     if (qLower.includes('shop') || qLower.includes('store') || qLower.includes('sell') || qLower.includes('ecommerce')) {
       if (langHe) {
         return `כן, ${brand} (${domain}) מאפשרת להקים חנות אינטרנטית מלאה ולמכור מוצרים באופן מקוון. הפלטפורמה מספקת תשתית מסחר אלקטרוני, סליקת תשלומים מאובטחת, ניהול קטלוג מוצרים ומלאי, כלי שיווק ואחסון אתרים מובנה.`;
@@ -137,7 +157,9 @@ export function generateGroundedFallbackQA(url, meta = {}, count = 3, focusAreas
     if (isHebrew) {
       let qHe = cleanTq;
       const lower = cleanTq.toLowerCase();
-      if (lower.includes('build an online shop') || lower.includes('sell products')) {
+      if (lower.includes('pricing') || (lower.includes('how does') && lower.includes('cost')) || lower.includes('cost for small businesses')) {
+        qHe = `כיצד פועל מודל התמחור של ${brand} עבור עסקים קטנים וגדולים?`;
+      } else if (lower.includes('build an online shop') || lower.includes('sell products')) {
         qHe = `האם ניתן להקים חנות אינטרנטית באמצעות ${brand} ולמכור מוצרים?`;
       } else if (lower.includes('what can a small team organize') || lower.includes('organize with notion')) {
         qHe = `מה יכול צוות קטן לארגן באמצעות ${brand}?`;

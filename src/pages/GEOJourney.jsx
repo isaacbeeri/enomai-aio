@@ -2401,7 +2401,7 @@ ${pillarExamples.slice(0, 3).map((p, i) => `    {
                 </div>
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 shrink-0">
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  100% Mathematically Verified
+                  Signal-Grounded Consensus
                 </span>
               </div>
 

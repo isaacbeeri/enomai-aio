@@ -892,6 +892,62 @@ export default function HelpPage() {
           </section>
 
           {/* --------------------------------------------------------------------- */}
+          {/* SECTION 4: BRAND SAFETY SCANNER & HALLUCINATION DEFENSE */}
+          {/* --------------------------------------------------------------------- */}
+          <section id="section-brand-safety" className="glass-panel rounded-3xl p-6 sm:p-8 space-y-6 scroll-mt-6 border border-slate-200 dark:border-white/10">
+            <div className="space-y-2">
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-primary uppercase tracking-widest">
+                <ShieldAlert className="w-3.5 h-3.5" />
+                Hallucination Detection & Mitigation
+              </div>
+              <h2 className="text-2xl font-black text-slate-900 dark:text-white">
+                {t.sections.brandSafety.title}
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                {t.sections.brandSafety.desc}
+              </p>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-4 text-xs">
+              <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
+                <h4 className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-500" /> Ground Truth Fact Extraction
+                </h4>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Crawls primary first-party website DOM nodes to extract established operational attributes—official company name, founding year, core offerings, pricing architecture, and executive profiles—forming an authoritative benchmark graph.
+                </p>
+              </div>
+
+              <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
+                <h4 className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-primary" /> Multi-Model Hallucination Probing
+                </h4>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Dispatches natural consumer prompts simultaneously to Google Gemini, OpenAI ChatGPT, and Claude. Every engine output is cross-referenced against your verified ground truth to catch factual drift and ungrounded claims.
+                </p>
+              </div>
+
+              <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
+                <h4 className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-amber-500" /> Competitor Substitution Defense
+                </h4>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Identifies when AI models substitute direct competitors for your target branded queries. Pinpoints exact semantic topics where your domain has an information void that competitors are currently capturing.
+                </p>
+              </div>
+
+              <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
+                <h4 className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-2">
+                  <FileCode className="w-4 h-4 text-cyan-500" /> Automated Remediation Deployments
+                </h4>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Generates Schema.org Organization JSON-LD with Wikidata QID disambiguation, sameAs authority links, and crawler-friendly /llms.txt files that eliminate data voids and enforce accurate citation ingestion.
+                </p>
+              </div>
+            </div>
+          </section>
+
+          {/* --------------------------------------------------------------------- */}
           {/* SECTION 5: FACT-CHECKED Q&A WORKSPACE */}
           {/* --------------------------------------------------------------------- */}
           <section id="section-qa" className="glass-panel rounded-3xl p-6 sm:p-8 space-y-6 scroll-mt-6 border border-slate-200 dark:border-white/10">

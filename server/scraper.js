@@ -638,7 +638,8 @@ export async function scrapeWebsiteMeta(url) {
     });
 
     const bodyClone = $('body').clone();
-    bodyClone.find('script, style, noscript, svg').remove();
+    // Strip navigation, header, footer, menus and non-content elements to prevent nav dumps in content_snippet
+    bodyClone.find('script, style, noscript, svg, nav, header, footer, [role="navigation"], [role="banner"], [role="contentinfo"], menu, aside, [aria-label*="navigation" i]').remove();
     bodyClone.find('p, div, span, a, button, h1, h2, h3, h4, h5, h6, li, td, th, section, article').each((_, el) => {
       $(el).append(' ');
     });
