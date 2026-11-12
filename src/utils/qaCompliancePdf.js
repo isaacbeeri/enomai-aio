@@ -57,16 +57,31 @@ export async function generateQaCompliancePdf({
   const directCitations = parsedQas.filter(q => q.parsedCheck.is_referring_target !== false).length;
   const competitorAlerts = totalQas - directCitations;
   const complianceRate = totalQas > 0 ? Math.round((directCitations / totalQas) * 100) : 100;
-  const detectedLangs = [...new Set(parsedQas.map(q => {
+  function detectQaItemLanguage(q) {
     const l = String(q.language || '').trim().toLowerCase();
-    if (l === 'he' || l === 'hebrew' || /[\u0590-\u05FF]/.test(q.question || '') || /[\u0590-\u05FF]/.test(q.answer || '')) return 'HEBREW';
     if (l === 'en' || l === 'english') return 'ENGLISH';
+    if (l === 'he' || l === 'hebrew') return 'HEBREW';
     if (l === 'fr' || l === 'french') return 'FRENCH';
     if (l === 'de' || l === 'german') return 'GERMAN';
     if (l === 'es' || l === 'spanish') return 'SPANISH';
-    return l.toUpperCase();
-  }).filter(Boolean))];
-  const targetLang = detectedLangs.length > 0 ? detectedLangs.join(' + ') : (parsedQas[0]?.language || 'EN').toUpperCase();
+    if (l === 'ar' || l === 'arabic') return 'ARABIC';
+    if (l === 'ja' || l === 'japanese') return 'JAPANESE';
+    if (l === 'zh' || l === 'mandarin' || l === 'chinese') return 'MANDARIN';
+    if (l === 'nl' || l === 'dutch') return 'DUTCH';
+
+    const text = (q.question || '') + ' ' + (q.answer || '');
+    if (/[\u0590-\u05FF]/.test(text)) return 'HEBREW';
+    if (/[\u0600-\u06FF]/.test(text)) return 'ARABIC';
+    if (/[a-zA-Z]/.test(text)) return 'ENGLISH';
+    return 'ENGLISH';
+  }
+
+  const explicitLangs = Array.isArray(languages) && languages.length > 0 
+    ? languages.map(l => String(l).toUpperCase()) 
+    : [];
+  const detectedLangs = [...new Set(parsedQas.map(detectQaItemLanguage))];
+  const combinedLangs = [...new Set([...explicitLangs, ...detectedLangs])];
+  const targetLang = combinedLangs.length > 0 ? combinedLangs.join(' + ') : 'ENGLISH';
 
   // Chunk Q&As for multi-page layout (2 Q&As per page guarantees zero card cutting and ample breathing room)
   const qaChunks = [];
@@ -439,14 +454,23 @@ ${escapeHtml(JSON.stringify(faqSchema, null, 2))}
       const imgData = canvas.toDataURL('image/jpeg', 0.84);
       pdf.addImage(imgData, 'JPEG', 0, 0, 210, 297, undefined, 'FAST');
 
-      // Add searchable invisible text layer for pdftotext and accessibility
+      // Add searchable text layer for pdftotext, accessibility, and clipboard selection
       try {
-        const textContent = createdPageElements[i].innerText || createdPageElements[i].textContent || '';
-        const cleanLines = textContent.split('\n').map(l => l.trim()).filter(Boolean);
+        const rawContent = createdPageElements[i].innerText || createdPageElements[i].textContent || '';
+        const sanitized = String(rawContent)
+          .replace(/[•●▪]/g, '-')
+          .replace(/[✓✔]/g, '[OK]')
+          .replace(/[—–]/g, '-')
+          .replace(/[“”]/g, '"')
+          .replace(/[‘’]/g, "'")
+          .replace(/\r\n/g, '\n');
+        
+        const cleanLines = sanitized.split('\n').map(l => l.trim()).filter(Boolean);
         if (cleanLines.length > 0) {
           pdf.setFontSize(8);
+          pdf.setTextColor(240, 240, 240); // Subtle contrast under raster image
           const wrapped = pdf.splitTextToSize(cleanLines.join('\n'), 190);
-          pdf.text(wrapped, 10, 10, { renderingMode: 'invisible' });
+          pdf.text(wrapped, 10, 10);
         }
       } catch (textLayerErr) {
         // Non-blocking text layer fallback

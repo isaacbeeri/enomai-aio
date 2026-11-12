@@ -678,7 +678,7 @@ export async function generateGeoJourneyPdf({
       ${detailItem.code_content ? `
         <div style="margin-bottom: 6px;">
           <div style="font-size: 9px; font-weight: 800; color: #0f172a; text-transform: uppercase; margin-bottom: 3px;">Copy-Paste Verified Implementation Code / Schema:</div>
-          <pre style="background: #0f172a; color: #34d399; font-size: ${isFullPage ? '8px' : '7.5px'}; font-family: monospace; padding: 8px 10px; border-radius: 6px; margin: 0; max-height: ${isFullPage ? '360px' : '230px'}; overflow: hidden; white-space: pre-wrap; word-break: break-word; line-height: 1.3;">${escapeHtml(detailItem.code_content.substring(0, isFullPage ? 2500 : 1800))}${detailItem.code_content.length > (isFullPage ? 2500 : 1800) ? '\n...' : ''}</pre>
+          <pre style="background: #0f172a; color: #34d399; font-size: ${isFullPage ? '8px' : '7.2px'}; font-family: monospace; padding: 8px 10px; border-radius: 6px; margin: 0; white-space: pre-wrap; word-break: break-word; line-height: 1.25;">${escapeHtml(detailItem.code_content)}</pre>
         </div>
       ` : ''}
 
@@ -803,14 +803,23 @@ export async function generateGeoJourneyPdf({
       const imgData = canvas.toDataURL('image/jpeg', 0.84);
       pdf.addImage(imgData, 'JPEG', 0, 0, 210, 297, undefined, 'FAST');
 
-      // Add searchable invisible text layer for pdftotext, screen readers, and clipboard extraction
+      // Add searchable text layer for pdftotext, screen readers, and clipboard extraction
       try {
-        const textContent = allPages[i].innerText || allPages[i].textContent || '';
-        const cleanLines = textContent.split('\n').map(l => l.trim()).filter(Boolean);
+        const rawContent = allPages[i].innerText || allPages[i].textContent || '';
+        const sanitized = String(rawContent)
+          .replace(/[•●▪]/g, '-')
+          .replace(/[✓✔]/g, '[OK]')
+          .replace(/[—–]/g, '-')
+          .replace(/[“”]/g, '"')
+          .replace(/[‘’]/g, "'")
+          .replace(/\r\n/g, '\n');
+        
+        const cleanLines = sanitized.split('\n').map(l => l.trim()).filter(Boolean);
         if (cleanLines.length > 0) {
           pdf.setFontSize(8);
+          pdf.setTextColor(240, 240, 240);
           const wrapped = pdf.splitTextToSize(cleanLines.join('\n'), 190);
-          pdf.text(wrapped, 10, 10, { renderingMode: 'invisible' });
+          pdf.text(wrapped, 10, 10);
         }
       } catch (textLayerErr) {
         // Non-blocking text layer fallback

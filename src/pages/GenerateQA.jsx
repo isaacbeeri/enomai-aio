@@ -352,7 +352,8 @@ export default function GenerateQA() {
         companyName: effectiveCompany,
         qas,
         user,
-        brandColor: activeBrand?.primary_color || '#7c3aed'
+        brandColor: activeBrand?.primary_color || '#7c3aed',
+        languages: languages
       });
     } catch (err) {
       console.error('Error generating Q&A Compliance PDF:', err);

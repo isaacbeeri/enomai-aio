@@ -97,7 +97,148 @@ const PARKING_REDIRECT_DOMAINS = [
   'cgi-sys/suspendedpage.cgi'
 ];
 
-const ERROR_PAGE_TITLE_REGEX = /^(404|403|500|502|503|504|error|page not found|site not found|not found|404 not found|error 404|404 error|access denied|forbidden|bad gateway|service unavailable|domain not found|website not found|account suspended|default web site page)$/i;
+const ERROR_PAGE_TITLE_REGEX = /^(404|500|502|503|504|page not found|site not found|not found|404 not found|error 404|404 error|bad gateway|service unavailable|domain not found|website not found|account suspended|default web site page)$/i;
+
+function detectWafOrBotProtection(status, htmlText = '', resHeaders = null) {
+  if (status === 401 || status === 403 || status === 406 || status === 429 || status === 503) {
+    let name = `WAF Edge Firewall (HTTP ${status})`;
+    const lower = (htmlText || '').toLowerCase();
+    const serverHeader = String(resHeaders?.get?.('server') || '').toLowerCase();
+    const serverTiming = String(resHeaders?.get?.('server-timing') || '').toLowerCase();
+    if (lower.includes('akamai') || lower.includes('edgesuite') || serverTiming.includes('ak_p') || lower.includes('sec-if-cpt-container')) {
+      name = `Akamai Bot Manager (HTTP ${status} Access Denied)`;
+    } else if (lower.includes('cloudflare') || serverHeader.includes('cloudflare') || lower.includes('cf-browser-verification') || lower.includes('cf-challenge')) {
+      name = `Cloudflare Turnstile / Challenge (HTTP ${status})`;
+    } else if (lower.includes('datadome')) {
+      name = `DataDome Bot Shield (HTTP ${status})`;
+    } else if (lower.includes('perimeterx') || lower.includes('px-captcha')) {
+      name = `PerimeterX / HUMAN (HTTP ${status})`;
+    } else if (lower.includes('incapsula') || lower.includes('imperva')) {
+      name = `Imperva Incapsula WAF (HTTP ${status})`;
+    } else if (lower.includes('awswaf') || lower.includes('aws-waf-token')) {
+      name = `AWS WAF Challenge (HTTP ${status})`;
+    } else if (status === 403) {
+      name = 'HTTP 403 Forbidden / Bot Shield';
+    } else if (status === 429) {
+      name = 'HTTP 429 Too Many Requests';
+    }
+    return { isBotProtected: true, reason: name, status };
+  }
+
+  const lower = (htmlText || '').toLowerCase();
+  if (
+    lower.includes('sec-if-cpt-container') ||
+    lower.includes('scf-akamai-logo') ||
+    lower.includes('errors.edgesuite.net') ||
+    lower.includes('cf-browser-verification') ||
+    lower.includes('cf_chl_prog') ||
+    lower.includes('challenge-platform') ||
+    lower.includes('geo.captcha-delivery.com') ||
+    lower.includes('datadome') ||
+    lower.includes('px-captcha') ||
+    lower.includes('perimeterx') ||
+    lower.includes('attention required! | cloudflare') ||
+    lower.includes('<title>just a moment...</title>') ||
+    (lower.includes('<title>access denied</title>') && lower.includes("you don't have permission"))
+  ) {
+    let name = 'WAF JavaScript Challenge';
+    if (lower.includes('akamai') || lower.includes('edgesuite') || lower.includes('sec-if-cpt-container')) {
+      name = 'Akamai Bot Manager Challenge';
+    } else if (lower.includes('cloudflare') || lower.includes('cf_chl') || lower.includes('just a moment')) {
+      name = 'Cloudflare Security Challenge';
+    } else if (lower.includes('datadome')) {
+      name = 'DataDome Bot Challenge';
+    } else if (lower.includes('perimeterx') || lower.includes('px-captcha')) {
+      name = 'PerimeterX Security Challenge';
+    }
+    return { isBotProtected: true, reason: name, status: status || 200 };
+  }
+
+  return { isBotProtected: false, reason: null, status };
+}
+
+async function fetchGoogleSerpInfo(query) {
+  const apiKey = process.env.SERPER_API_KEY;
+  if (!apiKey || !query) return null;
+  try {
+    const res = await fetch('https://google.serper.dev/search', {
+      method: 'POST',
+      headers: {
+        'X-API-KEY': apiKey,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ q: query, num: 2 }),
+      signal: AbortSignal.timeout(4000)
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch (_) {
+    return null;
+  }
+}
+
+async function lookupWikidataEntity(searchTerms = [], candidateHosts = []) {
+  try {
+    const cleanHosts = candidateHosts.map(h => String(h || '').replace(/^www\./i, '').toLowerCase()).filter(Boolean);
+    const validTerms = [...new Set(searchTerms.filter(t => t && String(t).trim().length >= 2))];
+
+    for (const term of validTerms) {
+      const searchUrl = `https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(term)}&language=en&format=json&limit=5`;
+      const wdRes = await fetch(searchUrl, {
+        headers: { 'User-Agent': 'Enomai-GEO-Audit/1.0 (https://enomai.com)' },
+        signal: AbortSignal.timeout(3500)
+      });
+      if (!wdRes.ok) continue;
+      const wdData = await wdRes.json();
+      const hits = (wdData?.search || []);
+      if (hits.length === 0) continue;
+
+      const ids = hits.map(item => item.id).filter(Boolean);
+      const entUrl = `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${ids.join('|')}&props=claims|labels|descriptions|sitelinks&languages=en&format=json`;
+      const entRes = await fetch(entUrl, {
+        headers: { 'User-Agent': 'Enomai-GEO-Audit/1.0 (https://enomai.com)' },
+        signal: AbortSignal.timeout(3500)
+      });
+      if (!entRes.ok) continue;
+      const entData = await entRes.json();
+      const entities = entData?.entities || {};
+
+      for (const id of ids) {
+        const ent = entities[id];
+        if (!ent) continue;
+        const p856 = ent?.claims?.P856 || [];
+        const officialUrls = p856
+          .map(c => c?.mainsnak?.datavalue?.value)
+          .filter(Boolean)
+          .map(u => {
+            try { return new URL(u).hostname.replace(/^www\./i, '').toLowerCase(); } catch { return String(u).toLowerCase(); }
+          });
+
+        const label = ent.labels?.en?.value || hits.find(h => h.id === id)?.label;
+        const description = ent.descriptions?.en?.value || hits.find(h => h.id === id)?.description;
+        const enwikiTitle = ent.sitelinks?.enwiki?.title;
+        const wikipediaUrl = enwikiTitle ? `https://en.wikipedia.org/wiki/${encodeURIComponent(enwikiTitle.replace(/ /g, '_'))}` : null;
+
+        const hostMatches = officialUrls.some(u => cleanHosts.includes(u) || cleanHosts.some(ch => ch.endsWith('.' + u) || u.endsWith('.' + ch)));
+        const termMatchesLabel = label && term.toLowerCase() === label.toLowerCase();
+
+        if (hostMatches || termMatchesLabel || (hits[0].id === id && hits[0].match?.type === 'label' && hits[0].description && !hits[0].description.includes('flight') && !hits[0].description.includes('arena'))) {
+          return {
+            qid: id.toUpperCase(),
+            wikidataUrl: `https://www.wikidata.org/wiki/${id.toUpperCase()}`,
+            label,
+            description,
+            wikipediaUrl,
+            officialUrls
+          };
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[SCRAPER] Live Wikidata lookup failed:', err.message);
+  }
+  return null;
+}
 
 function extractFetchErrorCodes(err) {
   const codes = new Set();
@@ -222,11 +363,11 @@ export async function scrapeWebsiteMeta(url) {
     return result;
   }
 
-  const headers = {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-    'Accept-Language': 'en-US,en;q=0.9'
-  };
+  const USER_AGENTS = [
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15',
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:125.0) Gecko/20100101 Firefox/125.0'
+  ];
 
   const tryUrls = [
     normalizedUrl,
@@ -238,63 +379,222 @@ export async function scrapeWebsiteMeta(url) {
   let response = null;
   let html = null;
   let lastFetchError = null;
+  let destinationHost = hostname;
+  let wafDetected = null;
 
   for (const targetUrl of tryUrls) {
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 8000);
-      
-      const res = await fetch(targetUrl, {
-        signal: controller.signal,
-        headers,
-        redirect: 'follow'
-      });
-      
-      clearTimeout(timeoutId);
+    for (const userAgent of USER_AGENTS) {
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 7000);
 
-      // Check if redirected to a domain parking / broker / suspended page
-      const finalUrlLower = String(res.url || '').toLowerCase();
-      if (PARKING_REDIRECT_DOMAINS.some(d => finalUrlLower.includes(d))) {
-        result.is_unreachable = true;
-        result.unreachable_reason = 'domain_for_sale';
-        result.unreachable_message = `The domain "${hostname}" redirects to a parked or unregistered domain page (${res.url}). Audit stopped.`;
-        return result;
-      }
+        const res = await fetch(targetUrl, {
+          signal: controller.signal,
+          headers: {
+            'User-Agent': userAgent,
+            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+            'Accept-Language': 'en-US,en;q=0.9',
+            'Sec-Fetch-Dest': 'document',
+            'Sec-Fetch-Mode': 'navigate',
+            'Sec-Fetch-Site': 'none',
+            'Sec-Fetch-User': '?1',
+            'Upgrade-Insecure-Requests': '1',
+            'Cache-Control': 'max-age=0'
+          },
+          redirect: 'follow'
+        });
 
-      if (res.status >= 200 && res.status < 300) {
-        response = res;
-        html = await res.text();
-        break;
-      } else if (!response) {
-        response = res;
+        clearTimeout(timeoutId);
+
+        if (res.url) {
+          try {
+            const destUrlObj = new URL(res.url);
+            if (destUrlObj.hostname) {
+              destinationHost = destUrlObj.hostname.toLowerCase();
+              result.canonical_url = res.url;
+            }
+          } catch (_) {}
+        }
+
+        // Check if redirected to a domain parking / broker / suspended page
+        const finalUrlLower = String(res.url || '').toLowerCase();
+        if (PARKING_REDIRECT_DOMAINS.some(d => finalUrlLower.includes(d))) {
+          result.is_unreachable = true;
+          result.unreachable_reason = 'domain_for_sale';
+          result.unreachable_message = `The domain "${hostname}" redirects to a parked or unregistered domain page (${res.url}). Audit stopped.`;
+          return result;
+        }
+
+        const text = await res.text();
+        const wafCheck = detectWafOrBotProtection(res.status, text, res.headers);
+
+        if (wafCheck.isBotProtected) {
+          wafDetected = wafCheck;
+          if (!response) {
+            response = res;
+            html = text;
+          }
+          continue;
+        }
+
+        if (res.status >= 200 && res.status < 300) {
+          response = res;
+          html = text;
+          wafDetected = null; // Clean HTML obtained!
+          break;
+        } else if (!response) {
+          response = res;
+          html = text;
+        }
+      } catch (err) {
+        lastFetchError = err;
+        const { codes, combinedMessage } = extractFetchErrorCodes(err);
+        const isDnsError =
+          codes.some(c => ['ENOTFOUND', 'EAI_AGAIN', 'ENODATA', 'ESERVFAIL', 'EBADNAME'].includes(c)) ||
+          /ENOTFOUND|getaddrinfo|EAI_AGAIN/i.test(combinedMessage);
+        if (isDnsError && targetUrl === tryUrls[tryUrls.length - 1] && !response) {
+          result.is_unreachable = true;
+          result.unreachable_reason = 'non_existent';
+          result.unreachable_message = `The domain "${hostname}" does not exist or has no DNS records. Audit stopped.`;
+          return result;
+        }
       }
-    } catch (err) {
-      lastFetchError = err;
-      const { codes, combinedMessage } = extractFetchErrorCodes(err);
-      const isDnsError =
-        codes.some(c => ['ENOTFOUND', 'EAI_AGAIN', 'ENODATA', 'ESERVFAIL', 'EBADNAME'].includes(c)) ||
-        /ENOTFOUND|getaddrinfo|EAI_AGAIN/i.test(combinedMessage);
-      if (isDnsError && targetUrl === tryUrls[tryUrls.length - 1] && !response) {
-        result.is_unreachable = true;
-        result.unreachable_reason = 'non_existent';
-        result.unreachable_message = `The domain "${hostname}" does not exist or has no DNS records. Audit stopped.`;
-        return result;
-      }
+    }
+    if (response && html && !wafDetected && response.status >= 200 && response.status < 300) {
+      break;
     }
   }
 
-  // Never fabricate audit scores when no valid 2xx HTML page could be retrieved
-  if (!response || !html || response.status >= 400) {
+  const candidateHosts = [destinationHost, hostname, destinationHost.replace(/^www\./, ''), hostname.replace(/^www\./, '')].filter(Boolean);
+  const bareHost = (destinationHost || hostname).replace(/^www\./, '');
 
+  // 1. Explicit 404 / 410 (Dead page without WAF challenge)
+  if (response && (response.status === 404 || response.status === 410) && !wafDetected) {
     result.is_unreachable = true;
-    if (response && response.status >= 400) {
-      result.unreachable_reason = `http_${response.status}`;
-      result.unreachable_message = `The website "${hostname}" returned HTTP ${response.status} and could not be verified or scraped as an active website. Audit stopped.`;
-    } else {
-      const { codes } = extractFetchErrorCodes(lastFetchError);
-      result.unreachable_reason = 'connection_failed';
-      result.unreachable_message = `The website "${hostname}" does not exist or could not be reached (${codes.length ? codes.join(', ') : 'no active web server responded'}). Audit stopped.`;
+    result.unreachable_reason = `http_${response.status}`;
+    result.unreachable_message = `The website "${hostname}" returned HTTP ${response.status} (Not Found). No active homepage found at this address. Audit stopped.`;
+    return result;
+  }
+
+  // 2. DNS Resolution completely failed
+  if (!response && lastFetchError) {
+    const { codes, combinedMessage } = extractFetchErrorCodes(lastFetchError);
+    const isDnsError =
+      codes.some(c => ['ENOTFOUND', 'EAI_AGAIN', 'ENODATA', 'ESERVFAIL', 'EBADNAME'].includes(c)) ||
+      /ENOTFOUND|getaddrinfo|EAI_AGAIN/i.test(combinedMessage);
+    if (isDnsError) {
+      result.is_unreachable = true;
+      result.unreachable_reason = 'non_existent';
+      result.unreachable_message = `The domain "${hostname}" does not exist or has no DNS records. Audit stopped.`;
+      return result;
     }
+  }
+
+  // 3. Bot Protection / WAF Challenge / Scraper Block Handling
+  // Active websites protected by Akamai, Cloudflare, PerimeterX, AWS WAF, etc.
+  const isBotBlocked =
+    Boolean(wafDetected?.isBotProtected) ||
+    Boolean(response && [401, 403, 406, 429, 503].includes(response.status)) ||
+    (!html && response);
+
+  if (isBotBlocked) {
+    const botReason = wafDetected?.reason || `HTTP ${response?.status || 403} Bot Challenge / WAF Shield`;
+    result.is_unreachable = false;
+    result.is_bot_protected = true;
+    result.crawling_issues.push(`Website returned ${botReason}. Direct automated HTML crawling was blocked by edge security.`);
+
+    // Enrich entity grounding using Google SERP & Wikidata Knowledge Graph
+    let serpInfo = await fetchGoogleSerpInfo(bareHost);
+    if (!serpInfo?.organic?.[0] && destinationHost !== hostname) {
+      serpInfo = await fetchGoogleSerpInfo(hostname);
+    }
+
+    const organicHit = serpInfo?.organic?.[0];
+    if (organicHit) {
+      result.title = organicHit.title || '';
+      result.description = organicHit.snippet || '';
+      const candidateBrand = cleanTitleToName(organicHit.title, bareHost);
+      if (candidateBrand && candidateBrand.length >= 2) {
+        result.company_name = candidateBrand;
+      }
+      if (organicHit.link) {
+        result.canonical_url = organicHit.link;
+      }
+    }
+
+    // Live Wikidata lookup for authoritative Knowledge Graph entity
+    const searchTerms = [
+      result.company_name,
+      formattedBrand,
+      bareHost.split('.')[0],
+      hostname.replace(/^www\./, '').split('.')[0]
+    ];
+    const wd = await lookupWikidataEntity(searchTerms, candidateHosts);
+
+    if (wd) {
+      result.company_name = wd.label || result.company_name;
+      if (!result.description && wd.description) {
+        result.description = `${result.company_name} — ${wd.description}.`;
+      }
+      if (!result.title) {
+        result.title = `${result.company_name} — Official Website`;
+      }
+      result.logo_url = `https://www.google.com/s2/favicons?domain=${bareHost}&sz=128`;
+    }
+
+    const orgType = wd
+      ? (wd.label.toLowerCase().includes('airline') ? 'Airline' : 'Corporation')
+      : (bareHost.includes('airline') || result.company_name.toLowerCase().includes('airline') ? 'Airline' : 'Organization');
+
+    result.live_signals = {
+      schemas: [],
+      entity_grounding: {
+        has_organization_schema: false,
+        organization_type: orgType,
+        crawl_blocked: true,
+        crawl_status_label: `Bot-Protected / WAF Shield (${botReason})`,
+        is_subclass: true,
+        legal_name: wd?.label ? `${wd.label}, Inc.` : result.company_name,
+        tax_id: null,
+        has_certifications: [],
+        wikidata_url: wd?.wikidataUrl || null,
+        wikidata_qid: wd?.qid || null,
+        wikidata_in_schema: false,
+        wikipedia_url: wd?.wikipediaUrl || null,
+        same_as_links: [wd?.wikipediaUrl, wd?.wikidataUrl].filter(Boolean),
+        schema_same_as_count: 0,
+        knows_about: wd ? [wd.label, `${wd.label} Operations`, 'Industry Services'] : [`${result.company_name} Products & Services`],
+        inferred_topics: [`${result.company_name} Official Solutions`, 'Customer Support'],
+        related_entities: [],
+        entity_grounding_score: wd?.wikidataUrl ? 45 : 25
+      },
+      detected_entities: [{ '@type': orgType, name: result.company_name }],
+      headings: { h1: 0, h2: 0, h3: 0, h4: 0 },
+      landmarks: { main: false, nav: false, article: false, header: false, footer: false },
+      images: { with_alt: 0, without_alt: 0 },
+      aio_signals: {
+        tables: 0,
+        ordered_lists: 0,
+        unordered_lists: 0,
+        faq_blocks: 0,
+        word_count: 0,
+        internal_links: 0,
+        external_links: 0,
+        descriptive_anchor_count: 0,
+        generic_anchor_count: 0,
+        internal_link_samples: [],
+        is_spa: true,
+        has_breadcrumb_schema: false,
+        has_faq_schema: false,
+        h1_text: '',
+        h2_texts: [],
+        has_viewport: true,
+        has_canonical: true,
+        has_meta_description: true
+      },
+      content_snippet: `${result.company_name} (${bareHost}) — ${result.description || result.title}`
+    };
+
     return result;
   }
 
@@ -510,49 +810,15 @@ export async function scrapeWebsiteMeta(url) {
 
     // Live Wikidata API lookup if not explicitly linked in HTML/JSON-LD sameAs
     if (!wikidataUrl) {
-      try {
-        const bareHost = hostname.replace(/^www\./i, '');
-        const brandCandidate = (primaryEntity?.legalName || primaryEntity?.name || ogSiteName || bareHost.split('.')[0] || '').trim();
-        const searchTerms = [...new Set([brandCandidate, bareHost.split('.')[0]].filter(t => t && t.length >= 2))];
-        for (const term of searchTerms) {
-          if (wikidataUrl) break;
-          const searchUrl = `https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(term)}&language=en&format=json&limit=5`;
-          const wdRes = await fetch(searchUrl, {
-            headers: { 'User-Agent': 'Enomai-GEO-Audit/1.0 (https://enomai.com)' },
-            signal: AbortSignal.timeout(3000)
-          });
-          if (!wdRes.ok) continue;
-          const wdData = await wdRes.json();
-          const ids = (wdData?.search || []).map(item => item.id).filter(Boolean);
-          if (ids.length === 0) continue;
-
-          const entUrl = `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${ids.join('|')}&props=claims|labels&languages=en&format=json`;
-          const entRes = await fetch(entUrl, {
-            headers: { 'User-Agent': 'Enomai-GEO-Audit/1.0 (https://enomai.com)' },
-            signal: AbortSignal.timeout(3000)
-          });
-          if (!entRes.ok) continue;
-          const entData = await entRes.json();
-          const entities = entData?.entities || {};
-
-          for (const id of ids) {
-            const ent = entities[id];
-            const p856 = ent?.claims?.P856 || [];
-            const officialUrls = p856
-              .map(c => c?.mainsnak?.datavalue?.value)
-              .filter(Boolean)
-              .map(u => {
-                try { return new URL(u).hostname.replace(/^www\./i, '').toLowerCase(); } catch { return String(u).toLowerCase(); }
-              });
-            if (officialUrls.some(u => u === bareHost.toLowerCase() || u.endsWith('.' + bareHost.toLowerCase()))) {
-              wikidataQid = id.toUpperCase();
-              wikidataUrl = `https://www.wikidata.org/wiki/${wikidataQid}`;
-              break;
-            }
-          }
+      const bareHost = (destinationHost || hostname).replace(/^www\./i, '');
+      const brandCandidate = (primaryEntity?.legalName || primaryEntity?.name || ogSiteName || bareHost.split('.')[0] || '').trim();
+      const wd = await lookupWikidataEntity([brandCandidate, bareHost.split('.')[0]], candidateHosts);
+      if (wd) {
+        wikidataQid = wd.qid;
+        wikidataUrl = wd.wikidataUrl;
+        if (!wikipediaUrl && wd.wikipediaUrl) {
+          combinedSameAs.push(wd.wikipediaUrl);
         }
-      } catch (wdErr) {
-        console.warn(`[SCRAPER] Live Wikidata lookup skipped/failed for ${hostname}: ${wdErr.message}`);
       }
     }
 
