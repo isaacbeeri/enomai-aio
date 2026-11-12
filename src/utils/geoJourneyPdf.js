@@ -26,7 +26,8 @@ export async function generateGeoJourneyPdf({
   solutions = {},
   actionItems: passedActionItems = null,
   expandedFullDetails = {},
-  selectedParamRemedy = null
+  selectedParamRemedy = null,
+  onProgress = null
 }) {
   if (!result) return;
   const cleanUrl = (url || result.website_url || 'website').trim().replace(/^https?:\/\//i, '').split('/')[0];
@@ -70,8 +71,14 @@ export async function generateGeoJourneyPdf({
     brand_mentions: 'Brand Mentions & Citations'
   };
 
-  const grounding = result.meta?.live_signals?.entity_grounding;
-  const groundingScore = grounding?.entity_grounding_score ?? Math.min(95, Math.max(50, Math.round((normalize100(traits.topical_authority) + normalize100(traits.semantic_relevance)) / 2)));
+  let parsedMeta = result.meta;
+  if (typeof parsedMeta === 'string') {
+    try { parsedMeta = JSON.parse(parsedMeta); } catch (_) { parsedMeta = null; }
+  }
+  const grounding = parsedMeta?.live_signals?.entity_grounding;
+  const groundingScore = grounding?.entity_grounding_score !== undefined && grounding?.entity_grounding_score !== null
+    ? Number(grounding.entity_grounding_score)
+    : null;
 
   // Cross-Validation data with mathematically verified reconstruction if legacy
   let cv = result.cross_validation;
@@ -345,7 +352,7 @@ export async function generateGeoJourneyPdf({
           3. Entity Knowledge Graph & Disambiguation Audit
         </div>
         <span style="font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 4px; background: #e0e7ff; color: #4338ca;">
-          Grounding Health: ${groundingScore}%
+          Grounding Health: ${groundingScore !== null ? `${groundingScore}%` : 'N/A'}
         </span>
       </div>
       
@@ -758,9 +765,12 @@ export async function generateGeoJourneyPdf({
     const pdf = new jsPDF('p', 'mm', 'a4');
 
     for (let i = 0; i < allPages.length; i++) {
+      if (typeof onProgress === 'function') {
+        onProgress(i + 1, allPages.length);
+      }
       if (i > 0) pdf.addPage();
       const canvas = await html2canvas(allPages[i], {
-        scale: 2,
+        scale: 1.5,
         useCORS: true,
         allowTaint: true,
         logging: false,
@@ -770,8 +780,8 @@ export async function generateGeoJourneyPdf({
         scrollX: 0,
         scrollY: 0
       });
-      const imgData = canvas.toDataURL('image/png');
-      pdf.addImage(imgData, 'PNG', 0, 0, 210, 297);
+      const imgData = canvas.toDataURL('image/jpeg', 0.84);
+      pdf.addImage(imgData, 'JPEG', 0, 0, 210, 297, undefined, 'FAST');
     }
 
     pdf.save(filename);

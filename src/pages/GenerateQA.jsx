@@ -58,6 +58,10 @@ export default function GenerateQA() {
   const [validationSubStep, setValidationSubStep] = useState(0);
 
   useEffect(() => {
+    fetchSavedQas();
+  }, []);
+
+  useEffect(() => {
     let interval;
     if (loading) {
       setProgressStep(0);
@@ -243,7 +247,10 @@ export default function GenerateQA() {
         updateBrandTheme(data.meta.company_name || cleanDomain, finalLogo, data.meta.primary_color);
       }
 
-      setQas(data.qa_pairs || []);
+      if (!data.qa_pairs || data.qa_pairs.length === 0) {
+        throw new Error('No new unique Q&A pairs were returned for this configuration. Try different target questions or focus areas.');
+      }
+      setQas(data.qa_pairs);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -724,10 +731,10 @@ export default function GenerateQA() {
                       </div>
                     )}
 
-                    {qa.referral_check && qa.referral_check.is_referring_target === true && (
+                    {qa.referral_check && qa.referral_check.is_referring_target === true && qa.referral_check.simulated_response && (
                       <div className="text-[10px] text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 p-2.5 rounded-xl border border-emerald-500/20 flex items-center gap-2">
                         <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                        <span><strong>AI Citation Verified:</strong> Simulated generative answers directly reference your brand.</span>
+                        <span><strong>Simulated Answer Preview:</strong> Simulated model response references your brand (not a live public search citation).</span>
                       </div>
                     )}
 

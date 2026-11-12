@@ -52,12 +52,16 @@ async function runSimulatedEngineAudit(engineName, url, companyName, crawlingIss
   const hasH2 = (liveSignals?.headings?.h2 || 0) > 0;
   const hasLandmarks = !!(liveSignals?.landmarks?.main || liveSignals?.landmarks?.header);
 
-  // Dynamic signal-grounded baseline traits (scale 1 to 10)
-  let baseTech = Math.max(4.2, Math.min(9.6, 8.4 - crawlPen + (hasLandmarks ? 0.6 : 0) + (schemaCount > 0 ? 0.4 : 0)));
-  let baseContent = Math.max(4.2, Math.min(9.6, 7.6 + (hasH1 ? 0.5 : 0) + (hasH2 ? 0.5 : 0) + (liveSignals?.content_snippet ? 0.4 : -0.6)));
-  let baseSemantic = Math.max(4.0, Math.min(9.6, 7.2 + Math.min(1.6, schemaCount * 0.4) + (entityScore > 4 ? 0.5 : 0)));
-  let baseTopical = Math.max(4.0, Math.min(9.6, 7.0 + (entityScore * 0.2) + (hasWikidata ? 0.5 : 0)));
-  let baseBrand = Math.max(3.8, Math.min(9.6, 6.6 + (entityScore * 0.22) + (hasWikipedia ? 0.6 : 0)));
+  const wordCount = Number(liveSignals?.word_count || 0);
+  const thinContentPen = wordCount < 50 ? 2.6 : (wordCount < 150 ? 1.4 : (wordCount < 300 ? 0.5 : 0));
+  const contentBonus = wordCount >= 800 ? 0.8 : (wordCount >= 300 ? 0.3 : 0);
+
+  // Dynamic signal-grounded baseline traits (scale 1 to 10, calibrated across thin vs authority sites)
+  let baseTech = Math.max(2.5, Math.min(9.6, 6.8 - crawlPen - (thinContentPen * 0.4) + (hasLandmarks ? 0.9 : 0) + (schemaCount > 0 ? 1.0 : 0)));
+  let baseContent = Math.max(2.0, Math.min(9.6, 6.2 - thinContentPen + contentBonus + (hasH1 ? 0.7 : -0.5) + (hasH2 ? 0.6 : -0.3) + (liveSignals?.content_snippet ? 0.5 : -0.8)));
+  let baseSemantic = Math.max(2.0, Math.min(9.6, 5.6 - (thinContentPen * 0.6) + Math.min(1.8, schemaCount * 0.45) + (entityScore * 0.18)));
+  let baseTopical = Math.max(2.0, Math.min(9.6, 4.8 - (thinContentPen * 0.5) + (entityScore * 0.32) + (hasWikidata ? 0.8 : 0)));
+  let baseBrand = Math.max(2.0, Math.min(9.6, 4.2 - (thinContentPen * 0.3) + (entityScore * 0.35) + (hasWikipedia ? 0.8 : 0) + (hasWikidata ? 0.5 : 0)));
 
   // Realistic engine retrieval algorithmic adjustments
   let adj = { tech: 0, content: 0, semantic: 0, topical: 0, brand: 0, googleOffset: 0 };
@@ -854,11 +858,11 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
       google_parameters: googleParamCrossValidation
     };
 
-    // 6. Save to database with verified cross_validation JSON and all 10 Google parameters
+    // 6. Save to database with verified cross_validation JSON, meta_json, and all 10 Google parameters
     await dbRun(
       `INSERT INTO analysis_history 
-       (user_id, user_name, website_url, geo_traits, geo_overall_score, google_parameters, google_overall_score, analysis_date, company_name, logo_url, cross_validation)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (user_id, user_name, website_url, geo_traits, geo_overall_score, google_parameters, google_overall_score, analysis_date, company_name, logo_url, cross_validation, meta_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         req.user.id,
         req.user.email.split('@')[0],
@@ -870,7 +874,8 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
         new Date().toISOString(),
         meta.company_name || null,
         meta.logo_url || null,
-        JSON.stringify(crossValidationData)
+        JSON.stringify(crossValidationData),
+        JSON.stringify(meta || {})
       ]
     );
 
@@ -1047,9 +1052,9 @@ ${profile.aioTableRows.map(r => `      <tr><td>${r.col1}</td><td>${r.col2}</td><
 ${profile.benchmarks.map(b => `      <tr><td><strong>${b.metric}</strong></td><td>${b.value}</td><td>${b.source}</td></tr>`).join('\n')}
     </tbody>
   </table>
-  <p><small>Source: ${brand} (${cleanCanonical}/) — Official First-Party Fact Sheet &amp; Corporate Data, 2026.</small></p>
+  <p><small>Source: ${brand} (${cleanCanonical}/) — [Insert your verified internal report, methodology URL, and publication date].</small></p>
 </aside>`,
-          placement_instructions: `Step 1: Customize any metric row if needed to match your latest internal KPIs.\nStep 2: Paste this <aside> block into your main landing or product page body.\nStep 3: Keep the "Source: ${brand} (2026)" attribution line intact so AI models cite your brand name alongside the data.`,
+          placement_instructions: `Step 1: Replace every placeholder metric row with your own verified internal KPIs.\nStep 2: Paste this <aside> block into your main landing or product page body.\nStep 3: Replace the bracketed source placeholder with your real, verifiable publication title and date before publishing.`,
           reference_links: [
             { label: 'Google Search Central: Creating Helpful, Reliable Content', url: 'https://developers.google.com/search/docs/fundamentals/creating-helpful-content' }
           ]
@@ -1315,6 +1320,13 @@ router.get('/journey/history', authenticateUser, async (req, res) => {
         j.company_name
       );
 
+      let parsedMeta = null;
+      if (j.meta_json) {
+        try {
+          parsedMeta = JSON.parse(j.meta_json);
+        } catch (_) {}
+      }
+
       return {
         id: `journey-${j.id}`,
         dbId: j.id,
@@ -1323,6 +1335,7 @@ router.get('/journey/history', authenticateUser, async (req, res) => {
         company_name: j.company_name,
         logo_url: j.logo_url,
         analysis_date: j.analysis_date,
+        meta: parsedMeta,
         geo_traits: geoTraits,
         geo_overall_score: j.geo_overall_score,
         google_parameters: normalizedGoogle.parameters,
@@ -1418,13 +1431,15 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
     const rawPairs = [];
     const skippedProviders = new Set();
     const usedProviders = new Set();
-    const baseCount = Math.floor(finalNumQuestions / languages.length);
-    const remainder = finalNumQuestions % languages.length;
+    const seenInRun = new Set();
+    const normalizedLangs = Array.isArray(languages) && languages.length > 0 ? languages : ['english'];
+    const baseCount = Math.floor(finalNumQuestions / normalizedLangs.length);
+    const remainder = finalNumQuestions % normalizedLangs.length;
 
-    for (let i = 0; i < languages.length; i++) {
+    for (let i = 0; i < normalizedLangs.length; i++) {
       const count = baseCount + (i < remainder ? 1 : 0);
       if (count > 0) {
-        const lang = languages[i];
+        const lang = normalizedLangs[i];
         console.log(`[QA GENERATOR] Generating ${count} Q&As for language: ${lang}`);
         const { pairs, provider } = await generateMultiEngineQA({
           url,
@@ -1433,27 +1448,50 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
           focusAreas: focus_areas,
           language: lang,
           targetQuestions: target_questions,
-          skippedProviders
+          skippedProviders,
+          alreadySeen: seenInRun
         });
         usedProviders.add(provider);
         pairs.forEach(p => {
           p.language = lang;
+          if (p.question) seenInRun.add(String(p.question).trim().toLowerCase());
         });
         rawPairs.push(...pairs);
       }
     }
-    // 2. Load existing Q&As for duplicate/Jaccard similarity check
-    const existingQas = await dbAll('SELECT question FROM qa_pairs WHERE user_id = ?', [req.user.id]);
+    // 2. Load existing Q&As for this domain for duplicate/Jaccard similarity check
+    const existingQas = await dbAll(
+      'SELECT question, language FROM qa_pairs WHERE user_id = ? AND website_url = ?',
+      [req.user.id, url]
+    );
 
-    // 3. Validation and Deduplication Pipeline in Parallel
+    // 3. Validation and Deduplication Pipeline (within-run + saved DB)
+    const acceptedQuestions = [];
     const deduplicatedPairs = rawPairs.filter(pair => {
-      for (const ex of existingQas) {
-        if (getJaccardSimilarity(pair.question, ex.question) > 0.85) {
+      const qLower = String(pair.question || '').trim().toLowerCase();
+      if (!qLower) return false;
+      for (const prev of acceptedQuestions) {
+        if (prev === qLower || getJaccardSimilarity(pair.question, prev) > 0.85) {
           return false;
         }
       }
+      for (const ex of existingQas) {
+        if (String(ex.language || 'english').toLowerCase() === String(pair.language || 'english').toLowerCase()) {
+          if (String(ex.question || '').trim().toLowerCase() === qLower || getJaccardSimilarity(pair.question, ex.question) > 0.85) {
+            return false;
+          }
+        }
+      }
+      acceptedQuestions.push(qLower);
       return true;
     });
+
+    if (deduplicatedPairs.length === 0) {
+      return res.status(409).json({
+        error: 'All generated Q&A questions already exist in your saved workspace for this domain and language. Try adding new target questions or removing older pairs.',
+        code: 'ALL_DUPLICATES'
+      });
+    }
 
     const validationPromises = deduplicatedPairs.map(async (pair) => {
       // Always validate the Q&A pair, skipping providers already known to be depleted/out of credits.
@@ -1479,7 +1517,7 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
       }
 
       // Check simulated search engine referral for this query with multi-model fallback
-      let referral = { is_referring_target: true, referred_entities: [meta.company_name || 'Brand'], alert_message: '', simulated_response: '' };
+      let referral = { is_referring_target: null, unverified: true, referred_entities: [], alert_message: 'Live citation simulation unavailable (provider credits depleted or unreachable).', simulated_response: '' };
       if (!skippedProviders.has('gemini')) {
         try {
           referral = await checkEngineReferral(url, meta.company_name, pair.question);
