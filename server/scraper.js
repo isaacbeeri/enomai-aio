@@ -503,8 +503,58 @@ export async function scrapeWebsiteMeta(url) {
       ? (Array.isArray(detectedOrgEntity['@type']) ? detectedOrgEntity['@type'].join(', ') : detectedOrgEntity['@type'])
       : (detectedSchemas.length > 0 ? [...new Set(detectedSchemas)].slice(0, 2).join(', ') : 'Standard Entity');
 
-    const wikidataUrl = combinedSameAs.find(l => l.toLowerCase().includes('wikidata.org')) || null;
+    const schemaWikidataUrl = combinedSameAs.find(l => l.toLowerCase().includes('wikidata.org')) || null;
+    let wikidataUrl = schemaWikidataUrl;
+    let wikidataQid = wikidataUrl ? (wikidataUrl.match(/Q\d+/i)?.[0]?.toUpperCase() || null) : null;
     const wikipediaUrl = combinedSameAs.find(l => l.toLowerCase().includes('wikipedia.org')) || null;
+
+    // Live Wikidata API lookup if not explicitly linked in HTML/JSON-LD sameAs
+    if (!wikidataUrl) {
+      try {
+        const bareHost = hostname.replace(/^www\./i, '');
+        const brandCandidate = (primaryEntity?.legalName || primaryEntity?.name || ogSiteName || bareHost.split('.')[0] || '').trim();
+        const searchTerms = [...new Set([brandCandidate, bareHost.split('.')[0]].filter(t => t && t.length >= 2))];
+        for (const term of searchTerms) {
+          if (wikidataUrl) break;
+          const searchUrl = `https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(term)}&language=en&format=json&limit=5`;
+          const wdRes = await fetch(searchUrl, {
+            headers: { 'User-Agent': 'Enomai-GEO-Audit/1.0 (https://enomai.com)' },
+            signal: AbortSignal.timeout(3000)
+          });
+          if (!wdRes.ok) continue;
+          const wdData = await wdRes.json();
+          const ids = (wdData?.search || []).map(item => item.id).filter(Boolean);
+          if (ids.length === 0) continue;
+
+          const entUrl = `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${ids.join('|')}&props=claims|labels&languages=en&format=json`;
+          const entRes = await fetch(entUrl, {
+            headers: { 'User-Agent': 'Enomai-GEO-Audit/1.0 (https://enomai.com)' },
+            signal: AbortSignal.timeout(3000)
+          });
+          if (!entRes.ok) continue;
+          const entData = await entRes.json();
+          const entities = entData?.entities || {};
+
+          for (const id of ids) {
+            const ent = entities[id];
+            const p856 = ent?.claims?.P856 || [];
+            const officialUrls = p856
+              .map(c => c?.mainsnak?.datavalue?.value)
+              .filter(Boolean)
+              .map(u => {
+                try { return new URL(u).hostname.replace(/^www\./i, '').toLowerCase(); } catch { return String(u).toLowerCase(); }
+              });
+            if (officialUrls.some(u => u === bareHost.toLowerCase() || u.endsWith('.' + bareHost.toLowerCase()))) {
+              wikidataQid = id.toUpperCase();
+              wikidataUrl = `https://www.wikidata.org/wiki/${wikidataQid}`;
+              break;
+            }
+          }
+        }
+      } catch (wdErr) {
+        console.warn(`[SCRAPER] Live Wikidata lookup skipped/failed for ${hostname}: ${wdErr.message}`);
+      }
+    }
 
     // Deep entity grounding analysis
     const entityGrounding = {
@@ -517,6 +567,8 @@ export async function scrapeWebsiteMeta(url) {
         ? detectedOrgEntity.hasCertification 
         : (detectedOrgEntity?.hasCertification ? [detectedOrgEntity.hasCertification] : []),
       wikidata_url: wikidataUrl,
+      wikidata_qid: wikidataQid,
+      wikidata_in_schema: !!schemaWikidataUrl,
       wikipedia_url: wikipediaUrl,
       same_as_links: combinedSameAs,
       schema_same_as_count: allSchemaSameAs.size,
@@ -603,7 +655,9 @@ export async function scrapeWebsiteMeta(url) {
       const isInternal = h.startsWith('/') || h.includes(hostname) || (!h.startsWith('http') && !h.includes(':'));
       if (isInternal) {
         internalLinksCount++;
-        const rawText = ($(a).text() || $(a).attr('aria-label') || $(a).attr('title') || '').replace(/\s+/g, ' ').trim();
+        const clonedAnchor = $(a).clone();
+        clonedAnchor.find('style, script, noscript, svg').remove();
+        const rawText = (clonedAnchor.text() || $(a).attr('aria-label') || $(a).attr('title') || '').replace(/\s+/g, ' ').trim();
         const isGeneric = !rawText || rawText.length < 3 || GENERIC_ANCHOR_PATTERNS.test(rawText);
         if (isGeneric) {
           genericAnchorCount++;

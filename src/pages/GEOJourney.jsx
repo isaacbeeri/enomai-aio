@@ -571,9 +571,9 @@ ${aioRows.map(r => `      <tr>
             : `Verified on ${cleanHost}: Crawled ~${wordCount} visible words and ${tableCount} HTML data table(s) in initial server HTML. Generative AI engines rank and cite pages based on "Information Gain"—whether your page provides concrete, verifiable numbers, benchmarks, and dated methodology rather than generic marketing copy.`,
           recommendation: `Publish a dedicated "Verified Key Facts & Operational Benchmarks" HTML callout box on ${cleanHost} containing 3–4 concrete metrics specific to ${brand} and a dated source attribution line.`,
           implementation_steps: [
-            `Step 1 — Pick 3–4 Verifiable Brand Metrics: Choose 3–4 concrete numbers or operational facts unique to ${brand} (e.g., destinations/clients served, network coverage, loyalty program scale, or service standards).`,
+            `Step 1 — Pick 3–4 Verifiable Brand Metrics: Choose 3–4 concrete, auditable numbers unique to ${brand} (e.g., customers served, product catalog scale, verified performance benchmarks, or SLA metrics).`,
             `Step 2 — Place in a Server-Rendered <aside> Fact Table: Add the HTML <aside> block below into your main page body so AI crawlers can extract structured facts without executing JavaScript.`,
-            `Step 3 — Include a Dated Source Attribution Line: Keep the "Source: ${brand} (2026)" line at the bottom of the box—LLMs strongly favor citing statistics that have an explicit source name and year.`
+            `Step 3 — Supply Your Real Source Attribution: Replace the bracketed placeholder at the bottom with your actual published report title, URL, and date—never publish unverified or placeholder attributions.`
           ],
           reference_links: [
             { label: 'Google Search Central: Creating Helpful, Reliable, People-First Content', url: 'https://developers.google.com/search/docs/fundamentals/creating-helpful-content' },
@@ -599,7 +599,7 @@ ${benchRows.map(b => `      <tr>
       </tr>`).join('\n')}
     </tbody>
   </table>
-  <p><small>Source: ${brand} (${baseOrigin}/) — Official First-Party Fact Sheet &amp; Corporate Data, 2026.</small></p>
+  <p><small>Source: ${brand} (${baseOrigin}/) — [Insert your verified internal report, methodology URL, and publication date].</small></p>
 </aside>`
         };
       }

@@ -74,7 +74,7 @@ function extractKeywords(text, brand, domain) {
   return unique.slice(0, 5);
 }
 
-export function generateGroundedFallbackQA(url, meta = {}, count = 3, focusAreas = ['general'], language = 'english', targetQuestions = []) {
+export function generateGroundedFallbackQA(url, meta = {}, count = 3, focusAreas = ['general'], language = 'english', targetQuestions = [], alreadySeen = new Set()) {
   const domain = extractDomainHost(url);
   const brand = meta.company_name || domain || 'the organization';
   const title = String(meta.title || '').trim();
@@ -85,11 +85,13 @@ export function generateGroundedFallbackQA(url, meta = {}, count = 3, focusAreas
     : [];
   const snippet = String(meta.live_signals?.content_snippet || '').replace(/\s+/g, ' ').trim();
   const sentences = splitSentences(snippet);
+  const langNorm = String(language || 'english').toLowerCase().trim();
+  const isHebrew = langNorm === 'hebrew' || langNorm === 'he';
   const baseSummary = description || sentences.slice(0, 2).join(' ') || (h1 ? `${brand} focuses on ${h1}.` : `${brand} operates via ${domain}.`);
   const defaultCategory = (Array.isArray(focusAreas) && focusAreas[0]) || 'general';
 
   const pairs = [];
-  const seenQuestions = new Set();
+  const seenQuestions = alreadySeen instanceof Set ? alreadySeen : new Set();
 
   const addPair = (question, answer, category, searchIntent) => {
     const qNorm = String(question || '').trim();
@@ -110,13 +112,45 @@ export function generateGroundedFallbackQA(url, meta = {}, count = 3, focusAreas
     const cleanTq = String(tq || '').trim();
     if (!cleanTq) continue;
     const groundedBody = pickBestSentences(cleanTq, sentences, baseSummary, 2);
-    const answer = `${brand} (${domain}) addresses this directly: ${groundedBody}${title ? ` More details are published under "${title}" on ${domain}.` : ''}`;
-    addPair(cleanTq, answer, defaultCategory, 'informational');
+    if (isHebrew) {
+      const qHe = `כיצד ${brand} (${domain}) עונה על השאלה: "${cleanTq}"?`;
+      const aHe = `באתר הרשמי ${domain}, ${brand} מציגה מידע רלוונטי בנושא "${cleanTq}". ${groundedBody ? `תקציר מתוך האתר: ${groundedBody}` : ''} פרטים מלאים זמינים בכתובת ${url}.`.trim();
+      addPair(qHe, aHe, defaultCategory, 'informational');
+    } else {
+      const answer = `${brand} (${domain}) addresses this directly: ${groundedBody}${title ? ` More details are published under "${title}" on ${domain}.` : ''}`;
+      addPair(cleanTq, answer, defaultCategory, 'informational');
+    }
   }
 
-  // 2. Focus-area grounded templates
+  // 2. Focus-area grounded templates (localized for Hebrew when selected)
   const focusList = Array.isArray(focusAreas) && focusAreas.length > 0 ? focusAreas : ['general'];
-  const templates = {
+  const templates = isHebrew ? {
+    general: {
+      q: `מהי הפלטפורמה של ${brand} ומה מציע האתר ${domain}?`,
+      a: `${brand} זמינה בכתובת ${domain}${title ? ` (${title})` : ''}. ${baseSummary} מבקרים יכולים לעיין במידע הרשמי ובמשאבים המלאים ישירות באתר ${url}.`,
+      intent: 'informational'
+    },
+    product: {
+      q: `אילו מוצרים או פתרונות מרכזיים מציעה ${brand}?`,
+      a: `${brand} מציגה באתר ${domain} את פתרונותיה והיכולות המרכזיות שלה. ${pickBestSentences('products solutions features offerings', sentences, baseSummary, 2)}`,
+      intent: 'commercial'
+    },
+    service: {
+      q: `אילו שירותים ויכולות מספקת ${brand} למשתמשים?`,
+      a: `באמצעות ${domain}, ${brand} מספקת שירותים וכלים המותאמים לקהל היעד שלה. ${pickBestSentences('services capabilities support help', sentences, baseSummary, 2)}`,
+      intent: 'commercial'
+    },
+    support: {
+      q: `כיצד ניתן לקבל תמיכה או מדריכים רשמיים מ-${brand}?`,
+      a: `תיעוד רשמי, פרטי קשר והנחיות שימוש של ${brand} מפורסמים באתר ${url}. ${pickBestSentences('contact support faq help guide', sentences, baseSummary, 2)}`,
+      intent: 'navigational'
+    },
+    about: {
+      q: `מי עומדת מאחורי ${brand} ומהי מטרת האתר ${domain}?`,
+      a: `${brand} (${domain}) מפעילה את הנוכחות הדיגיטלית הרשמית שלה בכתובת ${url}. ${pickBestSentences('about mission team company organization', sentences, baseSummary, 2)}`,
+      intent: 'informational'
+    }
+  } : {
     general: {
       q: `What is ${brand} and what does ${domain} offer?`,
       a: `${brand} is accessible at ${domain}${title ? ` (${title})` : ''}. ${baseSummary} Visitors can explore verified information and primary resources directly on ${url}.`,
@@ -154,10 +188,16 @@ export function generateGroundedFallbackQA(url, meta = {}, count = 3, focusAreas
   for (const heading of h2s) {
     if (pairs.length >= count) break;
     const cleanHeading = heading.replace(/[?!.:]+$/, '');
-    const q = `What does ${brand} provide regarding ${cleanHeading}?`;
     const matched = pickBestSentences(cleanHeading, sentences, baseSummary, 2);
-    const a = `On ${domain}, ${brand} covers ${cleanHeading} as part of its core content. ${matched}`;
-    addPair(q, a, defaultCategory, 'informational');
+    if (isHebrew) {
+      const q = `מה מציעה ${brand} בנושא ${cleanHeading}?`;
+      const a = `באתר ${domain}, ${brand} מציגה מידע ותוכן ייעודי בנושא ${cleanHeading}. ${matched}`;
+      addPair(q, a, defaultCategory, 'informational');
+    } else {
+      const q = `What does ${brand} provide regarding ${cleanHeading}?`;
+      const a = `On ${domain}, ${brand} covers ${cleanHeading} as part of its core content. ${matched}`;
+      addPair(q, a, defaultCategory, 'informational');
+    }
   }
 
   // 4. Fill any remaining count using remaining templates or grounded summary variants
@@ -169,9 +209,15 @@ export function generateGroundedFallbackQA(url, meta = {}, count = 3, focusAreas
   let extraIdx = 1;
   while (pairs.length < count) {
     const sentence = sentences[(extraIdx - 1) % Math.max(1, sentences.length)] || baseSummary;
-    const q = `Key highlight #${extraIdx}: How does ${brand} (${domain}) serve its visitors?`;
-    const a = `${brand} provides verified information at ${url}. ${sentence}`;
-    addPair(q, a, defaultCategory, 'informational');
+    if (isHebrew) {
+      const q = `דגש #${extraIdx}: כיצד ${brand} (${domain}) משרתת את הגולשים?`;
+      const a = `${brand} מפרסמת מידע מאומת בכתובת ${url}. ${sentence}`;
+      addPair(q, a, defaultCategory, 'informational');
+    } else {
+      const q = `Key highlight #${extraIdx}: How does ${brand} (${domain}) serve its visitors?`;
+      const a = `${brand} provides verified information at ${url}. ${sentence}`;
+      addPair(q, a, defaultCategory, 'informational');
+    }
     extraIdx++;
   }
 
@@ -185,7 +231,8 @@ export async function generateMultiEngineQA({
   focusAreas = ['general'],
   language = 'english',
   targetQuestions = [],
-  skippedProviders = new Set()
+  skippedProviders = new Set(),
+  alreadySeen = new Set()
 }) {
   const companyName = meta.company_name || extractDomainHost(url);
 
@@ -236,6 +283,6 @@ export async function generateMultiEngineQA({
 
   // 4. Deterministic Source-Grounded Synthesis Fallback
   console.warn(`[QA GENERATOR] All external LLM providers unavailable or out of credits for ${language}. Synthesizing source-grounded Q&As from crawled site metadata.`);
-  const fallbackPairs = generateGroundedFallbackQA(url, meta, count, focusAreas, language, targetQuestions);
+  const fallbackPairs = generateGroundedFallbackQA(url, meta, count, focusAreas, language, targetQuestions, alreadySeen);
   return { pairs: fallbackPairs, provider: 'grounded_fallback' };
 }

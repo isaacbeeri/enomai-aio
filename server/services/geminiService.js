@@ -373,7 +373,7 @@ ${profile.benchmarks.map(b => `      <tr>
       </tr>`).join('\n')}
     </tbody>
   </table>
-  <p><small>Source: ${displayBrand} (${baseOrigin}/) — Official First-Party Fact Sheet &amp; Corporate Data, 2026.</small></p>
+  <p><small>Source: ${displayBrand} (${baseOrigin}/) — [Insert your verified internal report, methodology URL, and publication date].</small></p>
 </aside>`;
       break;
     }
