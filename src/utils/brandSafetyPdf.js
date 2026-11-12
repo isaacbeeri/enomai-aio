@@ -1,6 +1,35 @@
 import { jsPDF } from 'jspdf';
 import html2canvas from 'html2canvas';
 
+function resolveCleanBrandName(rawName, domain, activeBrandName) {
+  if (activeBrandName && typeof activeBrandName === 'string' && activeBrandName.trim()) {
+    return activeBrandName.trim();
+  }
+  const cleanDomain = String(domain || '').trim().replace(/^https?:\/\//i, '').replace(/^www\./i, '').split('/')[0].split(':')[0];
+  const domainRoot = cleanDomain.split('.')[0] || '';
+  const domainCapitalized = domainRoot ? domainRoot.charAt(0).toUpperCase() + domainRoot.slice(1) : cleanDomain;
+
+  if (!rawName) return domainCapitalized;
+  const trimmed = String(rawName).trim();
+
+  const isLikelyTaglineOrCategory = 
+    trimmed.includes(',') || 
+    trimmed.length > 28 || 
+    /\b(cars|trucks|suvs|hybrids|shop|store|official site|homepage|welcome|buy|portal|solutions|services|home)\b/i.test(trimmed);
+
+  if (isLikelyTaglineOrCategory) {
+    if (domainRoot && domainRoot.length >= 3) {
+      const domainRegex = new RegExp(`\\b${domainRoot}\\b`, 'i');
+      if (domainRegex.test(trimmed)) {
+        return domainCapitalized;
+      }
+    }
+    return domainCapitalized;
+  }
+
+  return trimmed;
+}
+
 const escapeHtml = (str) => {
   if (!str) return '';
   return String(str)
@@ -21,7 +50,7 @@ export async function generateBrandSafetyPdf({
   analysisDate = null
 }) {
   const cleanUrl = (url || 'website').trim().replace(/^https?:\/\//i, '').split('/')[0];
-  const company = companyName || meta?.company_name || cleanUrl;
+  const company = resolveCleanBrandName(companyName || meta?.company_name, cleanUrl);
   const analyst = user?.email || 'Administrator';
 
   const auditDateObj = analysisDate ? new Date(analysisDate) : new Date();

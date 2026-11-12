@@ -11,17 +11,47 @@ const escapeHtml = (str) => {
     .replace(/'/g, '&#39;');
 };
 
+function resolveCleanBrandName(rawName, domain, activeBrandName) {
+  if (activeBrandName && typeof activeBrandName === 'string' && activeBrandName.trim()) {
+    return activeBrandName.trim();
+  }
+  const cleanDomain = String(domain || '').trim().replace(/^https?:\/\//i, '').replace(/^www\./i, '').split('/')[0].split(':')[0];
+  const domainRoot = cleanDomain.split('.')[0] || '';
+  const domainCapitalized = domainRoot ? domainRoot.charAt(0).toUpperCase() + domainRoot.slice(1) : cleanDomain;
+
+  if (!rawName) return domainCapitalized;
+  const trimmed = String(rawName).trim();
+
+  const isLikelyTaglineOrCategory = 
+    trimmed.includes(',') || 
+    trimmed.length > 28 || 
+    /\b(cars|trucks|suvs|hybrids|shop|store|official site|homepage|welcome|buy|portal|solutions|services|home)\b/i.test(trimmed);
+
+  if (isLikelyTaglineOrCategory) {
+    if (domainRoot && domainRoot.length >= 3) {
+      const domainRegex = new RegExp(`\\b${domainRoot}\\b`, 'i');
+      if (domainRegex.test(trimmed)) {
+        return domainCapitalized;
+      }
+    }
+    return domainCapitalized;
+  }
+
+  return trimmed;
+}
+
 export async function generateQaCompliancePdf({
   url,
   companyName,
   qas = [],
   user = null,
-  brandColor = '#7c3aed'
+  brandColor = '#7c3aed',
+  languages = []
 }) {
   if (!qas || qas.length === 0) return;
 
   const cleanUrl = (url || qas[0]?.website_url || 'website').trim().replace(/^https?:\/\//i, '').split('/')[0];
-  const company = companyName || (cleanUrl !== 'website' ? cleanUrl.split('.')[0].toUpperCase() : 'Your Organization');
+  const company = resolveCleanBrandName(companyName, cleanUrl);
   const analyst = user?.email || user?.username || 'Executive Audit';
 
   const auditDateObj = new Date();
@@ -57,6 +87,7 @@ export async function generateQaCompliancePdf({
   const directCitations = parsedQas.filter(q => q.parsedCheck.is_referring_target !== false).length;
   const competitorAlerts = totalQas - directCitations;
   const complianceRate = totalQas > 0 ? Math.round((directCitations / totalQas) * 100) : 100;
+
   function detectQaItemLanguage(q) {
     const l = String(q.language || '').trim().toLowerCase();
     if (l === 'en' || l === 'english') return 'ENGLISH';
@@ -106,21 +137,21 @@ export async function generateQaCompliancePdf({
 
   // Common Header Template
   const buildPageHeader = (pageNumber) => `
-    <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #e2e8f0; padding-bottom: 14px; margin-bottom: 22px;">
-      <div style="display: flex; align-items: center; gap: 14px;">
-        <div style="width: 38px; height: 38px; border-radius: 10px; background: ${brandColor}; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 5px rgba(0,0,0,0.12); flex-shrink: 0;">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #e2e8f0; padding-bottom: 12px; margin-bottom: 18px;">
+      <div style="display: flex; align-items: center; gap: 12px;">
+        <div style="width: 36px; height: 36px; border-radius: 9px; background: ${brandColor}; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 5px rgba(0,0,0,0.12); flex-shrink: 0;">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="10"/>
             <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
             <line x1="12" y1="17" x2="12.01" y2="17"/>
           </svg>
         </div>
         <div>
-          <div style="font-size: 18px; font-weight: 900; color: ${brandColor}; letter-spacing: -0.02em; line-height: 1;">ENOMAI AIO</div>
-          <div style="font-size: 10px; color: #64748b; font-weight: 600; margin-top: 3px;">Executive Q&A Compliance & Retrieval Optimization Unit</div>
+          <div style="font-size: 17px; font-weight: 900; color: ${brandColor}; letter-spacing: -0.02em; line-height: 1;">ENOMAI AIO</div>
+          <div style="font-size: 9.5px; color: #64748b; font-weight: 600; margin-top: 3px;">Executive Q&amp;A Compliance &amp; Retrieval Optimization Unit</div>
         </div>
       </div>
-      <div style="text-align: right; font-size: 10px; color: #475569; line-height: 1.4; font-family: monospace;">
+      <div style="text-align: right; font-size: 9.5px; color: #475569; line-height: 1.4; font-family: monospace;">
         <div><strong>TARGET:</strong> <span style="color: ${brandColor}; font-weight: 700;">${escapeHtml(cleanUrl)}</span></div>
         <div><strong>AUDIT DATE:</strong> ${timestamp}</div>
         <div><strong>ANALYST:</strong> ${escapeHtml(analyst)}</div>
@@ -130,8 +161,8 @@ export async function generateQaCompliancePdf({
 
   // Common Footer Template
   const buildPageFooter = (pageNumber) => `
-    <div style="position: absolute; bottom: 25px; left: 48px; right: 48px; display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #e2e8f0; padding-top: 10px; font-size: 9.5px; color: #94a3b8; font-family: monospace;">
-      <div>ENOMAI AIO • Enterprise Q&A Compliance Engine</div>
+    <div style="position: absolute; bottom: 22px; left: 44px; right: 44px; display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #e2e8f0; padding-top: 8px; font-size: 9px; color: #94a3b8; font-family: monospace;">
+      <div>ENOMAI AIO • Enterprise Q&amp;A Compliance Engine</div>
       <div>Page ${pageNumber} of ${totalPages} • Confidential</div>
     </div>
   `;
@@ -142,71 +173,71 @@ export async function generateQaCompliancePdf({
   // PAGE 1: Executive Summary, 4 KPIs & Section 1: Verification Protocol
   // =========================================================================
   const page1 = document.createElement('div');
-  page1.style.cssText = 'width: 794px; height: 1123px; padding: 40px 48px; box-sizing: border-box; background: #ffffff; position: relative; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;';
+  page1.style.cssText = 'width: 794px; height: 1123px; padding: 36px 44px; box-sizing: border-box; background: #ffffff; position: relative; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; overflow: hidden;';
   page1.innerHTML = `
     ${buildPageHeader(1)}
 
-    <div style="margin-bottom: 20px;">
-      <div style="font-size: 20px; font-weight: 900; color: #0f172a; text-transform: uppercase; letter-spacing: -0.02em;">
-        Executive Q&A Compliance & Retrieval Audit
+    <div style="margin-bottom: 16px;">
+      <div style="font-size: 18px; font-weight: 900; color: #0f172a; text-transform: uppercase; letter-spacing: -0.02em;">
+        Executive Q&amp;A Compliance &amp; Retrieval Audit
       </div>
-      <div style="font-size: 11.5px; color: #64748b; margin-top: 3px;">
-        Factual Verification & Simulated Generative Retrieval Audit for <strong>${escapeHtml(company)}</strong>
+      <div style="font-size: 11px; color: #64748b; margin-top: 2px;">
+        Factual Verification &amp; Simulated Generative Retrieval Audit for <strong>${escapeHtml(company)}</strong>
       </div>
     </div>
 
     <!-- Executive Summary Card -->
-    <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-left: 4px solid ${brandColor}; padding: 14px 18px; border-radius: 8px; margin-bottom: 22px;">
-      <div style="font-size: 11px; font-weight: 800; color: ${brandColor}; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 5px;">Executive Summary</div>
-      <p style="font-size: 11.5px; color: #334155; line-height: 1.6; margin: 0;">
-        Enomai AIO has generated and validated <strong>${totalQas} structured Question & Answer compliance items</strong> for <strong>${escapeHtml(company)}</strong> (<em>${escapeHtml(cleanUrl)}</em>). 
-        Each Q&A item was evaluated against simulated generative AI search queries to analyze answer extractability, factual consistency, and domain attribution likelihood. 
+    <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-left: 4px solid ${brandColor}; padding: 12px 16px; border-radius: 8px; margin-bottom: 18px;">
+      <div style="font-size: 10px; font-weight: 800; color: ${brandColor}; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 4px;">Executive Summary</div>
+      <p style="font-size: 11px; color: #334155; line-height: 1.55; margin: 0;">
+        Enomai AIO has generated and validated <strong>${totalQas} structured Question &amp; Answer compliance items</strong> for <strong>${escapeHtml(company)}</strong> (<em>${escapeHtml(cleanUrl)}</em>). 
+        Each Q&amp;A item was evaluated against simulated generative AI search queries to analyze answer extractability, factual consistency, and domain attribution likelihood. 
         Overall <strong>Simulated Citation Alignment scored ${complianceRate}%</strong>, with <strong>${directCitations} queries directly referencing the domain</strong> in simulated engine baselines and <strong>${competitorAlerts} queries flagged for citation optimization</strong>.
       </p>
     </div>
 
     <!-- 4 KPI Scorecard Tiles -->
-    <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 25px;">
-      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
-        <div style="font-size: 9px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em;">Generated Q&As</div>
-        <div style="font-size: 22px; font-weight: 900; color: #0f172a; margin-top: 4px;">${totalQas}</div>
-        <div style="font-size: 9.5px; color: #64748b; font-weight: 600; margin-top: 2px;">Target Inquiries</div>
+    <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 20px;">
+      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.04);">
+        <div style="font-size: 8.5px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em;">Generated Q&amp;As</div>
+        <div style="font-size: 20px; font-weight: 900; color: #0f172a; margin-top: 3px;">${totalQas}</div>
+        <div style="font-size: 9px; color: #64748b; font-weight: 600; margin-top: 2px;">Target Inquiries</div>
       </div>
 
-      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
-        <div style="font-size: 9px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em;">Simulated Citations</div>
-        <div style="font-size: 22px; font-weight: 900; color: #16a34a; margin-top: 4px;">${directCitations}</div>
-        <div style="font-size: 9.5px; color: #16a34a; font-weight: 700; margin-top: 2px;">✓ Domain Referenced</div>
+      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.04);">
+        <div style="font-size: 8.5px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em;">Simulated Citations</div>
+        <div style="font-size: 20px; font-weight: 900; color: #16a34a; margin-top: 3px;">${directCitations}</div>
+        <div style="font-size: 9px; color: #16a34a; font-weight: 700; margin-top: 2px;">✓ Domain Referenced</div>
       </div>
 
-      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
-        <div style="font-size: 9px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em;">Competitor Alerts</div>
-        <div style="font-size: 22px; font-weight: 900; color: ${competitorAlerts > 0 ? '#d97706' : '#16a34a'}; margin-top: 4px;">${competitorAlerts}</div>
-        <div style="font-size: 9.5px; color: ${competitorAlerts > 0 ? '#d97706' : '#16a34a'}; font-weight: 700; margin-top: 2px;">
+      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.04);">
+        <div style="font-size: 8.5px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em;">Competitor Alerts</div>
+        <div style="font-size: 20px; font-weight: 900; color: ${competitorAlerts > 0 ? '#d97706' : '#16a34a'}; margin-top: 3px;">${competitorAlerts}</div>
+        <div style="font-size: 9px; color: ${competitorAlerts > 0 ? '#d97706' : '#16a34a'}; font-weight: 700; margin-top: 2px;">
           ${competitorAlerts > 0 ? '⚡ GEO Opportunities' : '✓ Full Domain Dominance'}
         </div>
       </div>
 
-      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
-        <div style="font-size: 9px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em;">Target Language</div>
-        <div style="font-size: 22px; font-weight: 900; color: ${brandColor}; margin-top: 4px;">${targetLang}</div>
-        <div style="font-size: 9.5px; color: #64748b; font-weight: 600; margin-top: 2px;">Localized Intent</div>
+      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.04);">
+        <div style="font-size: 8.5px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em;">Target Language</div>
+        <div style="font-size: 20px; font-weight: 900; color: ${brandColor}; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${targetLang}</div>
+        <div style="font-size: 9px; color: #64748b; font-weight: 600; margin-top: 2px;">Localized Intent</div>
       </div>
     </div>
 
     <!-- Section 1: Tested Q&A Prompt & Verification Variants -->
-    <div style="margin-bottom: 22px;">
-      <div style="font-size: 12px; font-weight: 800; color: ${brandColor}; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 10px;">
-        1. Tested Q&A Prompt & Verification Variants
+    <div style="margin-bottom: 20px;">
+      <div style="font-size: 11.5px; font-weight: 800; color: ${brandColor}; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 8px;">
+        1. Tested Q&amp;A Prompt &amp; Verification Variants
       </div>
-      <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 16px;">
-        <div style="font-size: 11px; color: #334155; line-height: 1.55; margin-bottom: 8px;">
+      <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 11px 14px;">
+        <div style="font-size: 10.5px; color: #334155; line-height: 1.5; margin-bottom: 6px;">
           • <strong>Factual Integrity Verification:</strong> Evaluated whether answers to consumer inquiries are directly backed by verified entity markers on <em>https://${escapeHtml(cleanUrl)}/</em>.
         </div>
-        <div style="font-size: 11px; color: #334155; line-height: 1.55; margin-bottom: 8px;">
+        <div style="font-size: 10.5px; color: #334155; line-height: 1.5; margin-bottom: 6px;">
           • <strong>Competitor Neutrality Assessment:</strong> Monitored whether simulated LLM search answers replace ${escapeHtml(company)} with competitor brands in conversational results.
         </div>
-        <div style="font-size: 11px; color: #334155; line-height: 1.55;">
+        <div style="font-size: 10.5px; color: #334155; line-height: 1.5;">
           • <strong>E-E-A-T Extraction Validation:</strong> Verified that schema markers and citation anchors are properly formatted for instant Google Gemini and Perplexity AI extraction.
         </div>
       </div>
@@ -215,14 +246,14 @@ export async function generateQaCompliancePdf({
     <!-- Preview of first Q&A -->
     ${parsedQas.length > 0 ? `
       <div>
-        <div style="font-size: 12px; font-weight: 800; color: ${brandColor}; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 8px;">
-          Representative Target Q&A Preview
+        <div style="font-size: 11.5px; font-weight: 800; color: ${brandColor}; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 7px;">
+          Representative Target Q&amp;A Preview
         </div>
-        <div style="background: #ffffff; border: 1px solid #e2e8f0; border-left: 3px solid ${brandColor}; border-radius: 6px; padding: 12px 14px;">
-          <div style="font-size: 11.5px; font-weight: 800; color: #0f172a; margin-bottom: 4px;">
+        <div style="background: #ffffff; border: 1px solid #e2e8f0; border-left: 3px solid ${brandColor}; border-radius: 6px; padding: 11px 14px;">
+          <div style="font-size: 11px; font-weight: 800; color: #0f172a; margin-bottom: 4px;">
             Q1: ${escapeHtml(parsedQas[0].question)}
           </div>
-          <div style="font-size: 10.5px; color: #334155; line-height: 1.5;">
+          <div style="font-size: 10px; color: #334155; line-height: 1.45;">
             <strong>A:</strong> ${escapeHtml(parsedQas[0].answer)}
           </div>
         </div>
@@ -240,21 +271,21 @@ export async function generateQaCompliancePdf({
 
   qaChunks.forEach((chunk, cIdx) => {
     const qaPage = document.createElement('div');
-    qaPage.style.cssText = 'width: 794px; height: 1123px; padding: 40px 48px; box-sizing: border-box; background: #ffffff; position: relative; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;';
+    qaPage.style.cssText = 'width: 794px; height: 1123px; padding: 36px 44px; box-sizing: border-box; background: #ffffff; position: relative; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; overflow: hidden;';
 
     qaPage.innerHTML = `
       ${buildPageHeader(currentPageIndex)}
 
-      <div style="margin-bottom: 16px;">
-        <div style="font-size: 12px; font-weight: 800; color: ${brandColor}; text-transform: uppercase; letter-spacing: 0.05em;">
-          2. Validated Q&A Elements & Citation Evaluations (Part ${cIdx + 1} of ${qaChunks.length})
+      <div style="margin-bottom: 14px;">
+        <div style="font-size: 11.5px; font-weight: 800; color: ${brandColor}; text-transform: uppercase; letter-spacing: 0.05em;">
+          2. Validated Q&amp;A Elements &amp; Citation Evaluations (Part ${cIdx + 1} of ${qaChunks.length})
         </div>
-        <div style="font-size: 10.5px; color: #64748b; margin-top: 2px;">
+        <div style="font-size: 10px; color: #64748b; margin-top: 2px;">
           Simulated search evaluations measuring whether generative search engines cite <strong>${escapeHtml(cleanUrl)}</strong> or competitor entities.
         </div>
       </div>
 
-      <div style="display: flex; flex-direction: column; gap: 16px;">
+      <div style="display: flex; flex-direction: column; gap: 14px;">
         ${chunk.map((qa, qIdx) => {
           const globalIdx = (cIdx * chunkSize) + qIdx + 1;
           const check = qa.parsedCheck;
@@ -264,13 +295,13 @@ export async function generateQaCompliancePdf({
             : (isPassing ? cleanUrl : 'Competitor / Industry Aggregators');
 
           return `
-            <div style="background: #ffffff; border: 1px solid ${isPassing ? '#e2e8f0' : '#fde68a'}; border-radius: 8px; padding: 14px 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.04);">
+            <div style="background: #ffffff; border: 1px solid ${isPassing ? '#e2e8f0' : '#fde68a'}; border-radius: 8px; padding: 12px 14px; box-shadow: 0 1px 3px rgba(0,0,0,0.03);">
               <!-- Top bar -->
-              <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #f1f5f9; padding-bottom: 8px; margin-bottom: 10px;">
-                <span style="font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 4px; background: ${isPassing ? '#f0fdf4' : '#fffbeb'}; color: ${isPassing ? '#15803d' : '#b45309'}; border: 1px solid ${isPassing ? '#86efac' : '#fcd34d'}; text-transform: uppercase;">
+              <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #f1f5f9; padding-bottom: 6px; margin-bottom: 8px;">
+                <span style="font-size: 9.5px; font-weight: 800; padding: 2px 7px; border-radius: 4px; background: ${isPassing ? '#f0fdf4' : '#fffbeb'}; color: ${isPassing ? '#15803d' : '#b45309'}; border: 1px solid ${isPassing ? '#86efac' : '#fcd34d'}; text-transform: uppercase;">
                   ${isPassing ? '✓ Cites Domain' : '⚡ GEO Opportunity'} • Item #${globalIdx}
                 </span>
-                <span style="font-size: 9.5px; font-weight: 700; color: #64748b; background: #f8fafc; padding: 3px 8px; border-radius: 4px; border: 1px solid #e2e8f0; font-family: monospace;">
+                <span style="font-size: 9px; font-weight: 700; color: #64748b; background: #f8fafc; padding: 2px 7px; border-radius: 4px; border: 1px solid #e2e8f0; font-family: monospace;">
                   Pillar: ${escapeHtml(qa.category || 'General')}
                 </span>
               </div>
@@ -280,12 +311,12 @@ export async function generateQaCompliancePdf({
                 const isHeQ = /[\u0590-\u05FF]/.test(qa.question || '');
                 const isHeA = /[\u0590-\u05FF]/.test(qa.answer || '');
                 return `
-                  <div style="font-size: 12px; font-weight: 800; color: #0f172a; margin-bottom: 6px; line-height: 1.4; ${isHeQ ? 'direction: rtl; text-align: right;' : ''}" ${isHeQ ? 'dir="rtl"' : ''}>
+                  <div style="font-size: 11.5px; font-weight: 800; color: #0f172a; margin-bottom: 5px; line-height: 1.35; ${isHeQ ? 'direction: rtl; text-align: right;' : ''}" ${isHeQ ? 'dir="rtl"' : ''}>
                     Q: ${escapeHtml(qa.question)}
                   </div>
 
                   <!-- Answer -->
-                  <div style="font-size: 11px; color: #334155; line-height: 1.55; margin-bottom: 10px; background: #f8fafc; border: 1px solid #e2e8f0; padding: 8px 12px; border-radius: 6px; ${isHeA ? 'direction: rtl; text-align: right;' : ''}" ${isHeA ? 'dir="rtl"' : ''}>
+                  <div style="font-size: 10.5px; color: #334155; line-height: 1.5; margin-bottom: 8px; background: #f8fafc; border: 1px solid #e2e8f0; padding: 7px 11px; border-radius: 6px; ${isHeA ? 'direction: rtl; text-align: right;' : ''}" ${isHeA ? 'dir="rtl"' : ''}>
                     <strong style="color: #0f172a;">Approved Answer:</strong> ${escapeHtml(qa.answer)}
                   </div>
                 `;
@@ -293,18 +324,18 @@ export async function generateQaCompliancePdf({
 
               <!-- Simulated AI Engine Baseline Answer if present -->
               ${check.simulated_response ? `
-                <div style="font-size: 10.5px; color: #475569; background: #ffffff; border: 1px solid #e2e8f0; padding: 8px 12px; border-radius: 6px; margin-bottom: 8px; line-height: 1.45;">
-                  <strong style="color: #334155; display: block; font-size: 10px; margin-bottom: 2px;">AI Engine Baseline Answer:</strong>
+                <div style="font-size: 9.5px; color: #475569; background: #ffffff; border: 1px solid #e2e8f0; padding: 6px 10px; border-radius: 6px; margin-bottom: 6px; line-height: 1.4;">
+                  <strong style="color: #334155; display: block; font-size: 9px; margin-bottom: 2px;">AI Engine Baseline Answer:</strong>
                   "${escapeHtml(check.simulated_response)}"
                 </div>
               ` : ''}
 
               <!-- Citation Status & Entities -->
-              <div style="display: flex; justify-content: space-between; align-items: center; font-size: 10px; color: #64748b; padding-top: 4px; border-top: 1px solid #f8fafc;">
+              <div style="display: flex; justify-content: space-between; align-items: center; font-size: 9.5px; color: #64748b; padding-top: 3px; border-top: 1px solid #f8fafc;">
                 <div>
                   <strong>Target Domain Status:</strong> 
                   <span style="color: ${isPassing ? '#16a34a' : '#dc2626'}; font-weight: 700;">
-                    ${isPassing ? 'Directly Referenced & Sourced' : 'Not Cited in Baseline'}
+                    ${isPassing ? 'Directly Referenced &amp; Sourced' : 'Not Cited in Baseline'}
                   </span>
                 </div>
                 <div>
@@ -315,8 +346,8 @@ export async function generateQaCompliancePdf({
 
               <!-- Strategy note if alert -->
               ${!isPassing && check.alert_message ? `
-                <div style="margin-top: 8px; font-size: 10px; color: #92400e; background: #fef3c780; padding: 6px 10px; border-radius: 4px; border-left: 3px solid #f59e0b;">
-                  <strong>GEO Strategy:</strong> ${escapeHtml(check.alert_message)} (Publishing this Q&A will displace competitor referrals).
+                <div style="margin-top: 6px; font-size: 9.5px; color: #92400e; background: #fef3c780; padding: 5px 9px; border-radius: 4px; border-left: 3px solid #f59e0b;">
+                  <strong>GEO Strategy:</strong> ${escapeHtml(check.alert_message)} (Publishing this Q&amp;A will displace competitor referrals).
                 </div>
               ` : ''}
             </div>
@@ -335,12 +366,12 @@ export async function generateQaCompliancePdf({
   // FINAL PAGE: ENGINE SPECIFICATIONS & VALIDATED FAQ SCHEMA SNIPPET
   // =========================================================================
   const lastPage = document.createElement('div');
-  lastPage.style.cssText = 'width: 794px; height: 1123px; padding: 40px 48px; box-sizing: border-box; background: #ffffff; position: relative; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;';
+  lastPage.style.cssText = 'width: 794px; height: 1123px; padding: 36px 44px; box-sizing: border-box; background: #ffffff; position: relative; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; overflow: hidden;';
 
   const faqSchema = {
     "@context": "https://schema.org",
     "@type": "FAQPage",
-    "mainEntity": parsedQas.slice(0, 3).map(q => ({
+    "mainEntity": parsedQas.slice(0, 2).map(q => ({
       "@type": "Question",
       "name": q.question,
       "acceptedAnswer": {
@@ -354,36 +385,36 @@ export async function generateQaCompliancePdf({
     ${buildPageHeader(totalPages)}
 
     <!-- Section 3: Engine Verification Specification -->
-    <div style="margin-bottom: 20px;">
-      <div style="font-size: 12px; font-weight: 800; color: ${brandColor}; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 8px;">
-        3. Engine Verification & Ingestion Specifications
+    <div style="margin-bottom: 16px;">
+      <div style="font-size: 11.5px; font-weight: 800; color: ${brandColor}; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 7px;">
+        3. Engine Verification &amp; Ingestion Specifications
       </div>
 
-      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
-        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px;">
-          <div style="font-size: 11px; font-weight: 800; color: #0f172a; margin-bottom: 4px;">Google Gemini & SGE</div>
-          <div style="font-size: 10px; color: #475569; line-height: 1.5;">
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px;">
+          <div style="font-size: 10.5px; font-weight: 800; color: #0f172a; margin-bottom: 3px;">Google Gemini &amp; SGE</div>
+          <div style="font-size: 9.5px; color: #475569; line-height: 1.45;">
             Verifies JSON-LD Schema integration, Organization-to-Founder graph linkages, and semantic keyword extraction densities to earn prominent AI Overviews placement.
           </div>
         </div>
 
-        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px;">
-          <div style="font-size: 11px; font-weight: 800; color: #0f172a; margin-bottom: 4px;">OpenAI ChatGPT (Search)</div>
-          <div style="font-size: 10px; color: #475569; line-height: 1.5;">
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px;">
+          <div style="font-size: 10.5px; font-weight: 800; color: #0f172a; margin-bottom: 3px;">OpenAI ChatGPT (Search)</div>
+          <div style="font-size: 9.5px; color: #475569; line-height: 1.45;">
             Verifies direct brand attribution likelihood, search citation persistence, and competitor neutrality in conversational search queries.
           </div>
         </div>
 
-        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px;">
-          <div style="font-size: 11px; font-weight: 800; color: #0f172a; margin-bottom: 4px;">Anthropic Claude</div>
-          <div style="font-size: 10px; color: #475569; line-height: 1.5;">
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px;">
+          <div style="font-size: 10.5px; font-weight: 800; color: #0f172a; margin-bottom: 3px;">Anthropic Claude</div>
+          <div style="font-size: 9.5px; color: #475569; line-height: 1.45;">
             Verifies linguistic readability indices, factual source citation footprints, and sentence alignment benchmarks for strict factual fidelity.
           </div>
         </div>
 
-        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px;">
-          <div style="font-size: 11px; font-weight: 800; color: #0f172a; margin-bottom: 4px;">Microsoft Copilot</div>
-          <div style="font-size: 10px; color: #475569; line-height: 1.5;">
+        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px;">
+          <div style="font-size: 10.5px; font-weight: 800; color: #0f172a; margin-bottom: 3px;">Microsoft Copilot</div>
+          <div style="font-size: 9.5px; color: #475569; line-height: 1.45;">
             Verifies referral link anchor association, Bing crawler index readiness, and authority score distributions across Bing Webmaster tools.
           </div>
         </div>
@@ -391,34 +422,32 @@ export async function generateQaCompliancePdf({
     </div>
 
     <!-- Section 4: Validated FAQPage Schema.org JSON-LD -->
-    <div style="margin-bottom: 20px;">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-        <div style="font-size: 12px; font-weight: 800; color: ${brandColor}; text-transform: uppercase; letter-spacing: 0.05em;">
+    <div style="margin-bottom: 16px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;">
+        <div style="font-size: 11.5px; font-weight: 800; color: ${brandColor}; text-transform: uppercase; letter-spacing: 0.05em;">
           4. Ready-to-Deploy FAQPage Schema.org Code
         </div>
-        <span style="font-size: 9px; font-weight: 800; padding: 2px 6px; border-radius: 4px; background: #dcfce7; color: #15803d; border: 1px solid #86efac;">
+        <span style="font-size: 8.5px; font-weight: 800; padding: 2px 6px; border-radius: 4px; background: #dcfce7; color: #15803d; border: 1px solid #86efac;">
           Direct Google / AI Engine Injection
         </span>
       </div>
 
-      <pre style="background: #0f172a; color: #34d399; font-size: 8.5px; font-family: monospace; padding: 10px 14px; border-radius: 8px; margin: 0; white-space: pre-wrap; word-break: break-all; line-height: 1.35;">
-${escapeHtml(JSON.stringify(faqSchema, null, 2))}
-      </pre>
-      <div style="font-size: 9.5px; color: #64748b; font-style: italic; margin-top: 6px;">
+      <pre style="background: #0f172a; color: #34d399; font-size: 8px; font-family: monospace; padding: 8px 12px; border-radius: 8px; margin: 0; white-space: pre-wrap; word-break: break-all; line-height: 1.3; max-height: 220px; overflow: hidden;">${escapeHtml(JSON.stringify(faqSchema, null, 2))}</pre>
+      <div style="font-size: 9px; color: #64748b; font-style: italic; margin-top: 4px;">
         <strong>Deployment:</strong> Embed inside &lt;script type="application/ld+json"&gt; tags on your FAQ or pricing page.
       </div>
     </div>
 
     <!-- Section 5: Appendix & Audit Protocol -->
     <div>
-      <div style="font-size: 12px; font-weight: 800; color: ${brandColor}; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 6px;">
-        5. Appendix: Verification Methodology & Standards
+      <div style="font-size: 11.5px; font-weight: 800; color: ${brandColor}; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 5px;">
+        5. Appendix: Verification Methodology &amp; Standards
       </div>
-      <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 16px; font-size: 10px; color: #475569; line-height: 1.55;">
-        <div style="margin-bottom: 5px;">
+      <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 14px; font-size: 9.5px; color: #475569; line-height: 1.5;">
+        <div style="margin-bottom: 4px;">
           • <strong>Factual Integrity Extraction:</strong> Questions and answers are derived directly from primary DOM nodes and confirmed against active business credentials.
         </div>
-        <div style="margin-bottom: 5px;">
+        <div style="margin-bottom: 4px;">
           • <strong>Competitor Displacement Simulation:</strong> AI prompts test whether competitor entities are named when target queries lack domain qualifiers.
         </div>
         <div>
@@ -441,7 +470,7 @@ ${escapeHtml(JSON.stringify(faqSchema, null, 2))}
     for (let i = 0; i < createdPageElements.length; i++) {
       if (i > 0) pdf.addPage();
       const canvas = await html2canvas(createdPageElements[i], {
-        scale: 1.5,
+        scale: 2,
         useCORS: true,
         allowTaint: true,
         logging: false,
@@ -451,30 +480,8 @@ ${escapeHtml(JSON.stringify(faqSchema, null, 2))}
         scrollX: 0,
         scrollY: 0
       });
-      const imgData = canvas.toDataURL('image/jpeg', 0.84);
+      const imgData = canvas.toDataURL('image/jpeg', 0.95);
       pdf.addImage(imgData, 'JPEG', 0, 0, 210, 297, undefined, 'FAST');
-
-      // Add searchable text layer for pdftotext, accessibility, and clipboard selection
-      try {
-        const rawContent = createdPageElements[i].innerText || createdPageElements[i].textContent || '';
-        const sanitized = String(rawContent)
-          .replace(/[•●▪]/g, '-')
-          .replace(/[✓✔]/g, '[OK]')
-          .replace(/[—–]/g, '-')
-          .replace(/[“”]/g, '"')
-          .replace(/[‘’]/g, "'")
-          .replace(/\r\n/g, '\n');
-        
-        const cleanLines = sanitized.split('\n').map(l => l.trim()).filter(Boolean);
-        if (cleanLines.length > 0) {
-          pdf.setFontSize(8);
-          pdf.setTextColor(240, 240, 240); // Subtle contrast under raster image
-          const wrapped = pdf.splitTextToSize(cleanLines.join('\n'), 190);
-          pdf.text(wrapped, 10, 10);
-        }
-      } catch (textLayerErr) {
-        // Non-blocking text layer fallback
-      }
     }
 
     pdf.save(filename);

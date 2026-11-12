@@ -13,8 +13,40 @@ function getHostnameFromUrl(url) {
 
 function cleanTitleToName(title, hostname) {
   if (!title) return null;
-  let t = title.replace(/\s*[|\-·].*$/, '').trim();
-  if (!t) t = hostname.replace(/^www\./, '');
+  const bareHost = (hostname || '').replace(/^https?:\/\//i, '').replace(/^www\./i, '').split('/')[0].split(':')[0];
+  const hostRoot = bareHost.split('.')[0] || '';
+  
+  const parts = title.split(/\s+[|\-—–·•]\s+|\s*\|\s*|\s*:\s+/).map(p => p.trim()).filter(Boolean);
+  
+  if (parts.length > 1) {
+    if (hostRoot && hostRoot.length >= 3) {
+      const hostRegex = new RegExp(`\\b${hostRoot}\\b`, 'i');
+      for (const part of parts) {
+        if (hostRegex.test(part)) {
+          const cleaned = part
+            .replace(/\b(Official\s+Site|Official\s+Website|Official|Website|Home|Portal|US|USA|Inc|LLC|Ltd|Global)\b/gi, '')
+            .trim();
+          if (cleaned.length >= 2) return cleaned;
+        }
+      }
+    }
+    
+    if ((parts[0].length > 30 || parts[0].includes(',')) && parts.length > 1) {
+      for (let i = 1; i < parts.length; i++) {
+        if (parts[i].length >= 2 && parts[i].length <= 25 && !parts[i].includes(',')) {
+          return parts[i];
+        }
+      }
+    }
+  }
+
+  let t = title.replace(/\s*[|\-·—–].*$/, '').trim();
+  if (!t || t.length > 40 || t.includes(',')) {
+    if (hostRoot) {
+      return hostRoot.charAt(0).toUpperCase() + hostRoot.slice(1);
+    }
+    t = bareHost;
+  }
   return t;
 }
 
