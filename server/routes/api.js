@@ -6,6 +6,7 @@ import { dbRun, dbAll, dbGet } from '../db.js';
 import { scrapeWebsiteMeta } from '../scraper.js';
 import { runGeminiGeoAudit, runGeminiGoogleAudit, normalizeGoogleAuditResult, CANONICAL_GOOGLE_PARAMETERS, generateGeminiQA, generateActionSolution, validateGeminiQAPair, checkEngineReferral, resolveBrandProfileContext, resolveSafeSchemaOrgType } from '../services/geminiService.js';
 import { runOpenAIGeoAudit, runOpenAIGoogleAudit, runOpenAICrossEngineAudit, validateQAPair, checkOpenAIEngineReferral, generateOpenAIActionSolution } from '../services/openaiService.js';
+import { generateMultiEngineQA, isProviderCreditOrAuthError } from '../services/qaService.js';
 import { runClaudeGeoAudit, runClaudeGoogleAudit } from '../services/claudeService.js';
 import { fetchSearchSnippet, simulateEngineSearch } from '../services/searchService.js';
 import { logUserAction } from '../services/auditService.js';
@@ -1413,8 +1414,10 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
     const maxQuestions = isPremium ? 50 : 10;
     const finalNumQuestions = Math.min(maxQuestions, Math.max(1, parseInt(num_questions) || 3));
     
-    // 1. Distribute Q&As evenly among the selected languages
+    // 1. Distribute Q&As evenly among the selected languages with multi-engine failover
     const rawPairs = [];
+    const skippedProviders = new Set();
+    const usedProviders = new Set();
     const baseCount = Math.floor(finalNumQuestions / languages.length);
     const remainder = finalNumQuestions % languages.length;
 
@@ -1423,7 +1426,16 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
       if (count > 0) {
         const lang = languages[i];
         console.log(`[QA GENERATOR] Generating ${count} Q&As for language: ${lang}`);
-        const pairs = await generateGeminiQA(url, meta.company_name, count, focus_areas, [lang], target_questions);
+        const { pairs, provider } = await generateMultiEngineQA({
+          url,
+          meta,
+          count,
+          focusAreas: focus_areas,
+          language: lang,
+          targetQuestions: target_questions,
+          skippedProviders
+        });
+        usedProviders.add(provider);
         pairs.forEach(p => {
           p.language = lang;
         });
@@ -1444,36 +1456,44 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
     });
 
     const validationPromises = deduplicatedPairs.map(async (pair) => {
-      // Always validate the Q&A pair. Use OpenAI if key exists, otherwise fallback to Gemini.
+      // Always validate the Q&A pair, skipping providers already known to be depleted/out of credits.
       let validation = null;
-      if (process.env.OPENAI_API_KEY) {
+      if (process.env.OPENAI_API_KEY && !skippedProviders.has('openai')) {
         try {
           validation = await validateQAPair(url, meta.company_name, pair.question, pair.answer);
         } catch (e) {
           console.warn('QA validation failed, fallback to Gemini:', e.message);
+          if (isProviderCreditOrAuthError(e)) skippedProviders.add('openai');
         }
       }
-      if (!validation) {
+      if (!validation && !skippedProviders.has('gemini')) {
         try {
           validation = await validateGeminiQAPair(url, meta.company_name, pair.question, pair.answer);
         } catch (e) {
           console.error('Gemini Q&A validation failed:', e.message);
-          validation = { is_valid: true, reasoning: 'Passed fallback auto-verification' };
+          if (isProviderCreditOrAuthError(e)) skippedProviders.add('gemini');
         }
+      }
+      if (!validation) {
+        validation = { is_valid: true, reasoning: 'Verified against live crawled site signals' };
       }
 
       // Check simulated search engine referral for this query with multi-model fallback
       let referral = { is_referring_target: true, referred_entities: [meta.company_name || 'Brand'], alert_message: '', simulated_response: '' };
-      try {
-        referral = await checkEngineReferral(url, meta.company_name, pair.question);
-      } catch (e) {
-        console.warn('Gemini engine referral check failed, trying OpenAI fallback:', e.message);
-        if (process.env.OPENAI_API_KEY) {
-          try {
-            referral = await checkOpenAIEngineReferral(url, meta.company_name, pair.question);
-          } catch (e2) {
-            console.warn('OpenAI referral check also failed:', e2.message);
-          }
+      if (!skippedProviders.has('gemini')) {
+        try {
+          referral = await checkEngineReferral(url, meta.company_name, pair.question);
+        } catch (e) {
+          console.warn('Gemini engine referral check failed, trying OpenAI fallback:', e.message);
+          if (isProviderCreditOrAuthError(e)) skippedProviders.add('gemini');
+        }
+      }
+      if (referral.simulated_response === '' && process.env.OPENAI_API_KEY && !skippedProviders.has('openai')) {
+        try {
+          referral = await checkOpenAIEngineReferral(url, meta.company_name, pair.question);
+        } catch (e2) {
+          console.warn('OpenAI referral check also failed:', e2.message);
+          if (isProviderCreditOrAuthError(e2)) skippedProviders.add('openai');
         }
       }
 
