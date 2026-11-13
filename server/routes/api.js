@@ -647,11 +647,39 @@ router.post('/public/journey-audit', async (req, res) => {
   }
 });
 
+function isLegacyBlockedOrUnusableShowcase(row, traits, meta, companyName) {
+  if (row?.crawl_status === 'blocked') return true;
+  if (meta?.crawl_blocked || meta?.is_bot_protected || meta?.is_unreachable) return true;
+  if (meta && meta.verified_dom_extracted === false) return true;
+
+  const cleanName = String(companyName || '').trim();
+  if (/^(redirecting\.{0,3}|just a moment\.{0,3}|access denied|attention required!?|403\b.*|404\b.*|cloudflare.*)$/i.test(cleanName)) {
+    return true;
+  }
+
+  // Legacy pre-F1 synthetic fallback trait vectors when crawl_status/meta_json were absent
+  const t = traits || {};
+  const isLegacyWaf51 = Number(row?.geo_overall_score) === 51
+    && Number(t.technical_accessibility) === 45
+    && Number(t.content_snippability) === 40
+    && Number(t.semantic_relevance) === 49
+    && Number(t.topical_authority) === 58
+    && Number(t.brand_mentions) === 63;
+  const isLegacyUnreachable44 = Number(row?.geo_overall_score) === 44
+    && Number(t.technical_accessibility) === 59
+    && Number(t.content_snippability) === 40
+    && Number(t.semantic_relevance) === 41
+    && Number(t.topical_authority) === 40
+    && Number(t.brand_mentions) === 40;
+
+  return isLegacyWaf51 || isLegacyUnreachable44;
+}
+
 // Audit: Get Public Recent Audits (for landing page carousel)
 router.get('/public/recent-audits', async (req, res) => {
   try {
     const rows = await dbAll(
-      `SELECT h.website_url, h.geo_traits, h.geo_overall_score, h.company_name, h.logo_url
+      `SELECT h.website_url, h.geo_traits, h.geo_overall_score, h.company_name, h.logo_url, h.meta_json, h.crawl_status
        FROM analysis_history h
        INNER JOIN (
          SELECT MAX(id) as max_id 
@@ -660,36 +688,43 @@ router.get('/public/recent-audits', async (req, res) => {
          GROUP BY website_url
        ) latest ON h.id = latest.max_id
        ORDER BY h.id DESC
-       LIMIT 10`
+       LIMIT 40`
     );
 
-    const parsedRows = rows.map(r => {
-      const traits = safeJsonParse(r.geo_traits, {});
+    const seenDomains = new Set();
+    const parsedRows = [];
 
+    for (const r of rows) {
+      const traits = safeJsonParse(r.geo_traits, {});
+      const meta = safeJsonParse(r.meta_json, null);
       const domain = extractDomain(r.website_url);
-      
-      // Fallback logo URL generation from the domain name
+      if (!domain || seenDomains.has(domain)) continue;
+
       let logoUrl = r.logo_url;
       const isAbsolute = logoUrl && (logoUrl.startsWith('http://') || logoUrl.startsWith('https://'));
       if (!isAbsolute && r.website_url) {
         logoUrl = `https://www.google.com/s2/favicons?sz=128&domain=${domain}`;
       }
 
-      // Fallback company name from the domain name
       let companyName = r.company_name;
       if (!companyName) {
         const parts = domain.split('.');
         companyName = parts[0].charAt(0).toUpperCase() + parts[0].slice(1);
       }
 
-      return {
+      if (isLegacyBlockedOrUnusableShowcase(r, traits, meta, companyName)) continue;
+      seenDomains.add(domain);
+
+      parsedRows.push({
         company_name: companyName,
         logo_url: logoUrl,
         website_url: r.website_url,
         geo_overall_score: r.geo_overall_score,
         geo_traits: traits
-      };
-    });
+      });
+
+      if (parsedRows.length >= 10) break;
+    }
 
     res.json(parsedRows);
   } catch (err) {
@@ -1423,7 +1458,7 @@ router.get('/journey/history', authenticateUser, async (req, res) => {
       const engineTelemetry = safeJsonParse(j.telemetry_json, null);
       const rawGoogleParams = safeJsonParse(j.google_parameters, []);
       const parsedMeta = safeJsonParse(j.meta_json, null);
-      const isBlocked = j.crawl_status === 'blocked' || Boolean(parsedMeta?.crawl_blocked);
+      const isBlocked = j.crawl_status === 'blocked' || Boolean(parsedMeta?.crawl_blocked) || Boolean((parsedMeta?.is_bot_protected || parsedMeta?.is_unreachable) && parsedMeta?.verified_dom_extracted === false);
 
       let resolvedParams = Array.isArray(rawGoogleParams) ? rawGoogleParams : [];
       let aioScore = parsedMeta?.aio_readiness_score ?? null;
