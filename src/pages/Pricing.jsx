@@ -6,6 +6,7 @@ import {
   Sparkles, 
   ShieldCheck, 
   ArrowRight,
+  Lock,
   Mail,
   MessageSquare
 } from 'lucide-react';
@@ -13,6 +14,7 @@ import {
 export default function PricingPage() {
   const { user } = useAuth();
   const [billingStatus, setBillingStatus] = useState(null);
+  const purchasingDisabled = billingStatus?.checkout_enabled !== true;
 
   useEffect(() => {
     let active = true;
@@ -139,18 +141,23 @@ export default function PricingPage() {
           <p className="text-xs text-slate-500 mt-1">
             {user?.is_premium 
               ? 'You have unlimited access to multi-engine audit analyses, Q&A optimizations, and competitor tracks.' 
-              : 'Registered users receive 5 starter tokens, plus 1 additional token granted on the 1st of every month.'}
+              : 'During the initial deploy phases, there is no additional charge — users receive 5 starter tokens to try the platform (plus 1 token on the 1st of each month).'}
           </p>
         </div>
       </div>
 
-      {billingStatus?.checkout_enabled === false && (
+      {purchasingDisabled && (
         <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-800 dark:text-amber-300 flex items-start gap-3">
           <ShieldCheck className="w-5 h-5 shrink-0 mt-0.5 text-amber-500" />
           <div className="space-y-1">
-            <div className="font-bold">Invite-Only Beta Billing Mode</div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-bold">Initial Deploy Phase — No Additional Charge</span>
+              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                Invite-Only Beta Billing Mode
+              </span>
+            </div>
             <p className="text-xs leading-relaxed opacity-90">
-              {billingStatus.message || 'Automated card checkout is disabled during controlled beta. Workspace token top-ups and plan upgrades are provisioned directly upon request.'}
+              {billingStatus?.message || 'During the initial deploy phases, there is no additional charge and all purchasing options are paused. Every account receives 5 starter tokens to try the platform, and WAF-blocked crawls cost 0 tokens.'}
             </p>
           </div>
         </div>
@@ -158,52 +165,78 @@ export default function PricingPage() {
 
       {/* Subscription Plans Section */}
       <div className="space-y-4">
-        <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
-          <Sparkles className="w-5.5 h-5.5 text-primary" />
-          1. Unlimited Premium Subscriptions
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <Sparkles className={`w-5.5 h-5.5 ${purchasingDisabled ? 'text-slate-400' : 'text-primary'}`} />
+            1. Unlimited Premium Subscriptions
+          </h2>
+          {purchasingDisabled && (
+            <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-300/70 dark:border-white/10">
+              Purchasing Paused (5 Free Starter Tokens Active)
+            </span>
+          )}
+        </div>
         <div className="grid md:grid-cols-2 gap-6">
           {subscriptions.map((sub) => (
             <div 
               key={sub.id} 
-              className={`glass-panel rounded-2xl p-6 flex flex-col justify-between relative hover:border-slate-350 dark:hover:border-white/10 transition-all ${
-                sub.popular ? 'ring-2 ring-primary bg-primary/[0.02]' : ''
+              aria-disabled={purchasingDisabled}
+              className={`glass-panel rounded-2xl p-6 flex flex-col justify-between relative transition-all ${
+                purchasingDisabled
+                  ? 'opacity-60 grayscale bg-slate-100/80 dark:bg-slate-900/40 border border-slate-200 dark:border-white/5 cursor-not-allowed select-none'
+                  : `hover:border-slate-350 dark:hover:border-white/10 ${sub.popular ? 'ring-2 ring-primary bg-primary/[0.02]' : ''}`
               }`}
             >
               {sub.popular && (
-                <span className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-primary text-white text-[10px] font-bold uppercase tracking-widest shadow-md">
+                <span className={`absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-widest shadow-sm ${
+                  purchasingDisabled
+                    ? 'bg-slate-400 dark:bg-slate-700 text-white'
+                    : 'bg-primary text-white shadow-md'
+                }`}>
                   Best Value
                 </span>
               )}
 
               <div className="space-y-4">
                 <div>
-                  <h4 className="font-bold text-slate-900 dark:text-white text-base">{sub.name}</h4>
+                  <h4 className={`font-bold text-base ${purchasingDisabled ? 'text-slate-600 dark:text-slate-400' : 'text-slate-900 dark:text-white'}`}>{sub.name}</h4>
                   <p className="text-xs text-slate-500 mt-1 leading-relaxed">{sub.description}</p>
                 </div>
 
                 <div className="flex items-baseline gap-1">
-                  <span className="text-3xl font-black text-slate-900 dark:text-white">${sub.price}</span>
+                  <span className={`text-3xl font-black ${purchasingDisabled ? 'text-slate-500 dark:text-slate-400' : 'text-slate-900 dark:text-white'}`}>${sub.price}</span>
                   <span className="text-xs font-bold text-slate-400">/ {sub.period}</span>
                 </div>
 
                 <ul className="space-y-2 border-t border-slate-200/50 dark:border-white/5 pt-4">
                   {sub.features.map((feat, i) => (
-                    <li key={i} className="flex gap-2 text-xs text-slate-700 dark:text-slate-300">
-                      <Check className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                    <li key={i} className={`flex gap-2 text-xs ${purchasingDisabled ? 'text-slate-500 dark:text-slate-400' : 'text-slate-700 dark:text-slate-300'}`}>
+                      <Check className={`w-4 h-4 shrink-0 mt-0.5 ${purchasingDisabled ? 'text-slate-400' : 'text-emerald-500'}`} />
                       <span>{feat}</span>
                     </li>
                   ))}
                 </ul>
               </div>
 
-              <a
-                href={`mailto:isaacb@teddybear.today?subject=${encodeURIComponent(`Enomai AIO Subscription Request: ${sub.name}`)}`}
-                className="w-full mt-6 py-2.5 rounded-xl font-bold text-xs bg-primary hover:bg-primary/90 text-white shadow-sm shadow-primary/20 transition-all flex items-center justify-center gap-1.5"
-              >
-                <span>Request Subscription Access</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </a>
+              {purchasingDisabled ? (
+                <button
+                  type="button"
+                  disabled
+                  aria-disabled="true"
+                  className="w-full mt-6 py-2.5 rounded-xl font-bold text-xs bg-slate-200 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400 border border-slate-300/70 dark:border-white/10 cursor-not-allowed flex items-center justify-center gap-1.5"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>Unavailable — Initial Deploy (Free 5-Token Trial)</span>
+                </button>
+              ) : (
+                <a
+                  href={`mailto:isaacb@teddybear.today?subject=${encodeURIComponent(`Enomai AIO Subscription Request: ${sub.name}`)}`}
+                  className="w-full mt-6 py-2.5 rounded-xl font-bold text-xs bg-primary hover:bg-primary/90 text-white shadow-sm shadow-primary/20 transition-all flex items-center justify-center gap-1.5"
+                >
+                  <span>Request Subscription Access</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </a>
+              )}
             </div>
           ))}
         </div>
@@ -211,57 +244,83 @@ export default function PricingPage() {
 
       {/* Credit Top-up Packs Section */}
       <div className="space-y-4">
-        <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
-          <Coins className="w-5.5 h-5.5 text-primary" />
-          2. One-Time Token Packs
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <Coins className={`w-5.5 h-5.5 ${purchasingDisabled ? 'text-slate-400' : 'text-primary'}`} />
+            2. One-Time Token Packs
+          </h2>
+          {purchasingDisabled && (
+            <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-300/70 dark:border-white/10">
+              Top-Ups Grayed Out (No Charge in Initial Deploy)
+            </span>
+          )}
+        </div>
         <div className="grid lg:grid-cols-3 gap-6">
           {packages.map((pkg) => (
             <div 
               key={pkg.id} 
-              className={`glass-panel rounded-2xl p-6 flex flex-col justify-between relative hover:border-slate-350 dark:hover:border-white/10 transition-all ${
-                pkg.popular ? 'ring-2 ring-primary bg-primary/[0.02]' : ''
+              aria-disabled={purchasingDisabled}
+              className={`glass-panel rounded-2xl p-6 flex flex-col justify-between relative transition-all ${
+                purchasingDisabled
+                  ? 'opacity-60 grayscale bg-slate-100/80 dark:bg-slate-900/40 border border-slate-200 dark:border-white/5 cursor-not-allowed select-none'
+                  : `hover:border-slate-350 dark:hover:border-white/10 ${pkg.popular ? 'ring-2 ring-primary bg-primary/[0.02]' : ''}`
               }`}
             >
               {pkg.popular && (
-                <span className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-primary text-white text-[10px] font-bold uppercase tracking-widest shadow-md">
+                <span className={`absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-widest shadow-sm ${
+                  purchasingDisabled
+                    ? 'bg-slate-400 dark:bg-slate-700 text-white'
+                    : 'bg-primary text-white shadow-md'
+                }`}>
                   Most Popular
                 </span>
               )}
 
               <div className="space-y-4">
                 <div>
-                  <h4 className="font-bold text-slate-900 dark:text-white text-base">{pkg.name}</h4>
+                  <h4 className={`font-bold text-base ${purchasingDisabled ? 'text-slate-600 dark:text-slate-400' : 'text-slate-900 dark:text-white'}`}>{pkg.name}</h4>
                   <p className="text-xs text-slate-500 mt-1 leading-relaxed">{pkg.description}</p>
                 </div>
 
                 <div className="flex items-baseline gap-1">
-                  <span className="text-3xl font-black text-slate-900 dark:text-white">${pkg.price}</span>
+                  <span className={`text-3xl font-black ${purchasingDisabled ? 'text-slate-500 dark:text-slate-400' : 'text-slate-900 dark:text-white'}`}>${pkg.price}</span>
                   <span className="text-xs font-bold text-slate-400">/ single buy</span>
                 </div>
 
-                <div className="text-2xl font-extrabold text-primary flex items-center gap-1.5">
+                <div className={`text-2xl font-extrabold flex items-center gap-1.5 ${purchasingDisabled ? 'text-slate-500 dark:text-slate-400' : 'text-primary'}`}>
                   <Coins className="w-5 h-5" />
                   <span>{pkg.tokens} Credits</span>
                 </div>
 
                 <ul className="space-y-2 border-t border-slate-200/50 dark:border-white/5 pt-4">
                   {pkg.features.map((feat, i) => (
-                    <li key={i} className="flex gap-2 text-xs text-slate-700 dark:text-slate-300">
-                      <Check className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                    <li key={i} className={`flex gap-2 text-xs ${purchasingDisabled ? 'text-slate-500 dark:text-slate-400' : 'text-slate-700 dark:text-slate-300'}`}>
+                      <Check className={`w-4 h-4 shrink-0 mt-0.5 ${purchasingDisabled ? 'text-slate-400' : 'text-emerald-500'}`} />
                       <span>{feat}</span>
                     </li>
                   ))}
                 </ul>
               </div>
 
-              <a
-                href={`mailto:isaacb@teddybear.today?subject=${encodeURIComponent(`Enomai AIO Token Pack Request: ${pkg.name}`)}`}
-                className="w-full mt-6 py-2.5 rounded-xl font-bold text-xs bg-primary hover:bg-primary/90 text-white shadow-sm shadow-primary/20 transition-all flex items-center justify-center gap-1.5"
-              >
-                <span>Request Token Pack</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </a>
+              {purchasingDisabled ? (
+                <button
+                  type="button"
+                  disabled
+                  aria-disabled="true"
+                  className="w-full mt-6 py-2.5 rounded-xl font-bold text-xs bg-slate-200 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400 border border-slate-300/70 dark:border-white/10 cursor-not-allowed flex items-center justify-center gap-1.5"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>Unavailable — Initial Deploy (Free 5-Token Trial)</span>
+                </button>
+              ) : (
+                <a
+                  href={`mailto:isaacb@teddybear.today?subject=${encodeURIComponent(`Enomai AIO Token Pack Request: ${pkg.name}`)}`}
+                  className="w-full mt-6 py-2.5 rounded-xl font-bold text-xs bg-primary hover:bg-primary/90 text-white shadow-sm shadow-primary/20 transition-all flex items-center justify-center gap-1.5"
+                >
+                  <span>Request Token Pack</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </a>
+              )}
             </div>
           ))}
         </div>
