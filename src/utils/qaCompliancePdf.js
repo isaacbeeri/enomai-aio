@@ -17,23 +17,41 @@ function resolveCleanBrandName(rawName, domain, activeBrandName) {
   }
   const cleanDomain = String(domain || '').trim().replace(/^https?:\/\//i, '').replace(/^www\./i, '').split('/')[0].split(':')[0];
   const domainRoot = cleanDomain.split('.')[0] || '';
-  const domainCapitalized = domainRoot ? domainRoot.charAt(0).toUpperCase() + domainRoot.slice(1) : cleanDomain;
+  const domainCapitalized = domainRoot.length <= 3 
+    ? domainRoot.toUpperCase() 
+    : domainRoot.charAt(0).toUpperCase() + domainRoot.slice(1);
 
   if (!rawName) return domainCapitalized;
   const trimmed = String(rawName).trim();
+  if (cleanDomain && trimmed.toLowerCase() === cleanDomain.toLowerCase()) return domainCapitalized;
+
+  const segments = trimmed.split(/\s+[|\-\u2014\u2013\u00b7\u2022]\s+|\s*\|\s*|\s*:\s+/).map(s => s.trim()).filter(Boolean);
+  if (segments.length > 1) {
+    for (const seg of segments) {
+      if (seg.toLowerCase() === domainRoot.toLowerCase()) {
+        return seg;
+      }
+    }
+    if (domainRoot && domainRoot.length >= 3) {
+      const rootRegex = new RegExp(`\\b${domainRoot}\\b`, 'i');
+      for (const seg of segments) {
+        if (rootRegex.test(seg)) {
+          const cleaned = seg.replace(/\b(Official\s+Site|Official\s+Website|Official|Website|Home|Portal|US|USA|Inc|LLC|Ltd|Global)\b/gi, '').trim();
+          if (cleaned.length >= 2) return cleaned;
+        }
+      }
+    }
+    if (segments[0].length >= 2 && segments[0].length <= 25 && !segments[0].includes(',')) {
+      return segments[0];
+    }
+  }
 
   const isLikelyTaglineOrCategory = 
     trimmed.includes(',') || 
-    trimmed.length > 28 || 
-    /\b(cars|trucks|suvs|hybrids|shop|store|official site|homepage|welcome|buy|portal|solutions|services|home)\b/i.test(trimmed);
+    trimmed.length > 25 || 
+    /\b(cars|trucks|suvs|hybrids|shop|store|official site|homepage|welcome|buy|portal|solutions|services|home|data communications)\b/i.test(trimmed);
 
   if (isLikelyTaglineOrCategory) {
-    if (domainRoot && domainRoot.length >= 3) {
-      const domainRegex = new RegExp(`\\b${domainRoot}\\b`, 'i');
-      if (domainRegex.test(trimmed)) {
-        return domainCapitalized;
-      }
-    }
     return domainCapitalized;
   }
 
@@ -162,8 +180,8 @@ export async function generateQaCompliancePdf({
   // Common Footer Template
   const buildPageFooter = (pageNumber) => `
     <div style="position: absolute; bottom: 22px; left: 44px; right: 44px; display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #e2e8f0; padding-top: 8px; font-size: 9px; color: #94a3b8; font-family: monospace;">
-      <div>ENOMAI AIO • Enterprise Q&amp;A Compliance Engine</div>
-      <div>Page ${pageNumber} of ${totalPages} • Confidential</div>
+      <div>ENOMAI AIO &bull; Enterprise Q&amp;A Compliance Engine</div>
+      <div>Page ${pageNumber} of ${totalPages} &bull; Confidential</div>
     </div>
   `;
 
@@ -173,7 +191,7 @@ export async function generateQaCompliancePdf({
   // PAGE 1: Executive Summary, 4 KPIs & Section 1: Verification Protocol
   // =========================================================================
   const page1 = document.createElement('div');
-  page1.style.cssText = 'width: 794px; height: 1123px; padding: 36px 44px; box-sizing: border-box; background: #ffffff; position: relative; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; overflow: hidden;';
+  page1.style.cssText = 'width: 794px; height: 1123px; padding: 36px 44px; box-sizing: border-box; background: #ffffff; position: relative; font-family: -apple-system, BlinkMacSystemFont,; overflow: hidden;"Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; overflow: hidden;';
   page1.innerHTML = `
     ${buildPageHeader(1)}
 
@@ -207,14 +225,14 @@ export async function generateQaCompliancePdf({
       <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.04);">
         <div style="font-size: 8.5px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em;">Simulated Citations</div>
         <div style="font-size: 20px; font-weight: 900; color: #16a34a; margin-top: 3px;">${directCitations}</div>
-        <div style="font-size: 9px; color: #16a34a; font-weight: 700; margin-top: 2px;">✓ Domain Referenced</div>
+        <div style="font-size: 9px; color: #16a34a; font-weight: 700; margin-top: 2px;">&#10003; Domain Referenced</div>
       </div>
 
       <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.04);">
         <div style="font-size: 8.5px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em;">Competitor Alerts</div>
         <div style="font-size: 20px; font-weight: 900; color: ${competitorAlerts > 0 ? '#d97706' : '#16a34a'}; margin-top: 3px;">${competitorAlerts}</div>
         <div style="font-size: 9px; color: ${competitorAlerts > 0 ? '#d97706' : '#16a34a'}; font-weight: 700; margin-top: 2px;">
-          ${competitorAlerts > 0 ? '⚡ GEO Opportunities' : '✓ Full Domain Dominance'}
+          ${competitorAlerts > 0 ? '&#9889; GEO Opportunities' : '&#10003; Full Domain Dominance'}
         </div>
       </div>
 
@@ -232,13 +250,13 @@ export async function generateQaCompliancePdf({
       </div>
       <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 11px 14px;">
         <div style="font-size: 10.5px; color: #334155; line-height: 1.5; margin-bottom: 6px;">
-          • <strong>Factual Integrity Verification:</strong> Evaluated whether answers to consumer inquiries are directly backed by verified entity markers on <em>https://${escapeHtml(cleanUrl)}/</em>.
+          &bull; <strong>Factual Integrity Verification:</strong> Evaluated whether answers to consumer inquiries are directly backed by verified entity markers on <em>https://${escapeHtml(cleanUrl)}/</em>.
         </div>
         <div style="font-size: 10.5px; color: #334155; line-height: 1.5; margin-bottom: 6px;">
-          • <strong>Competitor Neutrality Assessment:</strong> Monitored whether simulated LLM search answers replace ${escapeHtml(company)} with competitor brands in conversational results.
+          &bull; <strong>Competitor Neutrality Assessment:</strong> Monitored whether simulated LLM search answers replace ${escapeHtml(company)} with competitor brands in conversational results.
         </div>
         <div style="font-size: 10.5px; color: #334155; line-height: 1.5;">
-          • <strong>E-E-A-T Extraction Validation:</strong> Verified that schema markers and citation anchors are properly formatted for instant Google Gemini and Perplexity AI extraction.
+          &bull; <strong>E-E-A-T Extraction Validation:</strong> Verified that schema markers and citation anchors are properly formatted for instant Google Gemini and Perplexity AI extraction.
         </div>
       </div>
     </div>
@@ -271,7 +289,7 @@ export async function generateQaCompliancePdf({
 
   qaChunks.forEach((chunk, cIdx) => {
     const qaPage = document.createElement('div');
-    qaPage.style.cssText = 'width: 794px; height: 1123px; padding: 36px 44px; box-sizing: border-box; background: #ffffff; position: relative; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; overflow: hidden;';
+    qaPage.style.cssText = 'width: 794px; height: 1123px; padding: 36px 44px; box-sizing: border-box; background: #ffffff; position: relative; font-family: -apple-system, BlinkMacSystemFont,; overflow: hidden;"Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; overflow: hidden;';
 
     qaPage.innerHTML = `
       ${buildPageHeader(currentPageIndex)}
@@ -299,7 +317,7 @@ export async function generateQaCompliancePdf({
               <!-- Top bar -->
               <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #f1f5f9; padding-bottom: 6px; margin-bottom: 8px;">
                 <span style="font-size: 9.5px; font-weight: 800; padding: 2px 7px; border-radius: 4px; background: ${isPassing ? '#f0fdf4' : '#fffbeb'}; color: ${isPassing ? '#15803d' : '#b45309'}; border: 1px solid ${isPassing ? '#86efac' : '#fcd34d'}; text-transform: uppercase;">
-                  ${isPassing ? '✓ Cites Domain' : '⚡ GEO Opportunity'} • Item #${globalIdx}
+                  ${isPassing ? '&#10003; Cites Domain' : '&#9889; GEO Opportunity'} &bull; Item #${globalIdx}
                 </span>
                 <span style="font-size: 9px; font-weight: 700; color: #64748b; background: #f8fafc; padding: 2px 7px; border-radius: 4px; border: 1px solid #e2e8f0; font-family: monospace;">
                   Pillar: ${escapeHtml(qa.category || 'General')}
@@ -366,7 +384,7 @@ export async function generateQaCompliancePdf({
   // FINAL PAGE: ENGINE SPECIFICATIONS & VALIDATED FAQ SCHEMA SNIPPET
   // =========================================================================
   const lastPage = document.createElement('div');
-  lastPage.style.cssText = 'width: 794px; height: 1123px; padding: 36px 44px; box-sizing: border-box; background: #ffffff; position: relative; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; overflow: hidden;';
+  lastPage.style.cssText = 'width: 794px; height: 1123px; padding: 36px 44px; box-sizing: border-box; background: #ffffff; position: relative; font-family: -apple-system, BlinkMacSystemFont,; overflow: hidden;"Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; overflow: hidden;';
 
   const faqSchema = {
     "@context": "https://schema.org",
@@ -445,13 +463,13 @@ export async function generateQaCompliancePdf({
       </div>
       <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 14px; font-size: 9.5px; color: #475569; line-height: 1.5;">
         <div style="margin-bottom: 4px;">
-          • <strong>Factual Integrity Extraction:</strong> Questions and answers are derived directly from primary DOM nodes and confirmed against active business credentials.
+          &bull; <strong>Factual Integrity Extraction:</strong> Questions and answers are derived directly from primary DOM nodes and confirmed against active business credentials.
         </div>
         <div style="margin-bottom: 4px;">
-          • <strong>Competitor Displacement Simulation:</strong> AI prompts test whether competitor entities are named when target queries lack domain qualifiers.
+          &bull; <strong>Competitor Displacement Simulation:</strong> AI prompts test whether competitor entities are named when target queries lack domain qualifiers.
         </div>
         <div>
-          • <strong>Simulated Search Evaluation Notice:</strong> Evaluations measure simulated generative search behavior. Implementing Schema.org FAQPage JSON-LD establishes structured entity ownership and enhances extractability across modern generative engines.
+          &bull; <strong>Simulated Search Evaluation Notice:</strong> Evaluations measure simulated generative search behavior. Implementing Schema.org FAQPage JSON-LD establishes structured entity ownership and enhances extractability across modern generative engines.
         </div>
       </div>
     </div>

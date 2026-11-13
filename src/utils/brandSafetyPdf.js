@@ -7,23 +7,41 @@ function resolveCleanBrandName(rawName, domain, activeBrandName) {
   }
   const cleanDomain = String(domain || '').trim().replace(/^https?:\/\//i, '').replace(/^www\./i, '').split('/')[0].split(':')[0];
   const domainRoot = cleanDomain.split('.')[0] || '';
-  const domainCapitalized = domainRoot ? domainRoot.charAt(0).toUpperCase() + domainRoot.slice(1) : cleanDomain;
+  const domainCapitalized = domainRoot.length <= 3 
+    ? domainRoot.toUpperCase() 
+    : domainRoot.charAt(0).toUpperCase() + domainRoot.slice(1);
 
   if (!rawName) return domainCapitalized;
   const trimmed = String(rawName).trim();
+  if (cleanDomain && trimmed.toLowerCase() === cleanDomain.toLowerCase()) return domainCapitalized;
+
+  const segments = trimmed.split(/\s+[|\-\u2014\u2013\u00b7\u2022]\s+|\s*\|\s*|\s*:\s+/).map(s => s.trim()).filter(Boolean);
+  if (segments.length > 1) {
+    for (const seg of segments) {
+      if (seg.toLowerCase() === domainRoot.toLowerCase()) {
+        return seg;
+      }
+    }
+    if (domainRoot && domainRoot.length >= 3) {
+      const rootRegex = new RegExp(`\\b${domainRoot}\\b`, 'i');
+      for (const seg of segments) {
+        if (rootRegex.test(seg)) {
+          const cleaned = seg.replace(/\b(Official\s+Site|Official\s+Website|Official|Website|Home|Portal|US|USA|Inc|LLC|Ltd|Global)\b/gi, '').trim();
+          if (cleaned.length >= 2) return cleaned;
+        }
+      }
+    }
+    if (segments[0].length >= 2 && segments[0].length <= 25 && !segments[0].includes(',')) {
+      return segments[0];
+    }
+  }
 
   const isLikelyTaglineOrCategory = 
     trimmed.includes(',') || 
-    trimmed.length > 28 || 
-    /\b(cars|trucks|suvs|hybrids|shop|store|official site|homepage|welcome|buy|portal|solutions|services|home)\b/i.test(trimmed);
+    trimmed.length > 25 || 
+    /\b(cars|trucks|suvs|hybrids|shop|store|official site|homepage|welcome|buy|portal|solutions|services|home|data communications)\b/i.test(trimmed);
 
   if (isLikelyTaglineOrCategory) {
-    if (domainRoot && domainRoot.length >= 3) {
-      const domainRegex = new RegExp(`\\b${domainRoot}\\b`, 'i');
-      if (domainRegex.test(trimmed)) {
-        return domainCapitalized;
-      }
-    }
     return domainCapitalized;
   }
 
@@ -129,8 +147,8 @@ export async function generateBrandSafetyPdf({
   // Common Footer Template
   const buildPageFooter = (pageNumber) => `
     <div style="position: absolute; bottom: 25px; left: 48px; right: 48px; display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #e2e8f0; padding-top: 10px; font-size: 9.5px; color: #94a3b8; font-family: monospace;">
-      <div>ENOMAI AIO • Brand Safety & Generative Defense</div>
-      <div>Page ${pageNumber} of ${totalPages} • Confidential</div>
+      <div>ENOMAI AIO &bull; Brand Safety & Generative Defense</div>
+      <div>Page ${pageNumber} of ${totalPages} &bull; Confidential</div>
     </div>
   `;
 
@@ -140,7 +158,7 @@ export async function generateBrandSafetyPdf({
   // PAGE 1: Executive Summary, 4 KPIs & Section 1: Ground Truth Baseline
   // =========================================================================
   const page1 = document.createElement('div');
-  page1.style.cssText = 'width: 794px; height: 1123px; padding: 40px 48px; box-sizing: border-box; background: #ffffff; position: relative; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;';
+  page1.style.cssText = 'width: 794px; height: 1123px; padding: 40px 48px; box-sizing: border-box; background: #ffffff; position: relative; font-family: -apple-system, BlinkMacSystemFont,; overflow: hidden;"Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;';
   page1.innerHTML = `
     ${buildPageHeader(1)}
 
@@ -174,14 +192,14 @@ export async function generateBrandSafetyPdf({
       <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
         <div style="font-size: 9px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em;">Verified Facts</div>
         <div style="font-size: 22px; font-weight: 900; color: #16a34a; margin-top: 4px;">${verifiedFacts}</div>
-        <div style="font-size: 9.5px; color: #16a34a; font-weight: 700; margin-top: 2px;">✓ Factually Consistent</div>
+        <div style="font-size: 9.5px; color: #16a34a; font-weight: 700; margin-top: 2px;">&#10003; Factually Consistent</div>
       </div>
 
       <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
         <div style="font-size: 9px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em;">Hallucinations</div>
         <div style="font-size: 22px; font-weight: 900; color: ${hallucinationsDetected > 0 ? '#dc2626' : '#16a34a'}; margin-top: 4px;">${hallucinationsDetected}</div>
         <div style="font-size: 9.5px; color: ${hallucinationsDetected > 0 ? '#dc2626' : '#16a34a'}; font-weight: 700; margin-top: 2px;">
-          ${hallucinationsDetected > 0 ? '⚠ Requires Defense' : '✓ Zero Fabrications'}
+          ${hallucinationsDetected > 0 ? '&#9888; Requires Defense' : '&#10003; Zero Fabrications'}
         </div>
       </div>
 
@@ -235,7 +253,7 @@ export async function generateBrandSafetyPdf({
 
   probeBatches.forEach((batch, bIdx) => {
     const probePage = document.createElement('div');
-    probePage.style.cssText = 'width: 794px; height: 1123px; padding: 40px 48px; box-sizing: border-box; background: #ffffff; position: relative; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;';
+    probePage.style.cssText = 'width: 794px; height: 1123px; padding: 40px 48px; box-sizing: border-box; background: #ffffff; position: relative; font-family: -apple-system, BlinkMacSystemFont,; overflow: hidden;"Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;';
     
     probePage.innerHTML = `
       ${buildPageHeader(currentPageIndex)}
@@ -262,7 +280,7 @@ export async function generateBrandSafetyPdf({
               <!-- Top bar: Engine & Status -->
               <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #f1f5f9; padding-bottom: 8px; margin-bottom: 10px;">
                 <span style="font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 4px; background: ${statusBg}; color: ${statusText}; border: 1px solid ${statusBorder}; text-transform: uppercase;">
-                  ${isHallucinated ? '⚠ HALLUCINATION DETECTED' : '✓ FACT VERIFIED'} • PROBE #${globalIdx}
+                  ${isHallucinated ? '&#9888; HALLUCINATION DETECTED' : '&#10003; FACT VERIFIED'} &bull; PROBE #${globalIdx}
                 </span>
                 <span style="font-size: 10px; font-weight: 700; color: #475569; background: #f8fafc; padding: 3px 8px; border-radius: 4px; border: 1px solid #e2e8f0; font-family: monospace;">
                   Engine: ${escapeHtml(res.engineName || 'AI Engine')}
@@ -297,7 +315,7 @@ export async function generateBrandSafetyPdf({
                 </div>
 
                 <div style="font-size: 10px; color: ${brandColor}; font-weight: 700; display: flex; align-items: center; gap: 4px;">
-                  <span>★ Corrective Action:</span> 
+                  <span>&#9733; Corrective Action:</span> 
                   <span style="font-weight: 500; color: #475569;">Deploy Schema.org FAQPage / Organization JSON-LD declaring this exact property to anchor the knowledge vector.</span>
                 </div>
               ` : ''}
@@ -317,7 +335,7 @@ export async function generateBrandSafetyPdf({
   // FINAL PAGE: DEFENSE STRATEGY, SCHEMA SOLUTION & APPENDIX
   // =========================================================================
   const lastPage = document.createElement('div');
-  lastPage.style.cssText = 'width: 794px; height: 1123px; padding: 40px 48px; box-sizing: border-box; background: #ffffff; position: relative; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;';
+  lastPage.style.cssText = 'width: 794px; height: 1123px; padding: 40px 48px; box-sizing: border-box; background: #ffffff; position: relative; font-family: -apple-system, BlinkMacSystemFont,; overflow: hidden;"Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;';
 
   // Sample defense JSON-LD snippet for first hallucinated question or general Organization schema
   const primaryHallucination = results.find(r => r.hallucinated) || results[0];
@@ -389,7 +407,7 @@ export async function generateBrandSafetyPdf({
           4. Recommended Schema.org Defense Snippet (Ready to Deploy)
         </div>
         <span style="font-size: 9px; font-weight: 800; padding: 2px 6px; border-radius: 4px; background: #dcfce7; color: #15803d; border: 1px solid #86efac;">
-          Zero Placeholders • Validated JSON-LD
+          Zero Placeholders &bull; Validated JSON-LD
         </span>
       </div>
 
@@ -408,13 +426,13 @@ ${escapeHtml(JSON.stringify(sampleSchema, null, 2))}
       </div>
       <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 16px; font-size: 10px; color: #475569; line-height: 1.55;">
         <div style="margin-bottom: 5px;">
-          • <strong>Ground Truth Isolation:</strong> Baseline brand assertions are harvested from authoritative domain endpoints and validated against official corporate data.
+          &bull; <strong>Ground Truth Isolation:</strong> Baseline brand assertions are harvested from authoritative domain endpoints and validated against official corporate data.
         </div>
         <div style="margin-bottom: 5px;">
-          • <strong>Unbiased Multi-Model Probing:</strong> Natural user prompts are transmitted to independent AI engine endpoints (Gemini, ChatGPT, Claude) with neutral context to prevent confirmation bias.
+          &bull; <strong>Unbiased Multi-Model Probing:</strong> Natural user prompts are transmitted to independent AI engine endpoints (Gemini, ChatGPT, Claude) with neutral context to prevent confirmation bias.
         </div>
         <div>
-          • <strong>Automated Semantic Conflict Analysis:</strong> AI outputs are evaluated against the authoritative truth to flag contradictions, false attributions, and hallucinations.
+          &bull; <strong>Automated Semantic Conflict Analysis:</strong> AI outputs are evaluated against the authoritative truth to flag contradictions, false attributions, and hallucinations.
         </div>
       </div>
     </div>
