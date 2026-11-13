@@ -2140,7 +2140,7 @@ router.get('/billing/status', (req, res) => {
     mode: stripeConfigured ? 'live' : 'beta_disabled',
     message: stripeConfigured
       ? 'Automated card checkout is active.'
-      : 'Automated card checkout is disabled during controlled beta. Workspace token top-ups and plan upgrades are provisioned directly upon request.',
+      : 'During the initial deploy phases, there is no additional charge and all purchasing options are disabled. Users receive 5 starter tokens to try the platform.',
     plans: {
       'tokens-5': { tokens: 5, amount_usd: 10 },
       'tokens-10': { tokens: 10, amount_usd: 15 },
