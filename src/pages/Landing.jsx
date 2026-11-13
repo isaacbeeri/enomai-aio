@@ -87,7 +87,7 @@ export default function Landing() {
   const [oauthPopup, setOauthPopup] = useState(null); // { provider: 'google' | 'microsoft' }
 
   // Forgot / Reset Password States
-  const [forgotMode, setForgotMode] = useState(false); // false | 'request' | 'reset'
+  const [forgotMode, setForgotMode] = useState(/** @type {boolean | 'request' | 'reset'} */ (false));
   const [resetEmail, setResetEmail] = useState('');
   const [resetCode, setResetCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -979,7 +979,7 @@ export default function Landing() {
                     src={showcaseFavicon || '/logo.png'} 
                     alt="Favicon" 
                     className="w-12 h-12 object-contain animate-pulse"
-                    onError={(e) => { e.target.src = '/logo.png'; }}
+                    onError={(e) => { e.currentTarget.src = '/logo.png'; }}
                   />
                 </div>
               </div>
@@ -994,11 +994,11 @@ export default function Landing() {
           {showcaseResult && !showcaseLoading && (
             <div 
               className="p-4 sm:p-6 rounded-2xl bg-slate-100/50 dark:bg-slate-950/45 border border-slate-200/55 dark:border-white/5 space-y-6 animate-scale-up text-left"
-              style={{
+              style={/** @type {React.CSSProperties} */ ({
                 '--brand-accent': showcaseResult.primary_color || getBrandColor(showcaseResult.website_url || showcaseUrl),
                 borderLeftColor: 'var(--brand-accent)',
                 borderLeftWidth: '4px'
-              }}
+              })}
             >
               {/* Header with dynamic colors */}
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-slate-200/50 dark:border-white/5 pb-4">
@@ -1008,7 +1008,7 @@ export default function Landing() {
                       src={showcaseFavicon || '/logo.png'} 
                       alt={`${showcaseResult.company_name} logo`} 
                       className="w-9 h-9 object-contain"
-                      onError={(e) => { e.target.src = '/logo.png'; }}
+                      onError={(e) => { e.currentTarget.src = '/logo.png'; }}
                     />
                   </div>
                   <div>
@@ -1019,7 +1019,7 @@ export default function Landing() {
                 <div className="text-left sm:text-right">
                   <span className="text-[10px] text-slate-550 dark:text-slate-400 font-bold uppercase tracking-wider block">GEO Ranking</span>
                   <h2 className="text-2xl font-black" style={{ color: 'var(--brand-accent)' }}>
-                    {Math.round(showcaseResult.geo_overall_score)}/100
+                    {showcaseResult.crawl_blocked ? 'Blocked' : (showcaseResult.geo_overall_score != null ? `${showcaseResult.crawl_blocked ? 'Blocked' : (showcaseResult.geo_overall_score != null ? `${showcaseResult.crawl_blocked ? 'Blocked' : (showcaseResult.geo_overall_score != null ? `${showcaseResult.crawl_blocked ? 'Blocked' : (showcaseResult.geo_overall_score != null ? `${Math.round(showcaseResult.geo_overall_score)}/100` : '—')}` : '—')}` : '—')}` : '—')}
                   </h2>
                 </div>
               </div>
@@ -1037,7 +1037,7 @@ export default function Landing() {
                         alt="Center Logo" 
                         className="w-10 h-10 object-contain animate-spin"
                         style={{ animationDuration: '10s' }}
-                        onError={(e) => { e.target.src = '/logo.png'; }}
+                        onError={(e) => { e.currentTarget.src = '/logo.png'; }}
                       />
                     </div>
 
@@ -1088,7 +1088,7 @@ export default function Landing() {
                           const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
                           const x = 112 + Math.cos(angle) * 81;
                           const y = 112 + Math.sin(angle) * 81;
-                          let textAnchor = 'middle';
+                          /** @type {'start' | 'end' | 'middle'} */ let textAnchor = 'middle';
                           if (Math.cos(angle) > 0.1) textAnchor = 'start';
                           else if (Math.cos(angle) < -0.1) textAnchor = 'end';
                           
@@ -1230,8 +1230,8 @@ export default function Landing() {
                     alt={recentAudits[currentAuditIndex].company_name} 
                     className="w-12 h-12 object-contain animate-spin" style={{ animationDuration: '8s' }}
                     onError={(e) => {
-                      e.target.style.display = 'none';
-                      const initialsDiv = e.target.nextSibling;
+                      e.currentTarget.style.display = 'none';
+                      const initialsDiv = /** @type {HTMLElement | null} */ (e.currentTarget.nextSibling);
                       if (initialsDiv) initialsDiv.style.display = 'flex';
                     }}
                   />
@@ -1245,7 +1245,7 @@ export default function Landing() {
 
                 {/* Hovering average score badge */}
                 <span className="absolute -bottom-1 -right-1 px-1.5 py-0.5 rounded-md bg-primary text-white text-[9px] font-black tracking-tight shadow-md border border-white dark:border-slate-900 leading-none">
-                  {Math.round(recentAudits[currentAuditIndex].geo_overall_score)}
+                  {recentAudits[currentAuditIndex].geo_overall_score != null ? Math.round(recentAudits[currentAuditIndex].geo_overall_score) : '—'}
                 </span>
               </div>
 
@@ -1297,7 +1297,7 @@ export default function Landing() {
                     const angle = (Math.PI * 2 / 5) * idx - Math.PI / 2;
                     const x = 150 + Math.cos(angle) * 122;
                     const y = 150 + Math.sin(angle) * 122;
-                    let textAnchor = 'middle';
+                    /** @type {'start' | 'end' | 'middle'} */ let textAnchor = 'middle';
                     if (Math.cos(angle) > 0.1) textAnchor = 'start';
                     else if (Math.cos(angle) < -0.1) textAnchor = 'end';
                     
@@ -1521,7 +1521,7 @@ export default function Landing() {
                 <td className="p-3 sm:p-3.5 text-center text-rose-400 text-base">✗</td>
               </tr>
               <tr className="hover:bg-slate-800/30 transition-colors">
-                <td className="p-3 sm:p-3.5 font-medium text-slate-800 dark:text-slate-200">Multi-LLM Coverage (Gemini, ChatGPT, Claude, Copilot, Perplexity)</td>
+                <td className="p-3 sm:p-3.5 font-medium text-slate-800 dark:text-slate-200">Multi-LLM Coverage (Gemini, ChatGPT, Claude, Copilot Benchmark)</td>
                 <td className="p-3 sm:p-3.5 text-center font-bold text-emerald-500 text-base bg-emerald-500/5 dark:bg-emerald-950/20 border-x border-emerald-500/20">✓</td>
                 <td className="p-3 sm:p-3.5 text-center text-rose-400 text-base">✗</td>
                 <td className="p-3 sm:p-3.5 text-center text-emerald-500 text-base">✓</td>
@@ -1634,7 +1634,7 @@ export default function Landing() {
       <footer className="w-full max-w-5xl mt-12 pt-8 pb-4 border-t border-slate-200/50 dark:border-white/5 flex flex-col items-center gap-6 relative z-10">
         <div className="w-full flex flex-col md:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-2">
-            <img src="/logo.png" alt="Logo" className="w-6 h-6 rounded object-contain shrink-0" onError={(e) => { e.target.style.display = 'none'; }} />
+            <img src="/logo.png" alt="Logo" className="w-6 h-6 rounded object-contain shrink-0" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
             <span className="text-xs font-bold text-slate-800 dark:text-slate-200">Enomai AIO</span>
           </div>
 

@@ -65,8 +65,8 @@ export default function AdminPage() {
 
   // LinkedIn Integration States
   const [linkedinStatus, setLinkedinStatus] = useState({ personal: { linked: false }, company: { linked: false } });
-  const [facebookStatus, setFacebookStatus] = useState({ linked: false, pageName: '' });
-  const [facebookPersonalStatus, setFacebookPersonalStatus] = useState({ linked: false, userName: '' });
+  const [facebookStatus, setFacebookStatus] = useState({ linked: false, pageName: '', pageId: '' });
+  const [facebookPersonalStatus, setFacebookPersonalStatus] = useState({ linked: false, userName: '', userId: '' });
   const [testMessage, setTestMessage] = useState('Testing Enomai automated posting!');
   const [testUrl, setTestUrl] = useState('https://enomai.com');
   const [publishingTest, setPublishingTest] = useState(false);
@@ -803,14 +803,14 @@ export default function AdminPage() {
                 <tbody className="divide-y divide-slate-200/50 dark:divide-white/5">
                   {loading ? (
                     <tr>
-                      <td colSpan="8" className="p-12 text-center text-slate-500">
+                      <td colSpan={8} className="p-12 text-center text-slate-500">
                         <Loader2 className="w-8 h-8 animate-spin text-primary mx-auto mb-2" />
                         <span>Loading accounts registry...</span>
                       </td>
                     </tr>
                   ) : sortedUsers.length === 0 ? (
                     <tr>
-                      <td colSpan="8" className="p-12 text-center text-slate-500 italic">
+                      <td colSpan={8} className="p-12 text-center text-slate-500 italic">
                         No accounts matched the search criteria.
                       </td>
                     </tr>
@@ -1019,7 +1019,7 @@ export default function AdminPage() {
                 <tbody className="divide-y divide-slate-200/50 dark:divide-white/5 font-mono text-[11px]">
                   {filteredLogs.length === 0 ? (
                     <tr>
-                      <td colSpan="5" className="p-12 text-center text-slate-500 italic font-sans text-xs">
+                      <td colSpan={5} className="p-12 text-center text-slate-500 italic font-sans text-xs">
                         No logs matched the filters.
                       </td>
                     </tr>
@@ -1151,7 +1151,7 @@ export default function AdminPage() {
                   <tbody className="divide-y divide-slate-200/50 dark:divide-white/5">
                     {reports.length === 0 ? (
                       <tr>
-                        <td colSpan="6" className="p-12 text-center text-slate-500 italic">
+                        <td colSpan={6} className="p-12 text-center text-slate-500 italic">
                           No research reports generated yet. Click "Trigger Agent Run" to write the first paper.
                         </td>
                       </tr>

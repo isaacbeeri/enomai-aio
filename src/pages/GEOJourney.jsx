@@ -118,31 +118,95 @@ export default function GEOJourney() {
 
 
   const handleGenerateLlmsTxt = () => {
-    if (!result || !result.meta) return;
-    const { company_name, description, live_signals, title } = result.meta;
-    const signals = live_signals || {};
-    const schemas = signals.schemas && signals.schemas.length ? signals.schemas.join(', ') : 'None detected';
-    const headings = signals.headings ? `H1: ${signals.headings.h1}, H2: ${signals.headings.h2}, H3: ${signals.headings.h3}` : 'None detected';
-    
-    const timestamp = new Date().toISOString();
-    let md = `# ${company_name || 'Brand Name'}\n\n`;
-    md += `**Generated for:** ${url}\n`;
-    md += `**Last Updated:** ${timestamp}\n\n`;
-    md += `> ${description || title || 'Optimized for Generative Engines'}\n\n`;
-    
-    md += `## Core Business Facts\n`;
-    if (signals.content_snippet) {
-      md += `${signals.content_snippet.substring(0, 1000)}...\n\n`;
+    if (!result || result.crawl_blocked) return;
+    const signals = result.meta?.live_signals || {};
+    const domainHost = result.meta?.url || url || '';
+    const brandName = result.meta?.company_name || domainHost;
+    const eg = signals.entity_grounding || {};
+
+    const cleanSkipLinks = (txt) => String(txt || '')
+      .replace(/^\s*(skip to (main )?content|skip navigation|דלג לתוכן(?: העיקרי)?|מעבר לתוכן(?: הראשי)?)[\s|\-–•:]*/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    const formatCerts = (certs) => {
+      if (!Array.isArray(certs)) return '';
+      return certs
+        .map((c) => (typeof c === 'string' ? c : (c?.name || c?.title || c?.label || '')))
+        .filter(Boolean)
+        .join(', ');
+    };
+
+    const truncateSentence = (txt, maxLen = 700) => {
+      const cleaned = cleanSkipLinks(txt);
+      if (cleaned.length <= maxLen) return cleaned;
+      const cut = cleaned.slice(0, maxLen);
+      const lastPeriod = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '));
+      return (lastPeriod > maxLen * 0.45 ? cut.slice(0, lastPeriod + 1) : cut.replace(/\s+\S*$/, ''));
+    };
+
+    const passages = Array.isArray(signals.passages) && signals.passages.length > 0
+      ? signals.passages
+          .slice(0, 6)
+          .map((p) => {
+            const pUrl = p.url || p.source_url || domainHost;
+            const heading = p.heading || 'Key Page';
+            const excerpt = truncateSentence(p.excerpt || p.text || '', 280);
+            return `- [${heading}](${pUrl}): ${excerpt}`;
+          })
+          .join('\n')
+      : `- [Home Page](${domainHost}): ${truncateSentence(signals.meta_description || signals.content_snippet || 'Official portal and service overview.', 320)}`;
+
+    const certText = formatCerts(eg.has_certifications);
+    const sameAsText = Array.isArray(eg.same_as_links) && eg.same_as_links.length > 0
+      ? eg.same_as_links.slice(0, 8).map((u) => `- ${u}`).join('\n')
+      : `- ${domainHost}`;
+
+    const summaryText = truncateSentence(
+      signals.meta_description || signals.content_snippet || result.overall_recommendations || `Official website for ${brandName}.`,
+      650
+    );
+
+    const llmsTxt = [
+      `# ${brandName}`,
+      '',
+      `> ${summaryText}`,
+      '',
+      '## Verified Domain Identity',
+      `- Canonical URL: ${domainHost}`,
+      `- Organization Type: ${eg.organization_type || 'Organization'}`,
+      certText ? `- Regulatory / Security Credentials: ${certText}` : null,
+      '',
+      '## Key Crawled Passages',
+      passages,
+      '',
+      '## Official Profiles & References',
+      sameAsText,
+      '',
+    ].filter((line) => line !== null).join('\n');
+
+    const blob = new Blob([llmsTxt], { type: 'text/plain;charset=utf-8' });
+    const dlUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = dlUrl;
+    a.download = `${extractCleanDomain(domainHost) || 'site'}-llms.txt`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(dlUrl);
+  };
+
+    const handleDownload = (content, title, type) => {
+    let extension = 'txt';
+    if (type === 'code') {
+      const trimmed = String(content || '').trim();
+      extension = trimmed.startsWith('{') || trimmed.startsWith('[') || trimmed.includes('application/ld+json') ? 'json' : 'html';
+    } else if (type === 'markdown') {
+      extension = 'md';
     }
-    
-    md += `## Technical Architecture (AI Crawler Signals)\n`;
-    md += `- Detected Schemas: ${schemas}\n`;
-    md += `- Heading Structure: ${headings}\n`;
-    
-    const safeUrl = (url || 'website').replace(/[^a-z0-9]/gi, '_').toLowerCase();
-      const dateStr = new Date().toISOString().split('T')[0];
-      const filename = `llms_${safeUrl}_${dateStr}.txt`;
-    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    const cleanTitle = String(title || 'geojourney_asset').toLowerCase().replace(/[^a-z0-9]+/g, '_');
+    const filename = `${cleanTitle}.${extension}`;
+    const blob = new Blob([String(content || '')], { type: 'text/plain;charset=utf-8' });
     const blobUrl = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = blobUrl;
@@ -151,27 +215,6 @@ export default function GEOJourney() {
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(blobUrl);
-  };
-
-  const handleDownload = (content, title, type) => {
-    let extension = 'txt';
-    if (type === 'code') {
-      const trimmed = content.trim();
-      extension = trimmed.startsWith('{') || trimmed.startsWith('[') || trimmed.includes('application/ld+json') ? 'json' : 'html';
-    } else if (type === 'markdown') {
-      extension = 'md';
-    }
-    const cleanTitle = title.toLowerCase().replace(/[^a-z0-9]+/g, '_');
-    const filename = `${cleanTitle}.${extension}`;
-    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
   };
 
   const handleAudit = async (e) => {
@@ -223,7 +266,7 @@ export default function GEOJourney() {
       await new Promise(r => setTimeout(r, 1000));
 
       setCrawlingStage('Calculating topical proof density...');
-      setActiveEngine('Claude (claude-3-5-sonnet)');
+      setActiveEngine('Claude (claude-sonnet-5-5)');
       await new Promise(r => setTimeout(r, 1000));
 
       setCrawlingStage('Aggregating multi-engine trait matrices...');
@@ -555,9 +598,9 @@ ${aioRows.map(r => `      <tr>
         const hasQuant = tableCount > 0 || /\d+%|\$\d+|\b202[4-6]\b/.test(signals.content_snippet || '');
         const benchRows = isEnomai
             ? [
-                { m: 'Multi-Model Consensus', v: '4 Foundation AI Engines', s: 'Google Gemini, OpenAI GPT-4o, Anthropic Claude 3.5 & Microsoft Copilot' },
+                { m: 'Multi-Model Consensus', v: '4 Foundation AI Engines', s: 'Google Gemini, OpenAI GPT-4o, Anthropic Claude Sonnet & Microsoft Copilot' },
                 { m: 'Live DOM Signal Verification', v: '10 Google & AIO Parameters', s: 'Direct HTML, Schema.org JSON-LD & Knowledge Graph Grounding' },
-                { m: 'Implementation Format', v: 'Zero-Placeholder Code', s: 'Copy-Paste Production Ready HTML & JSON-LD' }
+                { m: 'Implementation Format', v: 'Draft Code & Schema Blueprint', s: 'Ready-to-Review HTML & JSON-LD Templates' }
               ]
             : [
                 { m: 'Primary Domain Authority', v: `Official ${brand} Hub (${cleanHost})`, s: `Canonical First-Party Source (${baseOrigin}/)` },
@@ -1193,7 +1236,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
       </div>
 
       <div className="glass-panel rounded-2xl p-6">
-        <form onSubmit={handleAudit} className="flex gap-4">
+        <form onSubmit={handleAudit} className="flex flex-col sm:flex-row gap-3 sm:gap-4">
           <div className="relative flex-1">
             <Globe className="absolute left-4 top-3.5 w-5 h-5 text-slate-400" />
             <input
@@ -1263,7 +1306,54 @@ ${JSON.stringify(unifiedGraph, null, 2)}
         </div>
       )}
 
-      {result && !loading && (
+      {result && !loading && (result.crawl_blocked || result.crawl_status === 'blocked') && (
+        <div className="space-y-6 animate-fade-in">
+          <div className="glass-panel rounded-2xl p-6 border border-red-500/30 bg-red-50/70 dark:bg-red-950/20 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-red-500/20 pb-4">
+              <div className="flex items-start gap-3">
+                <div className="p-2.5 rounded-xl bg-red-500/10 text-red-600 dark:text-red-400 shrink-0">
+                  <AlertTriangle className="w-6 h-6" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">
+                      Crawl Blocked by Site Firewall / Bot Protection
+                    </h3>
+                    <span className="px-2.5 py-0.5 rounded-full bg-slate-900 text-white text-[10px] font-bold tracking-wider uppercase">
+                      0 Tokens Charged
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    Target: <span className="font-mono font-semibold">{result.meta?.url || url}</span>
+                    {result.crawl_status_code ? ` (HTTP ${result.crawl_status_code})` : ''}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={handleDownloadFullReport}
+                className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-900 text-white font-bold text-xs flex items-center gap-2 shrink-0 cursor-pointer"
+              >
+                <Download className="w-4 h-4" />
+                <span>Download Blocked Diagnostic PDF</span>
+              </button>
+            </div>
+
+            <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+              {result.crawl_block_reason || 'The target domain returned a firewall challenge or refused automated retrieval. Because live HTML could not be verified, no GEO or engine citation scores were generated and your token balance was not charged.'}
+            </p>
+
+            <div className="p-4 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-red-200 dark:border-red-900/40 space-y-2">
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-900 dark:text-white">
+                How to Unblock AI Search &amp; Audit Crawlers
+              </h4>
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                {result.waf_guidance || 'Allowlist verified AI search crawlers (OAI-SearchBot, ChatGPT-User, Google-Extended, PerplexityBot, ClaudeBot) in Cloudflare/WAF/Akamai rules and ensure public landing pages return HTTP 200 without an interactive JS/CAPTCHA gate.'}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+      {result && !loading && !(result.crawl_blocked || result.crawl_status === 'blocked') && (
         <>
           {/* Executive Company Banner Card */}
           <div className="glass-panel rounded-2xl p-6 border-l-4 border-l-primary flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-lg mb-6">
@@ -1424,7 +1514,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                     </div>
                   )}
                   <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                    {result.meta.live_signals.entity_grounding.has_certifications?.length > 0 ? result.meta.live_signals.entity_grounding.has_certifications.join(', ') : 'Gov / Legal Entity'}
+                    {result.meta.live_signals.entity_grounding.has_certifications?.length > 0 ? result.meta.live_signals.entity_grounding.has_certifications.map((c) => typeof c === 'string' ? c : (c?.name || c?.title || c?.label || '')).filter(Boolean).join(', ') || 'Verified Entity Credentials' : 'Gov / Legal Entity'}
                   </div>
                 </div>
 
@@ -1532,10 +1622,10 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                 <p className="text-slate-500 text-xs mt-1">10-parameter strength matrix • <span className="text-primary font-bold">Click any bar to view verified remedy</span></p>
                 <div className="flex gap-2">
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                    AIO: {result.aio_readiness_score || Math.round(result.google_overall_score * 0.94)}%
+                    AIO: {result.aio_readiness_score ?? (result.google_overall_score != null ? Math.round(result.google_overall_score * 0.94) : '—')}%
                   </span>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
-                    InfoGain: {result.information_gain_score || Math.round(result.google_overall_score * 0.91)}%
+                    InfoGain: {result.information_gain_score ?? (result.google_overall_score != null ? Math.round(result.google_overall_score * 0.91) : '—')}%
                   </span>
                 </div>
               </div>
@@ -1645,7 +1735,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                     {[
                       { label: 'Gemini Pro', val: selectedParamRemedy.engine_scores.gemini },
                       { label: 'OpenAI GPT-4o', val: selectedParamRemedy.engine_scores.openai },
-                      { label: 'Claude 3.5', val: selectedParamRemedy.engine_scores.claude },
+                      { label: 'Claude Sonnet', val: selectedParamRemedy.engine_scores.claude },
                       { label: 'MS Copilot', val: selectedParamRemedy.engine_scores.copilot }
                     ].map((eng, i) => (
                       <div key={i} className="p-2.5 rounded-xl bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-white/10 flex justify-between items-center">
@@ -1735,7 +1825,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                     ) : (
                       <>
                         <Sparkles className="w-3.5 h-3.5" />
-                        <span>Generate Zero-Placeholder Solution</span>
+                        <span>Generate Code & Schema Fix</span>
                       </>
                     )}
                   </button>
@@ -1748,7 +1838,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                         {solutions[`selected-param-${selectedParamRemedy.id || selectedParamRemedy.name}`].title}
                       </span>
                       <span className="text-[10px] font-bold text-emerald-600 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 rounded-full">
-                        Ready to Deploy • Zero Placeholders
+                        {selectedParamRemedy?.solution?.is_template_draft ? 'Draft Template • Replace Brand Metrics Before Deploying' : 'Generated Code Fix • Review Before Deploying'}
                       </span>
                     </div>
                     <pre className="bg-slate-900 p-3.5 rounded-lg text-xs text-emerald-400 font-mono overflow-x-auto whitespace-pre-wrap select-all max-h-72">
@@ -1791,7 +1881,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                     AI Visibility, Citability &amp; Extractability Diagnostics
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    Cross-validated across Gemini, GPT-4o, Claude 3.5, and Copilot to measure direct AI answer extractability and proprietary citation value.
+                    Cross-validated across Gemini, GPT-4o, Claude Sonnet, and Copilot to measure direct AI answer extractability and proprietary citation value.
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -1806,12 +1896,12 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                 <div className="p-4 bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-white/5 space-y-2">
                   <div className="flex justify-between items-center text-xs font-bold text-slate-700 dark:text-slate-300">
                     <span>Google AI Overview (AIO) &amp; LLM Extractability</span>
-                    <span className="text-primary font-extrabold">{result.aio_readiness_score || Math.round(result.google_overall_score * 0.94)}%</span>
+                    <span className="text-primary font-extrabold">{result.aio_readiness_score ?? (result.google_overall_score != null ? Math.round(result.google_overall_score * 0.94) : '—')}%</span>
                   </div>
                   <div className="w-full bg-slate-200 dark:bg-slate-800 h-2 rounded-full overflow-hidden">
                     <div 
                       className="bg-primary h-2 rounded-full transition-all duration-500" 
-                      style={{ width: `${result.aio_readiness_score || Math.round(result.google_overall_score * 0.94)}%` }}
+                      style={{ width: `${result.aio_readiness_score ?? (result.google_overall_score != null ? Math.round(result.google_overall_score * 0.94) : '—')}%` }}
                     />
                   </div>
                   <p className="text-[11px] text-slate-500 leading-relaxed">
@@ -1822,12 +1912,12 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                 <div className="p-4 bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-white/5 space-y-2">
                   <div className="flex justify-between items-center text-xs font-bold text-slate-700 dark:text-slate-300">
                     <span>Information Gain &amp; Citation Originality Index</span>
-                    <span className="text-indigo-500 font-extrabold">{result.information_gain_score || Math.round(result.google_overall_score * 0.91)}%</span>
+                    <span className="text-indigo-500 font-extrabold">{result.information_gain_score ?? (result.google_overall_score != null ? Math.round(result.google_overall_score * 0.91) : '—')}%</span>
                   </div>
                   <div className="w-full bg-slate-200 dark:bg-slate-800 h-2 rounded-full overflow-hidden">
                     <div 
                       className="bg-indigo-500 h-2 rounded-full transition-all duration-500" 
-                      style={{ width: `${result.information_gain_score || Math.round(result.google_overall_score * 0.91)}%` }}
+                      style={{ width: `${result.information_gain_score ?? (result.google_overall_score != null ? Math.round(result.google_overall_score * 0.91) : '—')}%` }}
                     />
                   </div>
                   <p className="text-[11px] text-slate-500 leading-relaxed">
@@ -1914,7 +2004,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                               ) : (
                                 <>
                                   <Sparkles className="w-3.5 h-3.5" />
-                                  <span>Generate Zero-Placeholder Solution</span>
+                                  <span>Generate Code & Schema Fix</span>
                                 </>
                               )}
                             </button>
@@ -2025,7 +2115,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                               <div className="flex items-center gap-2 mt-1 flex-wrap">
                                 <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full flex items-center gap-1">
                                   <CheckCircle2 className="w-3 h-3" />
-                                  Ready to Deploy &bull; Zero Placeholders
+                                  {item.is_template_draft || item.solution?.is_template_draft ? 'Draft Template • Replace Brand Metrics Before Deploying' : 'Generated Code Fix • Review Before Deploying'}
                                 </span>
                                 <span className="text-[10px] font-bold text-primary bg-primary/10 border border-primary/20 px-2 py-0.5 rounded-full">
                                   Queued for Full-Detail Executive Report PDF
@@ -2234,7 +2324,7 @@ ${pillarExamples.slice(0, 3).map((p, i) => `    {
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                         <ShieldCheck className="w-3.5 h-3.5" /> Verified Live DOM
                       </span>
-                      {internalArchData.score && (
+                      {('score' in internalArchData && internalArchData.score) && (
                         <span className="text-xs font-extrabold px-2.5 py-1 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
                           Score: {internalArchData.score}/10
                         </span>
@@ -2418,52 +2508,87 @@ ${pillarExamples.slice(0, 3).map((p, i) => `    {
                   brand_mentions: 'Brand Mentions & Citations'
                 };
 
-                const getScores = (engScores, defaultOffset = 0) => {
+                const telem = result.engine_telemetry || {};
+                const extractReal = (engScores) => {
+                  if (!engScores || typeof engScores !== 'object') return null;
                   const res = {};
-                  keys.forEach(k => {
-                    if (engScores && engScores[k] !== undefined) {
+                  let hasVal = false;
+                  keys.forEach((k) => {
+                    if (typeof engScores[k] === 'number' && !Number.isNaN(engScores[k])) {
                       res[k] = engScores[k];
+                      hasVal = true;
                     } else {
-                      const base = (traits[k] || 70) / 10;
-                      res[k] = Math.round(Math.min(9.8, Math.max(3.0, base + defaultOffset)) * 10) / 10;
+                      res[k] = null;
                     }
                   });
-                  return res;
+                  return hasVal ? res : null;
                 };
 
-                const gScores = getScores(cv.gemini, 0.2);
-                const oScores = getScores(cv.openai, -0.1);
-                const cScores = getScores(cv.claude, 0.1);
-                const copScores = getScores(cv.copilot, -0.2);
+                const avgObj = (engScores) => {
+                  if (!engScores) return null;
+                  const vals = Object.values(engScores).filter((v) => typeof v === 'number');
+                  return vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+                };
+
+                const gScores = extractReal(cv.gemini);
+                const oScores = extractReal(cv.openai);
+                const cScores = extractReal(cv.claude);
+                const copScores = extractReal(cv.bing_copilot || cv.copilot);
 
                 const engines = [
-                  { name: 'Google Gemini Pro', badge: 'Knowledge Graph & JSON-LD', scores: gScores, color: 'text-blue-500' },
-                  { name: 'OpenAI GPT-4o', badge: 'Snippability & Synthesis', scores: oScores, color: 'text-emerald-500' },
-                  { name: 'Claude 3.5 Sonnet', badge: 'Semantic Hierarchy & Depth', scores: cScores, color: 'text-amber-500' },
-                  { name: 'Microsoft Copilot', badge: 'Bing Index & Technical Search', scores: copScores, color: 'text-purple-500' }
+                  { name: 'Google Gemini', badge: telem.gemini?.model || 'Knowledge Graph & JSON-LD', status: telem.gemini?.status || (gScores ? 'live_api' : 'unavailable'), scores: gScores, color: 'text-blue-500' },
+                  { name: 'OpenAI ChatGPT', badge: telem.openai?.model || 'Snippability & Synthesis', status: telem.openai?.status || (oScores ? 'live_api' : 'unavailable'), scores: oScores, color: 'text-emerald-500' },
+                  { name: 'Anthropic Claude', badge: telem.claude?.model || 'Semantic Hierarchy & Depth', status: telem.claude?.status || (cScores ? 'live_api' : 'unavailable'), scores: cScores, color: 'text-amber-500' },
+                  { name: 'Microsoft Copilot', badge: telem.copilot?.model || 'DOM Search Benchmark', status: telem.copilot?.status || (copScores ? 'heuristic_benchmark' : 'unavailable'), scores: copScores, color: 'text-purple-500' }
                 ];
+
+                const engAvgs = [avgObj(gScores), avgObj(oScores), avgObj(cScores), avgObj(copScores)];
+                const validEngAvgs = engAvgs.filter((v) => typeof v === 'number');
+                const overallEngAvg = validEngAvgs.length > 0
+                  ? (validEngAvgs.reduce((a, b) => a + b, 0) / validEngAvgs.length).toFixed(1)
+                  : '—';
+                const liveEngineCount = engines.filter((e) => e.status === 'live_api').length;
+                const activeEngineCount = engines.filter((e) => e.scores !== null).length;
 
                 return (
                   <div className="space-y-6">
                     <div className="grid md:grid-cols-4 gap-4 text-xs">
                       {engines.map((eng, eIdx) => {
-                        const avg = (Object.values(eng.scores).reduce((a, b) => a + b, 0) / 5).toFixed(1);
+                        const avgNum = avgObj(eng.scores);
+                        const avg = avgNum !== null ? avgNum.toFixed(1) : '—';
+                        const statusLabel = eng.status === 'live_api'
+                          ? 'Live API'
+                          : eng.status === 'heuristic_benchmark'
+                            ? 'DOM Benchmark'
+                            : 'Unavailable';
+                        const statusBadgeCls = eng.status === 'live_api'
+                          ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                          : eng.status === 'heuristic_benchmark'
+                            ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/20'
+                            : 'bg-slate-200/70 dark:bg-slate-800 text-slate-500 border-slate-300 dark:border-white/10';
                         return (
-                          <div key={eIdx} className="bg-slate-50 dark:bg-slate-900/40 p-4 rounded-xl border border-slate-200 dark:border-white/5 space-y-3">
-                            <div className="flex justify-between items-start border-b border-slate-200/60 dark:border-white/5 pb-2">
-                              <div>
-                                <div className="font-bold text-slate-900 dark:text-slate-100">{eng.name}</div>
-                                <div className="text-[10px] text-slate-500">{eng.badge}</div>
+                          <div key={eIdx} className="bg-slate-50 dark:bg-slate-900/40 p-4 rounded-xl border border-slate-200 dark:border-white/5 space-y-2.5">
+                            <div className="flex justify-between items-start border-b border-slate-200/60 dark:border-white/5 pb-2 gap-1.5">
+                              <div className="min-w-0">
+                                <div className="font-bold text-slate-900 dark:text-slate-100 truncate">{eng.name}</div>
+                                <div className="text-[10px] text-slate-500 truncate">{eng.badge}</div>
                               </div>
-                              <span className={`text-xs font-black ${eng.color} bg-white dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-white/5`}>
-                                {avg}/10
+                              <span className={`text-xs font-black ${eng.color} bg-white dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-white/5 shrink-0`}>
+                                {avg === '—' ? '—' : `${avg}/10`}
+                              </span>
+                            </div>
+                            <div>
+                              <span className={`inline-block px-2 py-0.5 rounded border text-[9px] font-bold uppercase tracking-wider ${statusBadgeCls}`}>
+                                {statusLabel}
                               </span>
                             </div>
                             <div className="space-y-1.5">
                               {keys.map(k => (
                                 <div key={k} className="flex justify-between text-slate-600 dark:text-slate-400">
                                   <span className="truncate pr-2">{traitLabels[k]}</span>
-                                  <span className="font-bold text-slate-900 dark:text-white shrink-0">{eng.scores[k]}/10</span>
+                                  <span className="font-bold text-slate-900 dark:text-white shrink-0">
+                                    {eng.scores && eng.scores[k] !== null ? `${eng.scores[k]}/10` : '—'}
+                                  </span>
                                 </div>
                               ))}
                             </div>
@@ -2482,31 +2607,33 @@ ${pillarExamples.slice(0, 3).map((p, i) => `    {
                             <th className="p-3 text-center">GPT-4o (/10)</th>
                             <th className="p-3 text-center">Claude (/10)</th>
                             <th className="p-3 text-center">Copilot (/10)</th>
-                            <th className="p-3 text-center">Engine Avg (/10)</th>
+                            <th className="p-3 text-center">Active Avg (/10)</th>
                             <th className="p-3 text-center">Trait Score (/100)</th>
-                            <th className="p-3 text-right">Verification</th>
+                            <th className="p-3 text-right">Status</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-200 dark:divide-white/5 bg-white dark:bg-slate-900/30">
                           {keys.map(k => {
-                            const avg = ((gScores[k] + oScores[k] + cScores[k] + copScores[k]) / 4).toFixed(1);
-                            const traitScore = traits[k] !== undefined ? traits[k] : Math.round(avg * 10);
+                            const vals = [gScores?.[k], oScores?.[k], cScores?.[k], copScores?.[k]].filter((v) => typeof v === 'number');
+                            const avgNum = vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+                            const avg = avgNum !== null ? avgNum.toFixed(1) : '—';
+                            const traitScore = typeof traits[k] === 'number' ? traits[k] : (avgNum !== null ? Math.round(avgNum * 10) : null);
                             return (
                               <tr key={k} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors">
                                 <td className="p-3 font-semibold text-slate-900 dark:text-slate-200">
                                   {traitLabels[k]}
                                 </td>
-                                <td className="p-3 text-center font-mono text-slate-700 dark:text-slate-300">{gScores[k]}</td>
-                                <td className="p-3 text-center font-mono text-slate-700 dark:text-slate-300">{oScores[k]}</td>
-                                <td className="p-3 text-center font-mono text-slate-700 dark:text-slate-300">{cScores[k]}</td>
-                                <td className="p-3 text-center font-mono text-slate-700 dark:text-slate-300">{copScores[k]}</td>
+                                <td className="p-3 text-center font-mono text-slate-700 dark:text-slate-300">{gScores && gScores[k] !== null ? gScores[k] : '—'}</td>
+                                <td className="p-3 text-center font-mono text-slate-700 dark:text-slate-300">{oScores && oScores[k] !== null ? oScores[k] : '—'}</td>
+                                <td className="p-3 text-center font-mono text-slate-700 dark:text-slate-300">{cScores && cScores[k] !== null ? cScores[k] : '—'}</td>
+                                <td className="p-3 text-center font-mono text-slate-700 dark:text-slate-300">{copScores && copScores[k] !== null ? copScores[k] : '—'}</td>
                                 <td className="p-3 text-center font-mono font-bold text-primary">{avg}</td>
                                 <td className="p-3 text-center font-bold text-slate-900 dark:text-white">
-                                  <span className="px-2 py-0.5 rounded bg-primary/10 text-primary font-mono">{traitScore}/100</span>
+                                  <span className="px-2 py-0.5 rounded bg-primary/10 text-primary font-mono">{traitScore !== null ? `${traitScore}/100` : '—'}</span>
                                 </td>
                                 <td className="p-3 text-right">
-                                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                                    <CheckCircle2 className="w-3 h-3" /> Verified
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+                                    <CheckCircle2 className="w-3 h-3" /> {vals.length}/4 Scored
                                   </span>
                                 </td>
                               </tr>
@@ -2515,27 +2642,23 @@ ${pillarExamples.slice(0, 3).map((p, i) => `    {
                         </tbody>
                         <tfoot className="bg-slate-50 dark:bg-slate-800/40 font-bold border-t border-slate-200 dark:border-white/10 text-slate-900 dark:text-white">
                           <tr>
-                            <td className="p-3">Overall GEO Consensus</td>
-                            <td className="p-3 text-center font-mono">{(Object.values(gScores).reduce((a, b) => a + b, 0) / 5).toFixed(1)}</td>
-                            <td className="p-3 text-center font-mono">{(Object.values(oScores).reduce((a, b) => a + b, 0) / 5).toFixed(1)}</td>
-                            <td className="p-3 text-center font-mono">{(Object.values(cScores).reduce((a, b) => a + b, 0) / 5).toFixed(1)}</td>
-                            <td className="p-3 text-center font-mono">{(Object.values(copScores).reduce((a, b) => a + b, 0) / 5).toFixed(1)}</td>
+                            <td className="p-3">Observed Engine Consensus</td>
+                            {engAvgs.map((a, idx) => (
+                              <td key={idx} className="p-3 text-center font-mono">
+                                {a !== null ? a.toFixed(1) : '—'}
+                              </td>
+                            ))}
                             <td className="p-3 text-center font-mono text-primary">
-                              {(
-                                ((Object.values(gScores).reduce((a, b) => a + b, 0) / 5) +
-                                 (Object.values(oScores).reduce((a, b) => a + b, 0) / 5) +
-                                 (Object.values(cScores).reduce((a, b) => a + b, 0) / 5) +
-                                 (Object.values(copScores).reduce((a, b) => a + b, 0) / 5)) / 4
-                              ).toFixed(1)}
+                              {overallEngAvg}
                             </td>
                             <td className="p-3 text-center">
                               <span className="px-2.5 py-1 rounded bg-primary text-white text-xs font-mono font-bold">
-                                {result.geo_overall_score}/100
+                                {result.geo_overall_score != null ? `${result.geo_overall_score}/100` : '—'}
                               </span>
                             </td>
                             <td className="p-3 text-right">
-                              <span className="inline-flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400">
-                                <ShieldCheck className="w-3.5 h-3.5" /> 4-Engine Consensus
+                              <span className="inline-flex items-center gap-1 text-[11px] text-indigo-600 dark:text-indigo-400">
+                                <ShieldCheck className="w-3.5 h-3.5" /> {liveEngineCount} Live API / {activeEngineCount} Active
                               </span>
                             </td>
                           </tr>
@@ -2583,9 +2706,9 @@ ${pillarExamples.slice(0, 3).map((p, i) => `    {
                                   <td className="p-2.5 px-3 font-semibold text-slate-900 dark:text-slate-200">
                                     {pIdx + 1}. {param.fullName || param.name}
                                   </td>
-                                  <td className="p-2.5 text-center font-mono text-slate-700 dark:text-slate-300">{es.gemini}</td>
-                                  <td className="p-2.5 text-center font-mono text-slate-700 dark:text-slate-300">{es.openai}</td>
-                                  <td className="p-2.5 text-center font-mono text-slate-700 dark:text-slate-300">{es.claude}</td>
+                                  <td className="p-2.5 text-center font-mono text-slate-700 dark:text-slate-300">{es.gemini != null ? es.gemini : '—'}</td>
+                                  <td className="p-2.5 text-center font-mono text-slate-700 dark:text-slate-300">{es.openai != null ? es.openai : '—'}</td>
+                                  <td className="p-2.5 text-center font-mono text-slate-700 dark:text-slate-300">{es.claude != null ? es.claude : '—'}</td>
                                   <td className="p-2.5 text-center font-mono text-slate-700 dark:text-slate-300">{es.copilot}</td>
                                   <td className="p-2.5 text-center font-mono font-bold text-primary">{param.score}/10</td>
                                   <td className="p-2.5 px-3 text-right">

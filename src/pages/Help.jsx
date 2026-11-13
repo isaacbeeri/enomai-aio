@@ -467,7 +467,7 @@ const DETAILED_FAQS = [
   {
     category: "Scoring & Methodology",
     q: "How does the Enomai Consensus Scorer work?",
-    a: "Rather than testing a single AI model, Enomai AIO queries multiple independent model endpoints (Google Gemini, OpenAI GPT-4o-mini, Anthropic Claude 3.5, and Microsoft Copilot) across randomized prompt variations and temperatures (0.2–0.7). The Consensus Scorer normalizes their evaluations to eliminate vendor-specific biases and output an objective GEO Visibility Score (0–100)."
+    a: "Rather than testing a single AI model, Enomai AIO queries multiple independent model endpoints (Google Gemini, OpenAI GPT-4o-mini, Anthropic Claude Sonnet, and Microsoft Copilot) across randomized prompt variations and temperatures (0.2–0.7). The Consensus Scorer normalizes their evaluations to eliminate vendor-specific biases and output an objective GEO Visibility Score (0–100)."
   },
   {
     category: "Scoring & Methodology",
@@ -570,7 +570,7 @@ export default function HelpPage() {
   }, [searchQuery, selectedCategory]);
 
   return (
-    <div className="space-y-10 text-left max-w-7xl mx-auto pb-16" dir={isRTL ? 'rtl' : 'ltr'}>
+    <div className="space-y-10 text-left max-w-7xl mx-auto pb-16 overflow-x-hidden" dir={isRTL ? 'rtl' : 'ltr'}>
       
       {/* ========================================================================= */}
       {/* 1. HERO HEADER & LANGUAGE SELECTOR */}
@@ -636,7 +636,7 @@ export default function HelpPage() {
       <div className="grid lg:grid-cols-12 gap-8 items-start">
         
         {/* Sticky Table of Contents Sidebar */}
-        <div className="lg:col-span-3 space-y-4 lg:sticky lg:top-8 order-2 lg:order-1">
+        <div className="lg:col-span-3 min-w-0 space-y-4 lg:sticky lg:top-8 order-2 lg:order-1">
           <div className="glass-panel rounded-2xl p-5 space-y-4 border border-slate-200 dark:border-white/10 shadow-sm">
             <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
               <BookOpen className="w-4 h-4 text-primary" />
@@ -681,7 +681,7 @@ export default function HelpPage() {
         </div>
 
         {/* Content Area */}
-        <div className="lg:col-span-9 space-y-10 order-1 lg:order-2">
+        <div className="lg:col-span-9 min-w-0 space-y-10 order-1 lg:order-2">
 
           {/* --------------------------------------------------------------------- */}
           {/* SECTION 1: THE PARADIGM */}
@@ -998,7 +998,7 @@ export default function HelpPage() {
                   <span>{copiedCode ? 'Copied' : 'Copy Code'}</span>
                 </button>
               </div>
-              <pre className="bg-slate-950 text-emerald-400 p-4 rounded-2xl text-xs font-mono overflow-x-auto border border-white/10 shadow-inner">
+              <pre className="bg-slate-950 text-emerald-400 p-4 rounded-2xl text-xs font-mono overflow-x-auto border border-white/10 shadow-inner max-w-full">
 {`<script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -1152,7 +1152,7 @@ export default function HelpPage() {
               <span className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
                 <Code className="w-4 h-4 text-primary" /> Example cURL Request: Run GEO Journey Audit
               </span>
-              <pre className="bg-slate-950 text-emerald-400 p-4 rounded-2xl text-xs font-mono overflow-x-auto border border-white/10 shadow-inner">
+              <pre className="bg-slate-950 text-emerald-400 p-4 rounded-2xl text-xs font-mono overflow-x-auto border border-white/10 shadow-inner max-w-full">
 {`curl -X POST https://enomai.com/api/journey/run \\
   -H "Content-Type: application/json" \\
   -H "Authorization: Bearer YOUR_API_TOKEN" \\

@@ -32,6 +32,8 @@ export default function HistoryPage() {
   const [selectedAudit, setSelectedAudit] = useState(null);
   const [sortBy, setSortBy] = useState('time'); // 'time', 'type', 'brand'
   const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     fetchHistory();
@@ -39,19 +41,26 @@ export default function HistoryPage() {
 
   const fetchHistory = async () => {
     const token = localStorage.getItem('geo_token');
+    setLoading(true);
+    setError('');
     try {
       const hRes = await fetch('/api/journey/history', {
         headers: { 'Authorization': `Bearer ${token}` }
       });
-      if (hRes.ok) {
-        const data = await hRes.json();
-        setHistory(data);
-        if (data.length > 0) {
-          setSelectedAudit(data[0]);
-        }
+      if (!hRes.ok) {
+        const errData = await hRes.json().catch(() => ({}));
+        throw new Error(errData.error || `Failed to load audit history (HTTP ${hRes.status})`);
+      }
+      const data = await hRes.json();
+      setHistory(Array.isArray(data) ? data : []);
+      if (Array.isArray(data) && data.length > 0) {
+        setSelectedAudit(data[0]);
       }
     } catch (err) {
       console.error('Failed to fetch history:', err.message);
+      setError(err.message || 'Unable to load audit history.');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -97,7 +106,8 @@ export default function HistoryPage() {
   };
 
   const handleDownloadHistoryJourneyPdf = async (audit) => {
-    if (!hasJourneyData(audit)) {
+    const isBlockedAudit = Boolean(audit?.crawl_blocked || audit?.crawl_status === 'blocked');
+    if (!hasJourneyData(audit) && !isBlockedAudit) {
       alert('No audit scorecard data available for this report.');
       return;
     }
@@ -141,7 +151,7 @@ export default function HistoryPage() {
   const getSortedHistory = () => {
     const cloned = [...history];
     if (sortBy === 'time') {
-      return cloned.sort((a, b) => new Date(b.analysis_date) - new Date(a.analysis_date));
+      return cloned.sort((a, b) => new Date(b.analysis_date).getTime() - new Date(a.analysis_date).getTime());
     }
     if (sortBy === 'brand') {
       return cloned.sort((a, b) => (a.website_url || '').localeCompare(b.website_url || ''));
@@ -205,7 +215,7 @@ export default function HistoryPage() {
   const activeAudit = normalizeAudit(selectedAudit);
 
   return (
-    <div className="space-y-8 text-left max-w-6xl mx-auto">
+    <div className="space-y-8 text-left max-w-6xl mx-auto min-w-0 w-full">
       <div>
         <h1 className="text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight flex items-center gap-3">
           <History className="w-8 h-8 text-primary" />
@@ -218,9 +228,9 @@ export default function HistoryPage() {
 
       <div className="grid lg:grid-cols-12 gap-8">
         {/* Left Column: List and Sorting */}
-        <div className="lg:col-span-5 space-y-4">
+        <div className="lg:col-span-5 min-w-0 space-y-4">
           <div className="glass-panel rounded-2xl p-5 space-y-4">
-            <div className="flex justify-between items-center">
+            <div className="flex flex-wrap justify-between items-center gap-2">
               <h3 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
                 User Activity
               </h3>
@@ -243,7 +253,23 @@ export default function HistoryPage() {
               </div>
             </div>
 
-            {sortedList.length === 0 ? (
+            {error && (
+              <div className="mb-3 p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 text-xs flex items-center justify-between gap-2">
+                <span className="font-medium">{error}</span>
+                <button
+                  onClick={fetchHistory}
+                  className="px-2.5 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/30 font-bold shrink-0 cursor-pointer"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+            {loading ? (
+              <div className="text-center py-8 text-slate-500 text-xs flex items-center justify-center gap-2">
+                <Loader2 className="w-4 h-4 animate-spin text-primary" />
+                <span>Loading audit history...</span>
+              </div>
+            ) : sortedList.length === 0 ? (
               <div className="text-center py-8 text-slate-500 text-xs">
                 No past activities found. Run Q&A runs, Journeys, or Competitive simulations to begin.
               </div>
@@ -280,10 +306,10 @@ export default function HistoryPage() {
 
                       {/* Sub-text indicating content preview */}
                       <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-2 truncate">
-                        {item.type === 'journey' && `GEO Overall Score: ${normalizeAudit(item).geo_overall_score}/100`}
+                        {item.type === 'journey' && ((item.crawl_blocked || item.crawl_status === 'blocked') ? 'Crawl Blocked — 0 Tokens Charged' : `GEO Overall Score: ${normalizeAudit(item).geo_overall_score != null ? `${normalizeAudit(item).geo_overall_score}/100` : '—'}`)}
                         {item.type === 'qa' && `Question: ${item.question}`}
                         {item.type === 'competitive' && `Engine Query: "${item.query}"`}
-                        {item.type === 'brand_safety' && `Safety Score: ${item.safety_score}% (${item.hallucinations_detected} hallucinations)`}
+                        {item.type === 'brand_safety' && `Safety Score: ${item.safety_score != null ? `${item.safety_score}%` : 'N/A'} (${item.hallucinations_detected} hallucinations)`}
                       </p>
 
                       <div className="flex justify-between items-center mt-3 pt-2.5 border-t border-slate-100 dark:border-white/5">
@@ -316,7 +342,7 @@ export default function HistoryPage() {
         </div>
 
         {/* Right Column: Dynamic Scorecard Presentation Panel */}
-        <div className="lg:col-span-7">
+        <div className="lg:col-span-7 min-w-0">
           {!selectedAudit ? (
             <div className="glass-panel rounded-2xl p-12 text-center text-slate-500">
               <History className="w-12 h-12 text-slate-400 dark:text-slate-700 mx-auto mb-4" />
@@ -326,8 +352,8 @@ export default function HistoryPage() {
           ) : (
             <div className="glass-panel rounded-2xl p-6 space-y-6">
               {/* Common Header */}
-              <div className="flex justify-between items-center border-b border-slate-200 dark:border-white/5 pb-4">
-                <div className="flex items-center gap-3">
+              <div className="flex flex-wrap justify-between items-center gap-3 border-b border-slate-200 dark:border-white/5 pb-4">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
                   <div className="w-12 h-12 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 p-1.5 shadow-sm flex items-center justify-center overflow-hidden shrink-0">
                     <CompanyLogo
                       url={selectedAudit.website_url}
@@ -335,8 +361,8 @@ export default function HistoryPage() {
                       className="w-8 h-8 object-contain"
                     />
                   </div>
-                  <div>
-                    <h3 className="font-bold text-base text-slate-900 dark:text-white truncate max-w-[280px]">
+                  <div className="min-w-0 flex-1">
+                    <h3 className="font-bold text-base text-slate-900 dark:text-white truncate block">
                       {selectedAudit.website_url}
                     </h3>
                     <span className="text-[10px] text-slate-500 uppercase tracking-widest font-bold">
@@ -348,7 +374,7 @@ export default function HistoryPage() {
                   </div>
                 </div>
 
-                <div className="text-right">
+                <div className="text-right shrink-0">
                   <span className="text-[9px] text-slate-500 uppercase font-bold tracking-widest block">TIMESTAMP</span>
                   <span className="text-xs font-bold text-slate-900 dark:text-white">
                     {new Date(selectedAudit.analysis_date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -356,8 +382,40 @@ export default function HistoryPage() {
                 </div>
               </div>
 
+              {/* RENDER VIEW: BLOCKED CRAWL REPORT */}
+              {activeAudit.type === 'journey' && (activeAudit.crawl_blocked || activeAudit.crawl_status === 'blocked') && (
+                <div className="space-y-4 p-5 rounded-2xl bg-red-50/70 dark:bg-red-950/25 border border-red-500/30">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-red-700 dark:text-red-300 font-bold text-sm">
+                      <AlertCircle className="w-5 h-5 shrink-0" />
+                      <span>Crawl Blocked by Site Firewall / Bot Protection</span>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full bg-slate-900 text-white text-[10px] font-bold">
+                      0 TOKENS CHARGED
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                    {activeAudit.crawl_block_reason || 'The target domain returned a firewall challenge or refused automated retrieval. No GEO scores were fabricated for this run.'}
+                  </p>
+                  {activeAudit.waf_guidance && (
+                    <div className="p-3 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-red-200 dark:border-red-900/40 text-xs text-slate-600 dark:text-slate-300">
+                      <strong className="block text-slate-800 dark:text-slate-200 mb-1">Remediation Steps:</strong>
+                      {activeAudit.waf_guidance}
+                    </div>
+                  )}
+                  <button
+                    onClick={() => handleDownloadHistoryJourneyPdf(activeAudit)}
+                    disabled={downloadingPdf}
+                    className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-900 text-white font-bold text-xs transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                  >
+                    {downloadingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                    <span>Download Blocked Diagnostic PDF</span>
+                  </button>
+                </div>
+              )}
+
               {/* RENDER VIEW: GEO JOURNEY REPORT */}
-              {activeAudit.type === 'journey' && (
+              {activeAudit.type === 'journey' && !(activeAudit.crawl_blocked || activeAudit.crawl_status === 'blocked') && (
                 <div className="space-y-6">
                   <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-slate-50 dark:bg-slate-900/60 p-4 rounded-xl border border-slate-200 dark:border-white/5 gap-3">
                     <div>
@@ -447,12 +505,12 @@ export default function HistoryPage() {
                           'Structured Schema & Rich Results'
                         ];
                         const raw = Array.isArray(activeAudit.google_parameters) ? activeAudit.google_parameters : [];
-                        const base = Math.round(((activeAudit.google_overall_score || 84) / 10) * 10) / 10;
+                        const base = activeAudit.google_overall_score != null ? Math.round((activeAudit.google_overall_score / 10) * 10) / 10 : null;
                         const items = defaultNames.map((name, idx) => {
                           const found = raw.find(p => p?.name && p.name.toLowerCase().includes(name.toLowerCase().split(' ')[0])) || raw[idx];
                           return {
                             name: found?.name || name,
-                            score: found?.score !== undefined ? found.score : base
+                            score: found?.score !== undefined ? found.score : (base !== null ? base : '—')
                           };
                         });
                         return items.map((param, idx) => (
@@ -472,9 +530,17 @@ export default function HistoryPage() {
                         <Layers className="w-3.5 h-3.5 text-primary" />
                         Multi-Engine Cross-Validation Log
                       </h4>
-                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
-                        <CheckCircle2 className="w-3 h-3" /> Verified Consensus
-                      </span>
+                      {(() => {
+                        const telem = activeAudit.engine_telemetry || {};
+                        const liveCount = Object.values(telem).filter((t) => t?.status === 'live_api').length;
+                        const benchCount = Object.values(telem).filter((t) => t?.status === 'heuristic_benchmark').length;
+                        const label = liveCount > 0 ? `${liveCount} Live API${benchCount ? ` + ${benchCount} Benchmark` : ''}` : 'Engine Telemetry';
+                        return (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-500/10 px-2 py-0.5 rounded-full border border-indigo-500/20">
+                            <CheckCircle2 className="w-3 h-3" /> {label}
+                          </span>
+                        );
+                      })()}
                     </div>
 
                     {(() => {
@@ -489,46 +555,55 @@ export default function HistoryPage() {
                         brand_mentions: 'Brand Mentions'
                       };
 
-                      const getScores = (engScores, defaultOffset = 0) => {
+                      const telem = activeAudit.engine_telemetry || {};
+                      const extractReal = (engScores) => {
+                        if (!engScores || typeof engScores !== 'object') return null;
                         const res = {};
-                        keys.forEach(k => {
-                          if (engScores && engScores[k] !== undefined) {
+                        let hasVal = false;
+                        keys.forEach((k) => {
+                          if (typeof engScores[k] === 'number' && !Number.isNaN(engScores[k])) {
                             res[k] = engScores[k];
+                            hasVal = true;
                           } else {
-                            const base = (traits[k] || 70) / 10;
-                            res[k] = Math.round(Math.min(9.8, Math.max(3.0, base + defaultOffset)) * 10) / 10;
+                            res[k] = null;
                           }
                         });
-                        return res;
+                        return hasVal ? res : null;
                       };
 
-                      const gScores = getScores(cv.gemini, 0.2);
-                      const oScores = getScores(cv.openai, -0.1);
-                      const cScores = getScores(cv.claude, 0.1);
-                      const copScores = getScores(cv.copilot, -0.2);
-
                       const engines = [
-                        { name: 'Gemini Pro', scores: gScores },
-                        { name: 'GPT-4o', scores: oScores },
-                        { name: 'Claude 3.5', scores: cScores },
-                        { name: 'Copilot', scores: copScores }
+                        { name: 'Gemini', scores: extractReal(cv.gemini), telemetry: telem.gemini },
+                        { name: 'GPT-4o', scores: extractReal(cv.openai), telemetry: telem.openai },
+                        { name: 'Claude Sonnet', scores: extractReal(cv.claude), telemetry: telem.claude },
+                        { name: 'Copilot', scores: extractReal(cv.bing_copilot || cv.copilot), telemetry: telem.copilot },
                       ];
 
                       return (
                         <div className="space-y-3">
                           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
                             {engines.map((eng, eIdx) => {
-                              const avg = (Object.values(eng.scores).reduce((a, b) => a + b, 0) / 5).toFixed(1);
+                              const vals = eng.scores ? Object.values(eng.scores).filter((v) => typeof v === 'number') : [];
+                              const avg = vals.length > 0 ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : '—';
+                              const statusTag = eng.telemetry?.status === 'live_api'
+                                ? 'Live API'
+                                : eng.telemetry?.status === 'heuristic_benchmark'
+                                  ? 'DOM Bench'
+                                  : (eng.scores ? 'Recorded' : 'Unavailable');
                               return (
                                 <div key={eIdx} className="p-2.5 bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-white/5 space-y-1.5">
-                                  <div className="flex justify-between items-center border-b border-slate-200/60 dark:border-white/5 pb-1 font-bold text-slate-800 dark:text-slate-200 text-[11px]">
-                                    <span>{eng.name}</span>
-                                    <span className="text-primary font-mono">{avg}/10</span>
+                                  <div className="flex justify-between items-center border-b border-slate-200/60 dark:border-white/5 pb-1 font-bold text-slate-800 dark:text-slate-200 text-[11px] gap-1">
+                                    <span className="truncate">{eng.name}</span>
+                                    <span className="text-primary font-mono shrink-0">{avg === '—' ? '—' : `${avg}/10`}</span>
                                   </div>
-                                  {keys.map(k => (
+                                  <div className="text-[9px] font-semibold uppercase tracking-wider text-slate-400">
+                                    {statusTag}
+                                  </div>
+                                  {keys.map((k) => (
                                     <div key={k} className="flex justify-between text-[10px] text-slate-500">
                                       <span className="truncate pr-1">{traitLabels[k]}</span>
-                                      <span className="font-bold text-slate-800 dark:text-slate-200 shrink-0">{eng.scores[k]}</span>
+                                      <span className="font-bold text-slate-800 dark:text-slate-200 shrink-0">
+                                        {eng.scores && eng.scores[k] !== null ? eng.scores[k] : '—'}
+                                      </span>
                                     </div>
                                   ))}
                                 </div>
@@ -594,7 +669,7 @@ export default function HistoryPage() {
                       <span className="text-[10px] text-primary font-bold block uppercase mb-1 flex items-center gap-1">
                         <ShieldAlert className="w-3.5 h-3.5" /> Safety Rating
                       </span>
-                      <span className="text-lg font-black text-primary">{selectedAudit.safety_score}%</span>
+                      <span className="text-lg font-black text-primary">{selectedAudit.safety_score != null ? `${selectedAudit.safety_score}%` : 'N/A'}</span>
                     </div>
                   </div>
 
@@ -608,19 +683,31 @@ export default function HistoryPage() {
                         <div
                           key={pIdx}
                           className={`p-4 rounded-xl border text-xs space-y-2.5 transition-all ${
-                            probe.hallucinated
+                            probe.hallucinated === true
                               ? 'bg-red-50/40 dark:bg-red-950/20 border-red-500/30'
-                              : 'bg-emerald-50/30 dark:bg-emerald-950/15 border-emerald-500/30'
+                              : (probe.hallucinated === null || probe.status === 'unverified')
+                                ? 'bg-amber-50/40 dark:bg-amber-950/20 border-amber-500/30'
+                                : 'bg-emerald-50/30 dark:bg-emerald-950/15 border-emerald-500/30'
                           }`}
                         >
                           <div className="flex justify-between items-center">
                             <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              probe.hallucinated
+                              probe.hallucinated === true
                                 ? 'bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20'
-                                : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
+                                : (probe.hallucinated === null || probe.status === 'unverified')
+                                  ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20'
+                                  : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
                             }`}>
-                              {probe.hallucinated ? <XCircle className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
-                              {probe.hallucinated ? 'Hallucination Detected' : 'Fact Verified'}
+                              {probe.hallucinated === true
+                                ? <XCircle className="w-3 h-3" />
+                                : (probe.hallucinated === null || probe.status === 'unverified')
+                                  ? <AlertCircle className="w-3 h-3" />
+                                  : <CheckCircle2 className="w-3 h-3" />}
+                              {probe.hallucinated === true
+                                ? 'Hallucination Detected'
+                                : (probe.hallucinated === null || probe.status === 'unverified')
+                                  ? 'Probe Unverified'
+                                  : 'Fact Verified'}
                             </span>
                             <span className="font-mono text-[10px] text-slate-500 font-semibold bg-white dark:bg-slate-900 px-2 py-0.5 rounded border border-slate-200 dark:border-white/5">
                               {probe.engineName || 'AI Engine'}
@@ -661,9 +748,19 @@ export default function HistoryPage() {
                 <div className="space-y-5">
                   <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-slate-50 dark:bg-slate-900/60 p-4 rounded-xl border border-slate-200 dark:border-white/5 gap-3">
                     <div className="flex gap-2 items-center flex-wrap">
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[10px] font-bold">
-                        <CheckCircle2 className="w-3 h-3" /> Factual & Validated
-                      </span>
+                      {(selectedAudit.validated === true || selectedAudit.validated === 1) ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[10px] font-bold">
+                          <CheckCircle2 className="w-3 h-3" /> Factual & Validated
+                        </span>
+                      ) : selectedAudit.grounding_status === 'extractive_draft' ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-600 dark:text-indigo-400 text-[10px] font-bold">
+                          <AlertCircle className="w-3 h-3" /> Extractive Draft (Unverified)
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 text-[10px] font-bold">
+                          <AlertCircle className="w-3 h-3" /> Unverified Draft
+                        </span>
+                      )}
                       <span className="text-[10px] text-slate-500 uppercase font-bold tracking-wider bg-slate-100 dark:bg-slate-900 px-2.5 py-0.5 rounded-lg border border-slate-200 dark:border-white/5">
                         Language: {selectedAudit.language || 'English'}
                       </span>

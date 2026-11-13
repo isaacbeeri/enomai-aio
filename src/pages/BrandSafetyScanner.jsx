@@ -273,9 +273,11 @@ export default function BrandSafetyScanner() {
 
   // Metrics for step 3
   const totalAudits = results?.length || 0;
-  const hallucinatedCount = results?.filter(r => r.hallucinated)?.length || 0;
-  const verifiedCount = totalAudits - hallucinatedCount;
-  const brandSafetyScore = totalAudits > 0 ? Math.round((verifiedCount / totalAudits) * 100) : 100;
+  const hallucinatedCount = results?.filter(r => r.hallucinated === true)?.length || 0;
+  const unverifiedCount = results?.filter(r => r.hallucinated === null || r.status === 'unverified')?.length || 0;
+  const verifiedCount = results?.filter(r => r.hallucinated === false && r.status !== 'unverified')?.length || 0;
+  const evaluatedCount = verifiedCount + hallucinatedCount;
+  const brandSafetyScore = evaluatedCount > 0 ? Math.round((verifiedCount / evaluatedCount) * 100) : null;
 
   return (
     <div className="max-w-5xl mx-auto space-y-8 animate-fade-in pb-16 text-left">
@@ -600,31 +602,43 @@ export default function BrandSafetyScanner() {
                 <ShieldCheck className="w-3.5 h-3.5" />
                 Safety Index
               </div>
-              <div className="text-2xl font-black text-primary mt-1">{brandSafetyScore}%</div>
+              <div className="text-2xl font-black text-primary mt-1">{brandSafetyScore !== null ? `${brandSafetyScore}%` : 'N/A'}</div>
               <div className="text-[11px] text-slate-400 mt-1">Truth accuracy rating</div>
             </div>
           </div>
 
           {/* Results List */}
-          <div className="grid grid-cols-1 gap-6">
+          {unverifiedCount > 0 && (
+              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-300 text-xs flex items-center gap-2 mb-4">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>{unverifiedCount} probe(s) could not be evaluated due to missing or unavailable live LLM API credentials and were excluded from the verified score denominator.</span>
+              </div>
+            )}
+            <div className="grid grid-cols-1 gap-6">
             {results.map((res, idx) => (
               <div 
                 key={idx} 
                 className={`glass-panel rounded-2xl overflow-hidden border transition-all ${
-                  res.hallucinated 
-                    ? 'border-red-500/40 shadow-lg shadow-red-500/5' 
-                    : 'border-emerald-500/40 shadow-lg shadow-emerald-500/5'
+                  res.hallucinated === true
+                    ? 'border-red-500/40 shadow-lg shadow-red-500/5'
+                    : (res.hallucinated === null || res.status === 'unverified')
+                      ? 'border-amber-500/40 shadow-lg shadow-amber-500/5'
+                      : 'border-emerald-500/40 shadow-lg shadow-emerald-500/5'
                 }`}
               >
                 {/* Card Header Status */}
                 <div className={`px-6 py-4 border-b flex justify-between items-center ${
-                  res.hallucinated 
-                    ? 'bg-red-500/10 border-red-500/20' 
-                    : 'bg-emerald-500/10 border-emerald-500/20'
+                  res.hallucinated === true
+                    ? 'bg-red-500/10 border-red-500/20'
+                    : (res.hallucinated === null || res.status === 'unverified')
+                      ? 'bg-amber-500/10 border-amber-500/20'
+                      : 'bg-emerald-500/10 border-emerald-500/20'
                 }`}>
                   <h3 className="font-bold text-sm sm:text-base text-slate-900 dark:text-white flex items-center gap-2.5">
-                    {res.hallucinated ? (
+                    {res.hallucinated === true ? (
                       <><XCircle className="w-5 h-5 text-red-500 shrink-0" /> Hallucination Detected</>
+                    ) : (res.hallucinated === null || res.status === 'unverified') ? (
+                      <><AlertTriangle className="w-5 h-5 text-amber-500 shrink-0" /> Probe Unverified</>
                     ) : (
                       <><CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" /> Fact Verified</>
                     )}
@@ -665,8 +679,19 @@ export default function BrandSafetyScanner() {
                     </div>
                   </div>
 
+                  {/* Unverified Probe Notice */}
+                  {(res.hallucinated === null || res.status === 'unverified') && res.reason && (
+                    <div className="p-4 bg-amber-50/70 dark:bg-amber-950/20 border border-amber-300/60 dark:border-amber-500/30 rounded-xl text-xs text-amber-800 dark:text-amber-300 leading-relaxed flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
+                      <div>
+                        <strong className="block mb-0.5">Verification Incomplete:</strong>
+                        {res.reason}
+                      </div>
+                    </div>
+                  )}
+
                   {/* If Hallucinated: Risk Analysis & Schema JSON-LD Fix */}
-                  {res.hallucinated && (
+                  {res.hallucinated === true && (
                     <div className="p-5 bg-red-50/70 dark:bg-red-950/20 border border-red-200/80 dark:border-red-500/25 rounded-2xl space-y-4">
                       <div>
                         <div className="text-xs font-bold text-red-600 dark:text-red-400 mb-1 flex items-center gap-2">

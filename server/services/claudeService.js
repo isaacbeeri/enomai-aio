@@ -12,6 +12,29 @@ const getClaude = () => {
   return new Anthropic({ apiKey });
 };
 
+const CLAUDE_FALLBACK_MODELS = ['claude-sonnet-5-5', 'claude-sonnet-4-6', 'claude-haiku-5-5'];
+
+function withClaudeFallback(client) {
+  return {
+    create: async (params) => {
+      let lastErr;
+      for (const modelId of CLAUDE_FALLBACK_MODELS) {
+        try {
+          const res = await client.messages.create({ ...params, model: modelId });
+          if (res && typeof res === 'object') {
+            res.__modelUsed = modelId;
+          }
+          return res;
+        } catch (err) {
+          lastErr = err;
+          console.warn(`[CLAUDE SERVICE] Model ${modelId} failed: ${err?.message}`);
+        }
+      }
+      throw lastErr;
+    },
+  };
+}
+
 export async function runClaudeGeoAudit(url, companyName, crawlingIssues = [], liveSignals = {}) {
   const anthropic = getClaude();
   const prompt = `Perform a COMPREHENSIVE Generative Engine Optimization (GEO) analysis for ${url} (Brand Name: ${companyName}).
@@ -36,8 +59,8 @@ export async function runClaudeGeoAudit(url, companyName, crawlingIssues = [], l
   - Do NOT include any example URLs from ${url} in your recommendations. ONLY list working, well-known external URLs (e.g. schema.org, wikidata.org, google documentation) if examples are needed.
   `;
 
-  const completion = await anthropic.messages.create({
-    model: 'claude-3-5-sonnet-20241022',
+  const completion = await withClaudeFallback(anthropic).create({
+    model: CLAUDE_FALLBACK_MODELS[0],
     max_tokens: 4000,
     system: `You are an expert GEO auditor. Evaluate the website GEO metrics. 
     You must output a single, raw JSON object matching the following structure. Do NOT include markdown blocks, backticks, or preamble. Just return the raw JSON text.
@@ -79,7 +102,11 @@ export async function runClaudeGeoAudit(url, companyName, crawlingIssues = [], l
 
   const rawText = completion.content[0].text.trim();
   const cleanJson = rawText.replace(/^```json\s*/i, '').replace(/```$/, '').trim();
-  return JSON.parse(cleanJson);
+  const parsed = JSON.parse(cleanJson);
+  if (parsed && typeof parsed === 'object' && completion.__modelUsed) {
+    parsed.__modelUsed = completion.__modelUsed;
+  }
+  return parsed;
 }
 
 export async function runClaudeGoogleAudit(url, companyName, liveSignals = {}, crawlingIssues = []) {
@@ -104,8 +131,8 @@ export async function runClaudeGoogleAudit(url, companyName, liveSignals = {}, c
   - AIO Signals: ${JSON.stringify(liveSignals.aio_signals || {})}
   `;
 
-  const completion = await anthropic.messages.create({
-    model: 'claude-3-5-sonnet-20241022',
+  const completion = await withClaudeFallback(anthropic).create({
+    model: CLAUDE_FALLBACK_MODELS[0],
     max_tokens: 4000,
     system: `You are an expert Google & AI Overview ranking auditor. Return ONLY a raw JSON object (no markdown formatting) with keys: overall_google_score (0-100), aio_readiness_score (0-100), information_gain_score (0-100), summary_insight (string), and parameters (array of 10 objects with name, score (0-10), explanation, recommendation, remedy_title).`,
     messages: [{ role: 'user', content: prompt }],
@@ -136,7 +163,10 @@ export async function generateClaudeQA(url, companyName, numQuestions, focusArea
     liveContext.title ? `Page Title: ${liveContext.title}` : '',
     liveContext.description ? `Meta Description: ${liveContext.description}` : '',
     liveContext.live_signals?.aio_signals?.h1_text ? `Main H1: ${liveContext.live_signals.aio_signals.h1_text}` : '',
-    liveContext.live_signals?.content_snippet ? `Page Content Snippet: ${String(liveContext.live_signals.content_snippet).slice(0, 1200)}` : ''
+    liveContext.live_signals?.content_snippet ? `Page Content Snippet: ${String(liveContext.live_signals.content_snippet).slice(0, 1600)}` : '',
+    Array.isArray(liveContext.live_signals?.passages) && liveContext.live_signals.passages.length > 0
+      ? `Verified Domain Passages:\n${liveContext.live_signals.passages.slice(0, 12).map((p, i) => `[${i + 1}] (${p.url}): ${p.text}`).join('\n')}`
+      : ''
   ].filter(Boolean).join('\n  ');
 
   const prompt = `Generate ${numQuestions} high-quality, GEO-optimized Q&A pairs for the company "${companyName}" at website ${url} in ${language}.
@@ -147,8 +177,8 @@ export async function generateClaudeQA(url, companyName, numQuestions, focusArea
   - Answers must be direct, citable, and 2-3 sentences long.
   - Ground answers in the target brand "${companyName}" and domain ${url}.`;
 
-  const completion = await anthropic.messages.create({
-    model: 'claude-3-5-sonnet-20241022',
+  const completion = await withClaudeFallback(anthropic).create({
+    model: CLAUDE_FALLBACK_MODELS[0],
     max_tokens: 4000,
     system: `You are an expert GEO strategist generating citable Q&A pairs. Return ONLY a raw JSON object (no markdown formatting) with key "qa_pairs" containing an array of objects with keys: question (string), answer (string), category (string), search_intent (string), keywords (array of strings).`,
     messages: [{ role: 'user', content: prompt }],
@@ -158,5 +188,7 @@ export async function generateClaudeQA(url, companyName, numQuestions, focusArea
   const rawText = completion.content[0].text.trim();
   const cleanJson = rawText.replace(/^```json\s*/i, '').replace(/```$/, '').trim();
   const parsed = JSON.parse(cleanJson);
-  return parsed.qa_pairs || [];
+  const pairs = parsed.qa_pairs || [];
+  if (completion.__modelUsed) pairs.__modelUsed = completion.__modelUsed;
+  return pairs;
 }

@@ -172,7 +172,7 @@ function AuthenticatedLayout({ children }) {
                 src="/logo.png" 
                 alt="Enomai Logo" 
                 className="w-8 h-8 rounded-lg object-contain shrink-0"
-                onError={(e) => { e.target.style.display = 'none'; }}
+                onError={(e) => { e.currentTarget.style.display = 'none'; }}
               />
             )}
             <div className="flex flex-col min-w-0">
@@ -312,7 +312,7 @@ function AuthenticatedLayout({ children }) {
             src="/logo.png" 
             alt="Logo" 
             className="w-8 h-8 rounded-lg object-contain shrink-0" 
-            onError={(e) => { e.target.style.display = 'none'; }}
+            onError={(e) => { e.currentTarget.style.display = 'none'; }}
           />
         </header>
 
@@ -335,7 +335,7 @@ function UnauthenticatedLayout({ children }) {
             src="/logo.png" 
             alt="Logo" 
             className="w-8 h-8 rounded-lg object-contain shrink-0" 
-            onError={(e) => { e.target.style.display = 'none'; }}
+            onError={(e) => { e.currentTarget.style.display = 'none'; }}
           />
           <span className="font-extrabold text-sm tracking-tight bg-gradient-to-r from-slate-900 to-slate-600 dark:from-white dark:to-slate-400 bg-clip-text text-transparent">
             Enomai AIO Docs

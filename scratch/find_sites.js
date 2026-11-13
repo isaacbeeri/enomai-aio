@@ -22,7 +22,7 @@ for (const d of dirs) {
   if (fs.existsSync(logPath)) {
     try {
       const content = fs.readFileSync(logPath, 'utf8');
-      const matches = content.match(/https?:\/\/[a-zA-Z0-9\.\-]+(?:\.[a-zA-Z]{2,})[^\s"\'<>\\}]*/g) || [];
+      const matches = content.match(/https?:\/\/[a-zA-Z0-9.-]+(?:\.[a-zA-Z]{2,})[^\s"'<>\\}]*/g) || [];
       for (const m of matches) {
         try {
           const u = new URL(m);
@@ -30,9 +30,9 @@ for (const d of dirs) {
           if (!ignoreDomains.some(ig => host.includes(ig)) && host.includes('.')) {
             foundUrls.add(u.origin);
           }
-        } catch {}
+        } catch { /* ignore probe error */ }
       }
-    } catch {}
+    } catch { /* ignore probe error */ }
   }
 }
 

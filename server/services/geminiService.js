@@ -785,29 +785,33 @@ export function normalizeGoogleAuditResult(rawAudit, url, companyName, liveSigna
     if (primaryScore > 10) primaryScore = primaryScore / 10;
     primaryScore = Math.round(Math.min(9.8, Math.max(3.5, primaryScore)) * 10) / 10;
 
-    const matchEngineScore = (engAudit, offset) => {
+    const matchEngineScore = (engAudit) => {
+      if (!engAudit) return null;
       const engList = Array.isArray(engAudit?.parameters) ? engAudit.parameters : (Array.isArray(engAudit) ? engAudit : []);
       const engMatch = findMatchingParam(engList, def, idx);
       if (engMatch && !isNaN(parseFloat(engMatch.score))) {
         let s = parseFloat(engMatch.score);
         if (s > 10) s = s / 10;
-        return Math.round(Math.min(9.8, Math.max(3.5, s)) * 10) / 10;
+        return Math.round(Math.min(9.8, Math.max(1.0, s)) * 10) / 10;
       }
       const rawEngScores = engAudit?.google_parameter_scores || (engAudit && typeof engAudit === 'object' && !Array.isArray(engAudit) ? engAudit : null);
       if (rawEngScores && !isNaN(parseFloat(rawEngScores[def.id]))) {
         let s = parseFloat(rawEngScores[def.id]);
         if (s > 10) s = s / 10;
-        return Math.round(Math.min(9.8, Math.max(3.5, s)) * 10) / 10;
+        return Math.round(Math.min(9.8, Math.max(1.0, s)) * 10) / 10;
       }
-      return Math.round(Math.min(9.8, Math.max(3.5, (primaryScore * 0.7 + fallbackParam.score * 0.3) + offset)) * 10) / 10;
+      return null;
     };
 
-    const gScore = matchEngineScore(engineBreakdowns.gemini || rawAudit, 0.1);
-    const oScore = matchEngineScore(engineBreakdowns.openai, -0.1);
-    const cScore = matchEngineScore(engineBreakdowns.claude, 0.2);
-    const copScore = matchEngineScore(engineBreakdowns.copilot, -0.1);
+    const gScore = matchEngineScore(engineBreakdowns.gemini || rawAudit) ?? primaryScore;
+    const oScore = matchEngineScore(engineBreakdowns.openai);
+    const cScore = matchEngineScore(engineBreakdowns.claude);
+    const copScore = matchEngineScore(engineBreakdowns.copilot);
 
-    const consensusScore = Math.round(((gScore + oScore + cScore + copScore) / 4) * 10) / 10;
+    const validScores = [gScore, oScore, cScore, copScore].filter(s => typeof s === 'number' && !isNaN(s));
+    const consensusScore = validScores.length > 0
+      ? Math.round((validScores.reduce((a, b) => a + b, 0) / validScores.length) * 10) / 10
+      : primaryScore;
 
     // Validate LLM explanation against ground-truth DOM signals so no contradictory claim is ever shown
     const schemas = Array.isArray(liveSignals?.schemas) ? liveSignals.schemas : [];
@@ -936,7 +940,7 @@ function safeParseJson(rawText) {
   }
 }
 
-async function generateContentWithGeminiFallback(genAI, config, prompt, fallbackModels = ['gemini-2.5-flash', 'gemini-3.1-pro-preview']) {
+async function generateContentWithGeminiFallback(genAI, config, prompt, fallbackModels = ['gemini-2.5-flash', 'gemini-2.5-pro']) {
   let lastError = null;
   for (const modelName of fallbackModels) {
     try {
@@ -945,6 +949,9 @@ async function generateContentWithGeminiFallback(genAI, config, prompt, fallback
         model: modelName
       });
       const result = await model.generateContent(prompt);
+      if (result && typeof result === 'object') {
+        result.__modelUsed = modelName;
+      }
       return result;
     } catch (err) {
       lastError = err;
@@ -997,8 +1004,12 @@ export async function runGeminiGeoAudit(url, companyName, crawlingIssues = [], l
   5. Do NOT include any fake or unverified URLs from ${url}. ONLY reference working, well-known external URLs (e.g., schema.org, wikidata.org, google documentation) if examples are needed.
   `;
 
-  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-3.1-pro-preview']);
-  return safeParseJson(result.response.text());
+  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-2.5-pro']);
+  const parsed = safeParseJson(result.response.text());
+  if (parsed && typeof parsed === 'object' && result.__modelUsed) {
+    parsed.__modelUsed = result.__modelUsed;
+  }
+  return parsed;
 }
 
 export async function runGeminiGoogleAudit(url, companyName, liveSignals = {}, crawlingIssues = []) {
@@ -1046,16 +1057,16 @@ export async function runGeminiGoogleAudit(url, companyName, liveSignals = {}, c
   - Provide a summary_insight summarizing the domain's standing in Google's modern algorithm.
   `;
 
-  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-3.1-pro-preview']);
+  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-2.5-pro']);
   const parsed = safeParseJson(result.response.text());
   return normalizeGoogleAuditResult(parsed, url, companyName, liveSignals, crawlingIssues);
 }
 
-export async function generateGeminiQA(url, companyName, numQuestions, focusAreas, languages, exampleQuestions = []) {
+export async function generateGeminiQA(url, companyName, numQuestions, focusAreas = [], languages = ['english'], exampleQuestions = [], liveContext = {}) {
   const genAI = getGenAI();
   const config = {
     generationConfig: {
-      temperature: 0.7,
+      temperature: 0.45,
       responseMimeType: 'application/json',
       responseSchema: qaResponseSchema
     }
@@ -1063,27 +1074,54 @@ export async function generateGeminiQA(url, companyName, numQuestions, focusArea
 
   const language = languages[0] || 'english';
   const hasExample = exampleQuestions.length > 0;
+  const passages = Array.isArray(liveContext?.live_signals?.passages) ? liveContext.live_signals.passages : [];
+  const searchSnippets = Array.isArray(liveContext?.search_snippets) ? liveContext.search_snippets : [];
+
+  const evidenceLines = [
+    liveContext?.title ? `Page Title: ${liveContext.title}` : '',
+    liveContext?.description ? `Meta Description: ${liveContext.description}` : '',
+    liveContext?.live_signals?.aio_signals?.h1_text ? `Main H1: ${liveContext.live_signals.aio_signals.h1_text}` : '',
+    passages.length > 0
+      ? `Verified Domain Passages:\n${passages.slice(0, 10).map((p, i) => `[${i + 1}] (${p.url}): ${p.text}`).join('\n')}`
+      : '',
+    searchSnippets.length > 0
+      ? `Public Search Snippets:\n${searchSnippets.slice(0, 6).map((s, i) => `[S${i + 1}] (${s.link || url}): ${s.snippet}`).join('\n')}`
+      : '',
+    !passages.length && liveContext?.live_signals?.content_snippet
+      ? `Page Content Snippet: ${String(liveContext.live_signals.content_snippet).slice(0, 1400)}`
+      : ''
+  ].filter(Boolean).join('\n');
 
   const targetQuestionsBlock = hasExample ? `
   TARGET QUESTIONS:
   The user wants AI engines to cite their site when users ask these questions:
   ${exampleQuestions.map((q, i) => `  ${i + 1}. "${q}"`).join('\n')}
-  
-  Every Q&A generated must be a direct semantic variant or sub-question of these target queries, and the answers must contain specific factual details from ${url} that directly satisfy the query.
-  ` : `Focus Areas: ${focusAreas.join(', ')}`;
+
+  Every Q&A generated must directly address these target queries using only verified facts from ${url}.
+  ` : '';
+
+  const focusBlock = Array.isArray(focusAreas) && focusAreas.length > 0
+    ? `Focus Areas & Grounding Guidance:\n${focusAreas.join('\n')}`
+    : '';
 
   const prompt = `Generate ${numQuestions} high-quality, GEO-optimized Q&A pairs for the company "${companyName}" at website ${url} in ${language}.
   ${targetQuestionsBlock}
+  ${focusBlock}
 
-    Rules:
-  - Answers must be direct, citable, and 2-3 sentences long.
-  - CRITICAL LANGUAGE RULE: Both questions AND answers must be generated 100% in ${language}. If the website source text is in English and ${language} is Hebrew, you MUST translate and synthesize the facts into fluent, professional Hebrew. Never output English quotations or English phrases inside Hebrew Q&A outputs.
+  VERIFIED WEBSITE EVIDENCE (GROUND ALL FACTS HERE):
+  ${evidenceLines || `Domain: ${url} (${companyName})`}
+
+  Rules:
+  - Answers must be direct, citable, factual, and 2-3 sentences long. Never invent Stripe, SaaS, or unverified pricing boilerplate unless explicitly present in the website evidence above.
+  - CRITICAL LANGUAGE RULE: Both questions AND answers must be generated 100% in ${language}.
   - Return JSON matching the schema.
   `;
 
-  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-3.1-pro-preview']);
+  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-2.5-pro']);
   const parsed = safeParseJson(result.response.text());
-  return parsed.qa_pairs || [];
+  const pairs = parsed.qa_pairs || [];
+  if (result.__modelUsed) pairs.__modelUsed = result.__modelUsed;
+  return pairs;
 }
 
 export async function generateActionSolution(actionItem, url, companyName, context = {}) {
@@ -1154,7 +1192,7 @@ Your output must be structured JSON matching the schema:
 - placement_instructions: Simple, bulleted instructions for immediate deployment.
 `;
 
-  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-3.1-pro-preview']);
+  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-2.5-pro']);
   return safeParseJson(result.response.text());
 }
 
@@ -1184,7 +1222,7 @@ export async function validateGeminiQAPair(url, companyName, question, answer) {
   Answer: ${answer}
   `;
 
-  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-3.1-pro-preview']);
+  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-2.5-pro']);
   return safeParseJson(result.response.text());
 }
 
@@ -1214,6 +1252,6 @@ export async function checkEngineReferral(url, companyName, question) {
   If it references other companies/sites and ignores "${companyName}", set is_referring_target to false, list the referred entities, and generate an alert message explaining why the engine refers to competitors instead of "${companyName}".
   `;
 
-  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-3.1-pro-preview']);
+  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-2.5-pro']);
   return safeParseJson(result.response.text());
 }
