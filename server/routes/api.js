@@ -2096,12 +2096,16 @@ router.post('/keys/create', authenticateUser, async (req, res) => {
   }
 });
 
-// Billing: Status & plan pricing catalog
-router.get('/billing/status', authenticateUser, (req, res) => {
+// Billing: Status & plan pricing catalog (public, non-sensitive metadata)
+router.get('/billing/status', (req, res) => {
   const stripeConfigured = Boolean(process.env.STRIPE_SECRET_KEY);
   res.json({
+    checkout_enabled: stripeConfigured,
     stripe_configured: stripeConfigured,
     mode: stripeConfigured ? 'live' : 'beta_disabled',
+    message: stripeConfigured
+      ? 'Automated card checkout is active.'
+      : 'Automated card checkout is disabled during controlled beta. Workspace token top-ups and plan upgrades are provisioned directly upon request.',
     plans: {
       'tokens-5': { tokens: 5, amount_usd: 10 },
       'tokens-10': { tokens: 10, amount_usd: 15 },
