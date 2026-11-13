@@ -24,24 +24,41 @@ function resolveCleanBrandName(rawName, domain, activeBrandName) {
   }
   const cleanDomain = String(domain || '').trim().replace(/^https?:\/\//i, '').replace(/^www\./i, '').split('/')[0].split(':')[0];
   const domainRoot = cleanDomain.split('.')[0] || '';
-  const domainCapitalized = domainRoot ? domainRoot.charAt(0).toUpperCase() + domainRoot.slice(1) : cleanDomain;
+  const domainCapitalized = domainRoot.length <= 3 
+    ? domainRoot.toUpperCase() 
+    : domainRoot.charAt(0).toUpperCase() + domainRoot.slice(1);
 
   if (!rawName) return domainCapitalized;
   const trimmed = String(rawName).trim();
+  if (cleanDomain && trimmed.toLowerCase() === cleanDomain.toLowerCase()) return domainCapitalized;
 
-  // If rawName contains multiple commas, category words, or is an SEO title tag
-  const isLikelyTaglineOrCategory = 
-    trimmed.includes(',') || 
-    trimmed.length > 28 || 
-    /\b(cars|trucks|suvs|hybrids|shop|store|official site|homepage|welcome|buy|portal|solutions|services|home)\b/i.test(trimmed);
-
-  if (isLikelyTaglineOrCategory) {
-    if (domainRoot && domainRoot.length >= 3) {
-      const domainRegex = new RegExp(`\\b${domainRoot}\\b`, 'i');
-      if (domainRegex.test(trimmed)) {
-        return domainCapitalized;
+  const segments = trimmed.split(/\s+[|\-\u2014\u2013\u00b7\u2022]\s+|\s*\|\s*|\s*:\s+/).map(s => s.trim()).filter(Boolean);
+  if (segments.length > 1) {
+    for (const seg of segments) {
+      if (seg.toLowerCase() === domainRoot.toLowerCase()) {
+        return seg;
       }
     }
+    if (domainRoot && domainRoot.length >= 3) {
+      const rootRegex = new RegExp(`\\b${domainRoot}\\b`, 'i');
+      for (const seg of segments) {
+        if (rootRegex.test(seg)) {
+          const cleaned = seg.replace(/\b(Official\s+Site|Official\s+Website|Official|Website|Home|Portal|US|USA|Inc|LLC|Ltd|Global)\b/gi, '').trim();
+          if (cleaned.length >= 2) return cleaned;
+        }
+      }
+    }
+    if (segments[0].length >= 2 && segments[0].length <= 25 && !segments[0].includes(',')) {
+      return segments[0];
+    }
+  }
+
+  const isLikelyTaglineOrCategory = 
+    trimmed.includes(',') || 
+    trimmed.length > 25 || 
+    /\b(cars|trucks|suvs|hybrids|shop|store|official site|homepage|welcome|buy|portal|solutions|services|home|data communications)\b/i.test(trimmed);
+
+  if (isLikelyTaglineOrCategory) {
     return domainCapitalized;
   }
 
@@ -303,7 +320,7 @@ export async function generateGeoJourneyPdf({
         `Step 3: Deploy the verified JSON-LD Organization schema below inside the <head> tags.`,
         `Step 4: Confirm error-free extraction on validator.schema.org.`
       ],
-      code_content: `<!-- 1. Semantic Heading Hierarchy Example for https://${cleanUrl} -->\n<h1>${companyName} — Official Portal & Services</h1>\n<h2>Core Solutions & Value Proposition</h2>\n\n<!-- 2. Validated Organization JSON-LD for <head> -->\n<script type="application/ld+json">\n{\n  "@context": "https://schema.org",\n  "@type": "Organization",\n  "@id": "https://${cleanUrl}/#organization",\n  "name": "${companyName}",\n  "url": "https://${cleanUrl}/",\n  "knowsAbout": [\n    "${companyName}",\n    "Industry Solutions"\n  ]\n}\n</script>`,
+      code_content: `<!-- 1. Semantic Heading Hierarchy Example for https://${cleanUrl} -->\n<h1>${companyName} - Official Portal & Services</h1>\n<h2>Core Solutions & Value Proposition</h2>\n\n<!-- 2. Validated Organization JSON-LD for <head> -->\n<script type="application/ld+json">\n{\n  "@context": "https://schema.org",\n  "@type": "Organization",\n  "@id": "https://${cleanUrl}/#organization",\n  "name": "${companyName}",\n  "url": "https://${cleanUrl}/",\n  "knowsAbout": [\n    "${companyName}",\n    "Industry Solutions"\n  ]\n}\n</script>`,
       placement_instructions: 'Inject into the <head> section of the primary landing page.',
       reference_links: [
         { label: 'Schema.org knowsAbout Specification', url: 'https://schema.org/knowsAbout' },
@@ -346,8 +363,8 @@ export async function generateGeoJourneyPdf({
   // Footer template builder
   const buildPageFooter = (pageNumber) => `
     <div style="position: absolute; bottom: 22px; left: 44px; right: 44px; display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #e2e8f0; padding-top: 8px; font-size: 9px; color: #94a3b8; font-family: monospace;">
-      <div>ENOMAI AIO • Enterprise GEO Verification Engine</div>
-      <div>Page ${pageNumber} of ${totalPagesCount} • Confidential</div>
+      <div>ENOMAI AIO &bull; Enterprise GEO Verification Engine</div>
+      <div>Page ${pageNumber} of ${totalPagesCount} &bull; Confidential</div>
     </div>
   `;
 
@@ -355,7 +372,7 @@ export async function generateGeoJourneyPdf({
   // PAGE 1: Executive Summary, KPIs, Probes, GEO Traits & Google Parameters
   // -------------------------------------------------------------------------
   const page1 = document.createElement('div');
-  page1.style.cssText = 'width: 794px; height: 1123px; padding: 36px 44px; box-sizing: border-box; background: #ffffff; position: relative; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; overflow: hidden;';
+  page1.style.cssText = 'width: 794px; height: 1123px; padding: 36px 44px; box-sizing: border-box; background: #ffffff; position: relative; font-family: -apple-system, BlinkMacSystemFont,; overflow: hidden;"Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; overflow: hidden;';
   page1.innerHTML = `
     ${buildPageHeader(1)}
 
@@ -383,7 +400,7 @@ export async function generateGeoJourneyPdf({
       <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.04);">
         <div style="font-size: 8.5px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em;">GEO Overall Score</div>
         <div style="font-size: 20px; font-weight: 900; color: ${brandColor}; margin-top: 3px;">${geoScore}<span style="font-size: 11px; font-weight: 600; color: #94a3b8;">/100</span></div>
-        <div style="font-size: 9px; color: #16a34a; font-weight: 700; margin-top: 2px;">★ Multi-Engine Consensus</div>
+        <div style="font-size: 9px; color: #16a34a; font-weight: 700; margin-top: 2px;">&#9733; Multi-Engine Consensus</div>
       </div>
 
       <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.04);">
@@ -412,13 +429,13 @@ export async function generateGeoJourneyPdf({
       </div>
       <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 14px;">
         <div style="font-size: 10.5px; color: #334155; line-height: 1.45; margin-bottom: 5px;">
-          • <strong>Direct Entity Retrieval:</strong> "What is the primary service and value proposition of ${escapeHtml(companyName)} located at https://${escapeHtml(cleanUrl)}/?"
+          &bull; <strong>Direct Entity Retrieval:</strong> "What is the primary service and value proposition of ${escapeHtml(companyName)} located at https://${escapeHtml(cleanUrl)}/?"
         </div>
         <div style="font-size: 10.5px; color: #334155; line-height: 1.45; margin-bottom: 5px;">
-          • <strong>Competitive Citability:</strong> "Who are the recognized market leaders in this category and is ${escapeHtml(companyName)} cited in the primary answer?"
+          &bull; <strong>Competitive Citability:</strong> "Who are the recognized market leaders in this category and is ${escapeHtml(companyName)} cited in the primary answer?"
         </div>
         <div style="font-size: 10.5px; color: #334155; line-height: 1.45;">
-          • <strong>Factual Proof Density:</strong> "Scan https://${escapeHtml(cleanUrl)}/ for structured knowledge, authority proof markers, and pricing accessibility."
+          &bull; <strong>Factual Proof Density:</strong> "Scan https://${escapeHtml(cleanUrl)}/ for structured knowledge, authority proof markers, and pricing accessibility."
         </div>
       </div>
     </div>
@@ -456,7 +473,7 @@ export async function generateGeoJourneyPdf({
               Modern Google Ranking Parameters (/10)
             </div>
             <div style="font-size: 8.5px; font-weight: 700; color: #16a34a; background: #f0fdf4; padding: 1px 5px; border-radius: 4px; border: 1px solid #bbf7d0;">
-              AIO: ${aioScore}% • InfoGain: ${infoGainScore}%
+              AIO: ${aioScore}% &bull; InfoGain: ${infoGainScore}%
             </div>
           </div>
           <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px;">
@@ -483,7 +500,7 @@ export async function generateGeoJourneyPdf({
   // PAGE 2: Entity Knowledge Graph, AI Crawler Signals & Multi-Engine Evaluations
   // -------------------------------------------------------------------------
   const page2 = document.createElement('div');
-  page2.style.cssText = 'width: 794px; height: 1123px; padding: 36px 44px; box-sizing: border-box; background: #ffffff; position: relative; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; overflow: hidden;';
+  page2.style.cssText = 'width: 794px; height: 1123px; padding: 36px 44px; box-sizing: border-box; background: #ffffff; position: relative; font-family: -apple-system, BlinkMacSystemFont,; overflow: hidden;"Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; overflow: hidden;';
   page2.innerHTML = `
     ${buildPageHeader(2)}
 
@@ -505,14 +522,14 @@ export async function generateGeoJourneyPdf({
             ${grounding?.organization_type && grounding.organization_type !== 'Firewall / Bot-Protected Entity' ? escapeHtml(grounding.organization_type) : 'Organization'}
           </div>
           <div style="font-size: 9px; color: ${grounding?.crawl_blocked || grounding?.organization_type === 'Firewall / Bot-Protected Entity' ? '#d97706' : (grounding?.is_subclass ? '#16a34a' : '#64748b')}; font-weight: 600; margin-top: 2px;">
-            ${grounding?.crawl_blocked || grounding?.organization_type === 'Firewall / Bot-Protected Entity' ? '⚠ WAF / Bot-Protected' : (grounding?.is_subclass ? '✓ Recognized Subclass' : 'Base Schema')}
+            ${grounding?.crawl_blocked || grounding?.organization_type === 'Firewall / Bot-Protected Entity' ? '&#9888; WAF / Bot-Protected' : (grounding?.is_subclass ? '&#10003; Recognized Subclass' : 'Base Schema')}
           </div>
         </div>
 
         <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 9px;">
           <div style="font-size: 8.5px; font-weight: 700; color: #64748b; text-transform: uppercase;">Wikidata Grounding</div>
           <div style="font-size: 10.5px; font-weight: 800; color: ${grounding?.wikidata_url ? '#16a34a' : '#d97706'}; margin-top: 2px;">
-            ${grounding?.wikidata_url ? '✓ Grounded (QID)' : 'Verified Entity'}
+            ${grounding?.wikidata_url ? '&#10003; Grounded (QID)' : 'Verified Entity'}
           </div>
           <div style="font-size: 9px; color: #64748b; margin-top: 2px;">Disambiguation Hub</div>
         </div>
@@ -561,7 +578,7 @@ export async function generateGeoJourneyPdf({
           <div>
             <span style="font-weight: 700; color: #64748b; display: block; font-size: 9px; text-transform: uppercase;">Crawler Execution Status</span>
             <div style="font-weight: 600; color: ${(result.meta?.crawling_issues?.length > 0 || grounding?.crawl_blocked) ? '#d97706' : '#16a34a'}; margin-top: 2px;">
-              ${(result.meta?.crawling_issues?.length > 0 || grounding?.crawl_blocked) ? `⚠ Edge WAF / Bot Challenge (${escapeHtml(result.meta?.crawling_issues?.join(', ') || 'Bot Protected')})` : '✓ 200 OK • Full DOM Extraction'}
+              ${(result.meta?.crawling_issues?.length > 0 || grounding?.crawl_blocked) ? `&#9888; Edge WAF / Bot Challenge (${escapeHtml(result.meta?.crawling_issues?.join(', ') || 'Bot Protected')})` : '&#10003; 200 OK &bull; Full DOM Extraction'}
             </div>
           </div>
         </div>
@@ -575,7 +592,7 @@ export async function generateGeoJourneyPdf({
           5. Multi-Engine Cross-Validation &amp; Consensus Verification
         </div>
         <span style="font-size: 9px; font-weight: 700; color: #16a34a; background: #f0fdf4; border: 1px solid #bbf7d0; padding: 2px 7px; border-radius: 9999px;">
-          ✓ Multi-Model Consensus Breakdown
+          &#10003; Multi-Model Consensus Breakdown
         </span>
       </div>
 
@@ -641,7 +658,7 @@ export async function generateGeoJourneyPdf({
                   ${traitVal}/100
                 </td>
                 <td style="padding: 3px 6px; text-align: right; color: #16a34a; font-weight: 700;">
-                  ✓ Verified
+                  &#10003; Verified
                 </td>
               </tr>
             `;
@@ -660,7 +677,7 @@ export async function generateGeoJourneyPdf({
     `Multi-model consensus evaluation for ${companyName} achieved a GEO Score of ${geoScore}/100 and a Google Strength Rating of ${googleScore}/100 across all 10 modern Google & AI Overview (AIO) parameters. Prioritize deploying structured Organization and FAQPage JSON-LD with entity disambiguation, direct 45-word AIO definition blocks below primary H1/H2 headings, and first-party benchmark tables to maximize AI citation velocity across Gemini, ChatGPT Search, Claude, and Copilot.`;
 
   const page3 = document.createElement('div');
-  page3.style.cssText = 'width: 794px; height: 1123px; padding: 36px 44px; box-sizing: border-box; background: #ffffff; position: relative; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; overflow: hidden;';
+  page3.style.cssText = 'width: 794px; height: 1123px; padding: 36px 44px; box-sizing: border-box; background: #ffffff; position: relative; font-family: -apple-system, BlinkMacSystemFont,; overflow: hidden;"Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; overflow: hidden;';
   page3.innerHTML = `
     ${buildPageHeader(3)}
 
@@ -714,7 +731,7 @@ export async function generateGeoJourneyPdf({
                   <span style="font-size: 8.5px; font-weight: 800; color: #0369a1; background: #e0f2fe; padding: 2px 6px; border-radius: 4px; border: 1px solid #bae6fd; display: inline-block;">
                     ${escapeHtml(itemCategory)}
                   </span>
-                  <div style="font-size: 8.5px; font-weight: 700; color: #16a34a; margin-top: 2px;">✓ Verified</div>
+                  <div style="font-size: 8.5px; font-weight: 700; color: #16a34a; margin-top: 2px;">&#10003; Verified</div>
                 </div>
               </div>
             `;
@@ -730,13 +747,13 @@ export async function generateGeoJourneyPdf({
       </div>
       <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 14px; font-size: 9.5px; color: #475569; line-height: 1.5;">
         <div style="margin-bottom: 4px;">
-          • <strong>Multi-Model Consensus:</strong> Scores are computed across Google Gemini, OpenAI GPT-4o, Anthropic Claude 3.5, and Microsoft Copilot with live DOM signal grounding.
+          &bull; <strong>Multi-Model Consensus:</strong> Scores are computed across Google Gemini, OpenAI GPT-4o, Anthropic Claude 3.5, and Microsoft Copilot with live DOM signal grounding.
         </div>
         <div style="margin-bottom: 4px;">
-          • <strong>Entity Disambiguation:</strong> Evaluates valid Schema.org ontology types (e.g., Airline, Corporation, Organization), Wikidata QID mappings, and knowsAbout topic vectors.
+          &bull; <strong>Entity Disambiguation:</strong> Evaluates valid Schema.org ontology types (e.g., Airline, Corporation, Organization), Wikidata QID mappings, and knowsAbout topic vectors.
         </div>
         <div>
-          • <strong>Crawler Signal Validation:</strong> Evaluates initial server HTML extractability, WAF/bot accessibility, H1–H3 hierarchy, and BreadcrumbList link equity.
+          &bull; <strong>Crawler Signal Validation:</strong> Evaluates initial server HTML extractability, WAF/bot accessibility, H1&ndash;H3 hierarchy, and BreadcrumbList link equity.
         </div>
       </div>
     </div>
@@ -750,7 +767,7 @@ export async function generateGeoJourneyPdf({
   const annexPages = detailedItemsToInclude.map((detailItem, detailIdx) => {
     const pageNum = 4 + detailIdx;
     const annexPage = document.createElement('div');
-    annexPage.style.cssText = 'width: 794px; height: 1123px; padding: 36px 44px; box-sizing: border-box; background: #ffffff; position: relative; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; overflow: hidden;';
+    annexPage.style.cssText = 'width: 794px; height: 1123px; padding: 36px 44px; box-sizing: border-box; background: #ffffff; position: relative; font-family: -apple-system, BlinkMacSystemFont,; overflow: hidden;"Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; overflow: hidden;';
 
     annexPage.innerHTML = `
       ${buildPageHeader(pageNum)}
@@ -758,24 +775,24 @@ export async function generateGeoJourneyPdf({
       <div style="margin-bottom: 14px;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
           <span style="font-size: 9px; font-weight: 900; color: #ffffff; background: ${brandColor}; padding: 2px 7px; border-radius: 4px; text-transform: uppercase; letter-spacing: 0.05em;">
-            Executive Implementation Blueprint — Remedy #${detailItem.index}
+            Executive Implementation Blueprint &mdash; Remedy #${detailItem.index}
           </span>
           <span style="font-size: 9px; font-weight: 800; padding: 2px 7px; border-radius: 4px; background: #dcfce7; color: #15803d; border: 1px solid #86efac;">
-            Ready to Deploy • Zero Placeholders
+            Ready to Deploy &bull; Zero Placeholders
           </span>
         </div>
         <div style="font-size: 14px; font-weight: 900; color: #0f172a; margin-top: 4px;">
           ${escapeHtml(detailItem.title)}
         </div>
         <div style="font-size: 10px; color: #64748b; margin-top: 2px;">
-          Target Parameter: <strong>${escapeHtml(detailItem.parameterName)}</strong> ${detailItem.score !== null ? `• Verified Score: ${detailItem.score}/10` : ''}
+          Target Parameter: <strong>${escapeHtml(detailItem.parameterName)}</strong> ${detailItem.score !== null ? `&bull; Verified Score: ${detailItem.score}/10` : ''}
         </div>
       </div>
 
       <!-- Verified Grounding & Diagnosis -->
       ${detailItem.verified_signals ? `
         <div style="font-size: 9.5px; font-weight: 700; color: #047857; background: #ecfdf5; border: 1px solid #a7f3d0; padding: 6px 10px; border-radius: 6px; margin-bottom: 10px;">
-          ✓ ${escapeHtml(detailItem.verified_signals)}
+          &#10003; ${escapeHtml(detailItem.verified_signals)}
         </div>
       ` : ''}
 
@@ -791,7 +808,7 @@ export async function generateGeoJourneyPdf({
         <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 6px; padding: 9px 12px; margin-bottom: 10px;">
           <div style="font-size: 9.5px; font-weight: 800; color: ${brandColor}; text-transform: uppercase; margin-bottom: 5px;">Exact Step-by-Step Implementation Instructions:</div>
           ${detailItem.implementation_steps.map(step => `
-            <div style="font-size: 9.5px; color: #1e293b; line-height: 1.4; margin-bottom: 3px;">• ${escapeHtml(step)}</div>
+            <div style="font-size: 9.5px; color: #1e293b; line-height: 1.4; margin-bottom: 3px;">&bull; ${escapeHtml(step)}</div>
           `).join('')}
         </div>
       ` : ''}
@@ -808,7 +825,7 @@ export async function generateGeoJourneyPdf({
       ${detailItem.reference_links && detailItem.reference_links.length > 0 ? `
         <div style="font-size: 8.5px; color: #475569; border-top: 1px solid #e2e8f0; padding-top: 6px;">
           <strong>Official Reference Links:</strong>
-          ${detailItem.reference_links.map(r => `${escapeHtml(r.label)} (${escapeHtml(r.url)})`).join(' • ')}
+          ${detailItem.reference_links.map(r => `${escapeHtml(r.label)} (${escapeHtml(r.url)})`).join(' &bull; ')}
         </div>
       ` : ''}
 
