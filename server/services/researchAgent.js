@@ -86,7 +86,7 @@ As user discovery continues shifting from traditional ten-blue-link SERPs toward
 
 ## Key Research Discoveries
 ${discoveriesList}
-* **Quantitative Proof Density Premium**: Pages combining concise 45-word definition blocks with verifiable first-party statistics and authoritative outbound citations achieve up to a **35%–42% lift** in RAG passage selection probability compared to unstructured promotional copy.
+* **Empirical Citation & Statistics Uplift (KDD 2024 Benchmark)**: According to the Princeton/Georgia Tech/IIT Delhi study (Aggarwal et al., KDD 2024, *arXiv:2311.09738*), adding authoritative citations and quantitative statistics improves generative visibility by up to **40%**. Live AI synthesis was offline for this view; retrieved primary sources appear below.
 * **Knowledge Graph Disambiguation**: Explicit \`Schema.org\` JSON-LD \`@graph\` architectures linking \`Organization\`, \`WebSite\`, \`FAQPage\`, and \`BreadcrumbList\` entities with Wikidata QIDs (\`sameAs\`) and \`knowsAbout\` vectors significantly reduce LLM entity hallucination rates.
 
 ## Comparative Engine Mechanics
@@ -103,7 +103,7 @@ ${discoveriesList}
 3. **Publish First-Party Quantitative Benchmarks**: Replace generic marketing adjectives with structured HTML \`<table>\` comparisons, dated methodology notes, and verifiable metrics to maximize Information Gain scores.
 4. **Ensure Zero-Barrier AI Crawler Access**: Whitelist verified retrieval user-agents (\`OAI-SearchBot\`, \`GPTBot\`, \`ClaudeBot\`, \`PerplexityBot\`, \`Google-Extended\`) in \`/robots.txt\` and serve all core copy and navigation links in initial server-rendered or static HTML.
 
-## Verified Citations
+## Retrieved Search Sources (Serper — Offline Draft Mode)
 ${citationsList}
 `;
 
@@ -263,7 +263,7 @@ Return a strict JSON output matching this schema:
   if (geminiKey) {
     try {
       const genAI = new GoogleGenerativeAI(geminiKey);
-      const geminiModels = ['gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-3.1-pro-preview'];
+      const geminiModels = ['gemini-2.5-flash', 'gemini-2.5-pro'];
       for (const modelName of geminiModels) {
         try {
           console.log(`[RESEARCH AGENT] Trying Gemini model ${modelName}...`);
@@ -346,7 +346,7 @@ Return a strict JSON output matching this schema:
       const anthropicModule = await import('@anthropic-ai/sdk');
       const Anthropic = anthropicModule.default || anthropicModule.Anthropic || anthropicModule;
       const anthropic = new Anthropic({ apiKey: anthropicKey });
-      const claudeModels = ['claude-3-5-sonnet-20241022', 'claude-3-5-sonnet-20240620', 'claude-3-haiku-20240307'];
+      const claudeModels = ['claude-sonnet-5-5', 'claude-sonnet-4-6', 'claude-haiku-5-5'];
       for (const modelName of claudeModels) {
         try {
           console.log(`[RESEARCH AGENT] Trying Anthropic model ${modelName}...`);

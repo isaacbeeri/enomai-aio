@@ -95,7 +95,7 @@ export default function AboutUs() {
                     <td className="p-3 text-center text-rose-400">✗</td>
                   </tr>
                   <tr className="hover:bg-slate-800/30 transition-colors">
-                    <td className="p-3 font-medium text-slate-200">Multi-LLM Coverage (Gemini, ChatGPT, Claude, Copilot, Perplexity)</td>
+                    <td className="p-3 font-medium text-slate-200">Multi-LLM Coverage (Gemini, ChatGPT, Claude, Copilot Benchmark)</td>
                     <td className="p-3 text-center font-bold text-emerald-400 bg-emerald-950/10 border-x border-emerald-500/20">✓</td>
                     <td className="p-3 text-center text-rose-400">✗</td>
                     <td className="p-3 text-center text-emerald-400">✓</td>

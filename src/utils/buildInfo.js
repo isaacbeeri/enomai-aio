@@ -1,4 +1,4 @@
-﻿// Build info stamped at bundle time by Vite define
+// Build info stamped at bundle time by Vite define
 export const BUILD_TIMESTAMP = typeof __BUILD_TIMESTAMP__ !== 'undefined'
   ? __BUILD_TIMESTAMP__
   : new Date().toISOString();

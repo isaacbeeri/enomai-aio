@@ -130,7 +130,7 @@ export default function Home() {
       {/* Footer */}
       <footer role="contentinfo" className="w-full mt-12 pt-8 pb-4 border-t border-slate-200/50 dark:border-white/5 flex flex-col md:flex-row items-center justify-between gap-4 relative z-10">
         <div className="flex items-center gap-2">
-          <img src="/logo.png" alt="Logo" className="w-6 h-6 rounded object-contain shrink-0" onError={(e) => { e.target.style.display = 'none'; }} />
+          <img src="/logo.png" alt="Logo" className="w-6 h-6 rounded object-contain shrink-0" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
           <span className="text-xs font-bold text-slate-800 dark:text-slate-200">Enomai AIO</span>
         </div>
 

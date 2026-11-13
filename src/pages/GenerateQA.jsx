@@ -42,6 +42,8 @@ export default function GenerateQA() {
   const [editingId, setEditingId] = useState(null);
   const [skippedQuestions, setSkippedQuestions] = useState([]);
   const [editQuestion, setEditQuestion] = useState('');
+  const [editAnswer, setEditAnswer] = useState('');
+  const [domainFilterOnly, setDomainFilterOnly] = useState(true);
   const [error, setError] = useState('');
   const [downloadingPdf, setDownloadingPdf] = useState(false);
 
@@ -59,7 +61,11 @@ export default function GenerateQA() {
   const [validationSubStep, setValidationSubStep] = useState(0);
 
   useEffect(() => {
-    fetchSavedQas();
+    const savedActiveUrl = sessionStorage.getItem('qa_active_url') || '';
+    if (savedActiveUrl && !url) {
+      setUrl(savedActiveUrl);
+    }
+    fetchSavedQas(savedActiveUrl || url, domainFilterOnly);
   }, []);
 
   useEffect(() => {
@@ -143,31 +149,29 @@ export default function GenerateQA() {
 
 
 
-  const fetchSavedQas = async () => {
+  const fetchSavedQas = async (targetUrl = url, filterByDomain = domainFilterOnly) => {
     const token = localStorage.getItem('geo_token');
     try {
-      const res = await fetch('/api/qa/list', {
+      const cleaned = (targetUrl || '').trim();
+      if (filterByDomain && !cleaned) {
+        setQas([]);
+        return;
+      }
+      const query = filterByDomain && cleaned ? `?website_url=${encodeURIComponent(cleaned)}` : '';
+      const res = await fetch(`/api/qa/list${query}`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
-      const data = await res.json();
       if (res.ok) {
-        setQas(data);
-        if (Array.isArray(data) && data.length > 0 && !url) {
-          const firstSite = data[0].website_url;
-          if (firstSite) {
-            const cleanD = extractCleanDomain(firstSite);
-            const derivedName = cleanD ? (cleanD.split('.')[0].charAt(0).toUpperCase() + cleanD.split('.')[0].slice(1)) : '';
-            setCompanyName(derivedName);
-            setTargetLogo(`https://www.google.com/s2/favicons?domain=${cleanD}&sz=128`);
-          }
-        }
+        const data = await res.json();
+        const items = Array.isArray(data) ? data : (data.qas || []);
+        setQas(items);
       }
     } catch (err) {
-      console.error('Failed to fetch Q&As:', err.message);
+      console.error('Failed to fetch Q&As', err);
     }
   };
 
-  const handleAddQuery = () => {
+    const handleAddQuery = () => {
     setTargetQueries([...targetQueries, '']);
   };
 
@@ -196,6 +200,9 @@ export default function GenerateQA() {
     setLoading(true);
     setQas([]);
     setError('');
+    if (url && url.trim()) {
+      sessionStorage.setItem('qa_active_url', url.trim());
+    }
 
     const cleanDomain = extractCleanDomain(url);
     const initialLogo = `https://www.google.com/s2/favicons?domain=${cleanDomain}&sz=128`;
@@ -282,14 +289,39 @@ export default function GenerateQA() {
   };
 
   const saveEdit = async (id) => {
-    const updated = qas.map(q => {
-      if (q.id === id) {
-        return { ...q, question: editQuestion, answer: editAnswer };
+    const token = localStorage.getItem('geo_token');
+    setError('');
+    try {
+      const res = await fetch(`/api/qa/update/${id}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ question: editQuestion, answer: editAnswer })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error || 'Failed to save Q&A edit.');
+        return;
       }
-      return q;
-    });
-    setQas(updated);
-    setEditingId(null);
+      const savedRow = data.qa || data;
+      const updated = qas.map(q => {
+        if (q.id === id) {
+          return {
+            ...q,
+            ...savedRow,
+            question: savedRow.question || editQuestion,
+            answer: savedRow.answer || editAnswer
+          };
+        }
+        return q;
+      });
+      setQas(updated);
+      setEditingId(null);
+    } catch (err) {
+      setError(err.message || 'Network error while saving Q&A edit.');
+    }
   };
 
   const handleDelete = async (id) => {
@@ -307,11 +339,20 @@ export default function GenerateQA() {
     }
   };
 
+  const getVerifiedQas = (list) => (Array.isArray(list) ? list : []).filter(
+    q => q.validated === true || q.validated === 1 || q.grounding_status === 'site_grounded' || q.grounding_status === 'search_cited'
+  );
+
   const handleExportSchema = () => {
+    const verifiedQas = getVerifiedQas(qas);
+    if (verifiedQas.length === 0) {
+      setError('FAQPage JSON-LD export requires at least one verified or site-grounded Q&A pair. Extractive or unverified drafts are excluded from schema output.');
+      return;
+    }
     const faqSchema = {
       "@context": "https://schema.org",
       "@type": "FAQPage",
-      "mainEntity": qas.map(q => ({
+      "mainEntity": verifiedQas.map(q => ({
         "@type": "Question",
         "name": q.question,
         "acceptedAnswer": {
@@ -376,7 +417,7 @@ export default function GenerateQA() {
       </div>
 
       <div className="grid lg:grid-cols-12 gap-8">
-        <div className="lg:col-span-4 space-y-6">
+        <div className="lg:col-span-4 min-w-0 space-y-6">
           <div className="glass-panel rounded-2xl p-6">
             <h3 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider mb-4">
               Workspace Parameters
@@ -451,7 +492,7 @@ export default function GenerateQA() {
               </div>
 
               <div>
-                <div className="flex justify-between items-center mb-2">
+                <div className="flex flex-wrap justify-between items-center gap-2 mb-2">
                   <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase">
                     Target Semantic Queries
                   </label>
@@ -466,13 +507,13 @@ export default function GenerateQA() {
                 
                 <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
                   {targetQueries.map((q, idx) => (
-                    <div key={idx} className="flex gap-2">
+                    <div key={idx} className="flex gap-2 min-w-0">
                       <input
                         type="text"
                         value={q}
                         onChange={(e) => handleQueryChange(idx, e.target.value)}
                         placeholder={`e.g. how does ${url || 'brand'} scale?`}
-                        className="flex-1 bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-white/10 rounded-xl py-2 px-3 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:border-primary"
+                        className="flex-1 min-w-0 bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-white/10 rounded-xl py-2 px-3 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:border-primary"
                       />
                       {targetQueries.length > 1 && (
                         <button
@@ -526,12 +567,12 @@ export default function GenerateQA() {
           </div>
         </div>
 
-        <div className="lg:col-span-8 space-y-6">
+        <div className="lg:col-span-8 min-w-0 space-y-6">
           {qas.length > 0 && (
             <div className="space-y-4">
               {/* Reviewed Company Brand Header */}
               <div className="glass-panel rounded-2xl p-5 border-l-4 border-l-primary flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-md">
-                <div className="flex items-center gap-3.5">
+                <div className="flex items-center gap-3.5 min-w-0 flex-1">
                   <div className="w-14 h-14 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 p-2 shadow-sm flex items-center justify-center overflow-hidden shrink-0">
                     <CompanyLogo
                       url={url || qas[0]?.website_url || ''}
@@ -541,7 +582,7 @@ export default function GenerateQA() {
                       className="w-10 h-10 object-contain"
                     />
                   </div>
-                  <div>
+                  <div className="min-w-0 flex-1">
                     <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
                       Reviewed Website
                     </span>
@@ -553,20 +594,31 @@ export default function GenerateQA() {
                 </div>
                 <div className="text-right shrink-0">
                   <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-3 py-1 rounded-full">
-                    {qas.length} Verified Pairs
+                    {getVerifiedQas(qas).length} Verified / {qas.length} Total Pairs
                   </span>
                 </div>
               </div>
 
-              <div className="glass-panel rounded-2xl p-4 flex items-center justify-between">
+              <div className="glass-panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
                 <span className="text-xs text-slate-500 dark:text-slate-400 font-semibold">{qas.length} generated pairs</span>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <button
+                type="button"
+                onClick={() => {
+                  const next = !domainFilterOnly;
+                  setDomainFilterOnly(next);
+                  fetchSavedQas(url, next);
+                }}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer"
+              >
+                {domainFilterOnly ? 'Scope: Current Domain' : 'Scope: All Domains'}
+              </button>
+              <button
                     onClick={handleExportSchema}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-white/5 text-xs text-slate-600 dark:text-slate-300 hover:text-primary transition-colors"
                   >
                     <FileCode className="w-3.5 h-3.5" />
-                    <span>FAQ Schema</span>
+                    <span>Verified FAQ Schema ({getVerifiedQas(qas).length})</span>
                   </button>
                   <button
                     onClick={handleExportText}
@@ -675,13 +727,17 @@ export default function GenerateQA() {
                   <div key={qa.id} className="glass-panel rounded-2xl p-6 space-y-4 hover:border-slate-300/50 dark:hover:border-white/10 transition-colors relative group">
                     <div className="flex justify-between items-center">
                       <div className="flex items-center gap-2">
-                        {(qa.validated !== false && qa.validated !== 0) ? (
+                        {(qa.validated === true || qa.validated === 1) ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[10px] font-bold">
-                            <CheckCircle2 className="w-3 h-3" /> Factual & Cited
+                            <CheckCircle2 className="w-3 h-3" /> {qa.source_quote || qa.grounding_status === 'site_grounded' ? 'Grounded & Cited' : 'AI Verified'}
+                          </span>
+                        ) : qa.grounding_status === 'extractive_draft' ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-600 dark:text-indigo-400 text-[10px] font-bold">
+                            <AlertCircle className="w-3 h-3" /> Extractive Draft (Unverified)
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 text-[10px] font-bold">
-                            <AlertCircle className="w-3 h-3" /> Unverified
+                            <AlertCircle className="w-3 h-3" /> Unverified Draft
                           </span>
                         )}
                         <span className="text-[10px] text-slate-550 dark:text-slate-400 font-semibold tracking-wider uppercase bg-slate-100 dark:bg-slate-900 px-2 py-0.5 rounded-lg border border-slate-200 dark:border-white/5">
@@ -744,6 +800,20 @@ export default function GenerateQA() {
                       </div>
                     </div>
 
+                    {(qa.source_url || qa.source_quote) && (
+                      <div className="p-2.5 rounded-lg bg-slate-100/80 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 text-[11px] space-y-1">
+                        {qa.source_url && (
+                          <div className="font-mono text-[10px] text-primary truncate">
+                            Source: {qa.source_url}
+                          </div>
+                        )}
+                        {qa.source_quote && (
+                          <blockquote className="text-slate-600 dark:text-slate-300 italic border-l-2 border-primary/40 pl-2">
+                            "{qa.source_quote}"
+                          </blockquote>
+                        )}
+                      </div>
+                    )}
                     {qa.validation_note && (
                       <div className="text-[10px] text-slate-500 bg-slate-50 dark:bg-slate-900/60 p-3 rounded-xl border border-slate-200 dark:border-white/5 flex gap-2">
                         <span className="font-bold text-slate-400 shrink-0">Validation Notes:</span>

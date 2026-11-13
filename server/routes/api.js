@@ -2,7 +2,7 @@ import express from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { GoogleGenerativeAI } from '@google/generative-ai';
-import { dbRun, dbAll, dbGet } from '../db.js';
+import { dbRun, dbAll, dbGet, deductTokenAtomic, refundTokenAtomic } from '../db.js';
 import { scrapeWebsiteMeta } from '../scraper.js';
 import { runGeminiGeoAudit, runGeminiGoogleAudit, normalizeGoogleAuditResult, CANONICAL_GOOGLE_PARAMETERS, generateGeminiQA, generateActionSolution, validateGeminiQAPair, checkEngineReferral, resolveBrandProfileContext, resolveSafeSchemaOrgType } from '../services/geminiService.js';
 import { runOpenAIGeoAudit, runOpenAIGoogleAudit, runOpenAICrossEngineAudit, validateQAPair, checkOpenAIEngineReferral, generateOpenAIActionSolution } from '../services/openaiService.js';
@@ -63,63 +63,25 @@ async function runSimulatedEngineAudit(engineName, url, companyName, crawlingIss
   let baseTopical = Math.max(2.0, Math.min(9.6, 4.8 - (thinContentPen * 0.5) + (entityScore * 0.32) + (hasWikidata ? 0.8 : 0)));
   let baseBrand = Math.max(2.0, Math.min(9.6, 4.2 - (thinContentPen * 0.3) + (entityScore * 0.35) + (hasWikipedia ? 0.8 : 0) + (hasWikidata ? 0.5 : 0)));
 
-  // Realistic engine retrieval algorithmic adjustments
-  let adj = { tech: 0, content: 0, semantic: 0, topical: 0, brand: 0, googleOffset: 0 };
-  if (engineName.includes('Gemini')) {
-    adj = { tech: 0.1, content: -0.1, semantic: 0.3, topical: 0.1, brand: 0.2, googleOffset: 0.1 };
-  } else if (engineName.includes('GPT') || engineName.includes('OpenAI')) {
-    adj = { tech: -0.1, content: 0.3, semantic: 0.1, topical: 0.2, brand: -0.1, googleOffset: -0.1 };
-  } else if (engineName.includes('Claude')) {
-    adj = { tech: 0.2, content: 0.1, semantic: 0.2, topical: 0.2, brand: -0.2, googleOffset: 0.2 };
-  } else if (engineName.includes('Copilot')) {
-    adj = { tech: 0.3, content: 0.1, semantic: -0.1, topical: -0.1, brand: 0.1, googleOffset: -0.1 };
-  }
-
+  // Deterministic DOM-signal benchmark with zero synthetic engine offsets
   const baseGoogleAudit = normalizeGoogleAuditResult(null, url, companyName, liveSignals, crawlingIssues);
   const fallbackGoogleParamScores = {};
   baseGoogleAudit.parameters.forEach(p => {
-    fallbackGoogleParamScores[p.id] = Math.round(Math.min(9.8, Math.max(4.0, p.score + adj.googleOffset)) * 10) / 10;
+    fallbackGoogleParamScores[p.id] = Math.round(Math.min(9.8, Math.max(2.0, p.score)) * 10) / 10;
   });
 
   const signalFallback = {
     trait_scores: {
-      technical_accessibility: Math.round(Math.min(9.8, Math.max(4.0, baseTech + adj.tech)) * 10) / 10,
-      content_snippability: Math.round(Math.min(9.8, Math.max(4.0, baseContent + adj.content)) * 10) / 10,
-      semantic_relevance: Math.round(Math.min(9.8, Math.max(4.0, baseSemantic + adj.semantic)) * 10) / 10,
-      topical_authority: Math.round(Math.min(9.8, Math.max(4.0, baseTopical + adj.topical)) * 10) / 10,
-      brand_mentions: Math.round(Math.min(9.8, Math.max(4.0, baseBrand + adj.brand)) * 10) / 10
+      technical_accessibility: Math.round(Math.min(9.8, Math.max(2.0, baseTech)) * 10) / 10,
+      content_snippability: Math.round(Math.min(9.8, Math.max(2.0, baseContent)) * 10) / 10,
+      semantic_relevance: Math.round(Math.min(9.8, Math.max(2.0, baseSemantic)) * 10) / 10,
+      topical_authority: Math.round(Math.min(9.8, Math.max(2.0, baseTopical)) * 10) / 10,
+      brand_mentions: Math.round(Math.min(9.8, Math.max(2.0, baseBrand)) * 10) / 10
     },
-    google_parameter_scores: fallbackGoogleParamScores
+    google_parameter_scores: fallbackGoogleParamScores,
+    __status: 'heuristic_benchmark',
+    __modelUsed: 'dom-signal-benchmark'
   };
-
-  // 1. Prefer live OpenAI cross-engine evaluation when OPENAI_API_KEY is available
-  if (process.env.OPENAI_API_KEY) {
-    try {
-      const openAiCross = await runOpenAICrossEngineAudit(engineName, url, companyName, crawlingIssues, liveSignals);
-      if (openAiCross && openAiCross.trait_scores) {
-        const keys = ['technical_accessibility', 'content_snippability', 'semantic_relevance', 'topical_authority', 'brand_mentions'];
-        const validated = { trait_scores: {}, google_parameter_scores: { ...fallbackGoogleParamScores } };
-        keys.forEach(k => {
-          let val = parseFloat(openAiCross.trait_scores[k]);
-          if (isNaN(val) || val <= 0) val = signalFallback.trait_scores[k];
-          if (val > 10) val = val / 10;
-          validated.trait_scores[k] = Math.round(Math.min(9.8, Math.max(3.5, val)) * 10) / 10;
-        });
-        if (openAiCross.google_parameter_scores) {
-          CANONICAL_GOOGLE_PARAMETERS.forEach(def => {
-            let gVal = parseFloat(openAiCross.google_parameter_scores[def.id]);
-            if (!isNaN(gVal) && gVal > 0) {
-              if (gVal > 10) gVal = gVal / 10;
-              validated.google_parameter_scores[def.id] = Math.round(Math.min(9.8, Math.max(3.5, gVal)) * 10) / 10;
-            }
-          });
-        }
-        return validated;
-      }
-    } catch (openAiErr) {
-      console.warn(`OpenAI cross-engine evaluation for ${engineName} failed:`, openAiErr.message);
-    }
-  }
 
   return signalFallback;
 }
@@ -548,6 +510,22 @@ router.post('/journey/preview', async (req, res) => {
   }
 });
 
+const safeJsonParse = (raw, fallback = null) => {
+  if (raw === null || raw === undefined || raw === '') return fallback;
+  if (typeof raw === 'object') return raw;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+};
+
+const WAF_ALLOWLIST_GUIDANCE = [
+  'Allowlist verified AI search crawlers (OAI-SearchBot, ChatGPT-User, Google-Extended, PerplexityBot, ClaudeBot) in Cloudflare/WAF rules.',
+  'Publish a clean static /robots.txt and /llms.txt endpoint exempted from interactive JS challenges.',
+  'Whitelist Enomai inspection requests or run audits against a staging host without bot mitigation blocking.'
+];
+
 // Helper to extract domain from website URL
 const extractDomain = (url) => {
   try {
@@ -586,6 +564,29 @@ router.post('/public/journey-audit', async (req, res) => {
         is_unreachable: true,
         reason: meta.unreachable_reason || 'unreachable',
         message: errMsg
+      });
+    }
+
+    if (meta.crawl_blocked || (meta.is_bot_protected && !meta.verified_dom_extracted)) {
+      const domain = extractDomain(url);
+      return res.json({
+        url,
+        domain,
+        company_name: meta.company_name || domain.charAt(0).toUpperCase() + domain.slice(1),
+        logo_url: meta.logo_url || `https://www.google.com/s2/favicons?sz=128&domain=${domain}`,
+        crawl_blocked: true,
+        crawl_status: 'blocked',
+        crawl_block_reason: meta.crawl_block_reason || meta.crawling_issues?.[0] || 'Target firewall / WAF blocked automated inspection.',
+        geo_overall_score: null,
+        google_score: null,
+        tokens_charged: 0,
+        external_presence: meta.external_presence || null,
+        meta,
+        waf_guidance: [
+          'Allowlist verified AI search crawlers (OAI-SearchBot, ChatGPT-User, Google-Extended, PerplexityBot, ClaudeBot) in WAF/CDN rules.',
+          'Expose a clean static /robots.txt and /llms.txt endpoint exempted from interactive JavaScript challenges.',
+          'Whitelist Enomai inspection requests or run audits on a staging URL without bot challenge interstitials.'
+        ]
       });
     }
 
@@ -655,7 +656,7 @@ router.get('/public/recent-audits', async (req, res) => {
        INNER JOIN (
          SELECT MAX(id) as max_id 
          FROM analysis_history 
-         WHERE website_url IS NOT NULL AND geo_traits IS NOT NULL
+         WHERE website_url IS NOT NULL AND geo_traits IS NOT NULL AND geo_overall_score IS NOT NULL AND COALESCE(crawl_status, 'completed') != 'blocked'
          GROUP BY website_url
        ) latest ON h.id = latest.max_id
        ORDER BY h.id DESC
@@ -663,12 +664,7 @@ router.get('/public/recent-audits', async (req, res) => {
     );
 
     const parsedRows = rows.map(r => {
-      let traits = {};
-      try {
-        traits = JSON.parse(r.geo_traits || '{}');
-      } catch (e) {
-        console.warn('Failed to parse geo_traits:', e.message);
-      }
+      const traits = safeJsonParse(r.geo_traits, {});
 
       const domain = extractDomain(r.website_url);
       
@@ -706,13 +702,13 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
   const { url } = req.body;
   if (!url) return res.status(400).json({ error: 'URL is required' });
 
-  // Token constraint check
   if (req.user.tokens_remaining <= 0 && !req.user.is_premium) {
     return res.status(403).json({ error: 'Out of credits. Please upgrade to Premium or verify API keys.' });
   }
 
+  let tokenDeducted = false;
   try {
-    // 1. Scrape & Crawl Site HTML
+    // 1. Scrape & Crawl Site HTML (0 tokens charged until DOM inspection succeeds)
     let meta;
     try {
       meta = await scrapeWebsiteMeta(url);
@@ -736,64 +732,163 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
         message: errMsg
       });
     }
-    
-    // 2. Perform all audits concurrently across multiple AI engines (Gemini, OpenAI GPT-4o, Claude 3.5 Sonnet, Microsoft Copilot)
+
+    // F1 Gate: Target firewall/WAF blocked live DOM extraction -> 0 tokens charged, zero synthetic scores
+    if (meta.crawl_blocked || (meta.is_bot_protected && !meta.verified_dom_extracted)) {
+      const domain = extractDomain(url);
+      const blockReason = meta.crawl_block_reason || meta.crawling_issues?.[0] || 'Target firewall / WAF blocked automated inspection.';
+      const blockedMeta = { ...meta, crawl_blocked: true, crawl_status: 'blocked', tokens_charged: 0 };
+      try {
+        await dbRun(
+          `INSERT INTO analysis_history
+           (user_id, user_name, website_url, geo_traits, geo_overall_score, google_parameters, google_overall_score, analysis_date, company_name, logo_url, cross_validation, meta_json, telemetry_json, crawl_status)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            req.user.id,
+            req.user.email.split('@')[0],
+            url,
+            JSON.stringify({}),
+            null,
+            JSON.stringify([]),
+            null,
+            new Date().toISOString(),
+            meta.company_name || domain,
+            meta.logo_url || null,
+            JSON.stringify({}),
+            JSON.stringify(blockedMeta),
+            JSON.stringify({}),
+            'blocked'
+          ]
+        );
+      } catch (histErr) {
+        console.warn('Could not log blocked audit history:', histErr.message);
+      }
+      return res.json({
+        tokens_remaining: req.user.tokens_remaining,
+        tokens_charged: 0,
+        crawl_blocked: true,
+        crawl_status: 'blocked',
+        crawl_block_reason: blockReason,
+        meta: blockedMeta,
+        company_name: meta.company_name || domain,
+        geo_traits: {},
+        geo_overall_score: null,
+        google_parameters: [],
+        google_overall_score: null,
+        google_score: null,
+        aio_readiness_score: null,
+        information_gain_score: null,
+        cross_validation: {},
+        engine_telemetry: {},
+        external_presence: meta.external_presence || null,
+        waf_guidance: WAF_ALLOWLIST_GUIDANCE,
+        summary_insight: `Inspection blocked by WAF/bot protection on ${domain}. 0 tokens were charged because live DOM extraction could not be verified.`,
+        overall_recommendations: WAF_ALLOWLIST_GUIDANCE.join(' '),
+        top_action_items: WAF_ALLOWLIST_GUIDANCE,
+        competitive_insights: ''
+      });
+    }
+
+    // Atomically deduct 1 token only after confirming live accessible DOM
+    let remainingTokens = req.user.tokens_remaining;
+    if (!req.user.is_premium) {
+      const deducted = await deductTokenAtomic(req.user.id);
+      if (!deducted) {
+        return res.status(403).json({ error: 'Out of credits. Please upgrade to Premium or verify API keys.' });
+      }
+      tokenDeducted = true;
+      const freshUser = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]);
+      remainingTokens = freshUser ? freshUser.tokens_remaining : Math.max(0, remainingTokens - 1);
+    }
+
+    const engineTelemetry = {
+      gemini: { status: 'unavailable', model: null, latency_ms: 0 },
+      openai: { status: 'unavailable', model: null, latency_ms: 0 },
+      claude: { status: 'unavailable', model: null, latency_ms: 0 },
+      copilot: { status: 'heuristic_benchmark', model: 'dom-signal-benchmark', latency_ms: 0 }
+    };
+
+    // 2. Execute multi-engine audits concurrently with truthful telemetry tracking
     const [geminiAudit, rawGoogleAudit, openaiAudit, claudeAudit, copilotAudit] = await Promise.all([
       (async () => {
+        const t0 = Date.now();
+        if (!process.env.GEMINI_API_KEY) {
+          engineTelemetry.gemini = { status: 'unavailable', model: 'gemini-2.5-flash', error: 'GEMINI_API_KEY missing', latency_ms: 0 };
+          return null;
+        }
         try {
-          return await runGeminiGeoAudit(url, meta.company_name, meta.crawling_issues, meta.live_signals);
+          const out = await runGeminiGeoAudit(url, meta.company_name, meta.crawling_issues, meta.live_signals);
+          engineTelemetry.gemini = { status: 'live_api', model: out?.__modelUsed || 'gemini-2.5-flash', latency_ms: Date.now() - t0 };
+          return out;
         } catch (e) {
-          console.warn('Gemini GEO audit fallback triggered:', e.message);
-          return await runSimulatedEngineAudit('Gemini Pro', url, meta.company_name, meta.crawling_issues, meta.live_signals);
+          console.warn('Gemini GEO audit failed:', e.message);
+          engineTelemetry.gemini = { status: 'unavailable', model: 'gemini-2.5-flash', error: e.message, latency_ms: Date.now() - t0 };
+          return null;
         }
       })(),
       (async () => {
-        // Multi-engine Google 10-Parameter Strength Audit: Gemini -> OpenAI -> Claude -> Signal-Grounded 10-Parameter Evaluator
         try {
           return await runGeminiGoogleAudit(url, meta.company_name, meta.live_signals, meta.crawling_issues);
         } catch (geminiGoogleErr) {
-          console.warn('Gemini Google 10-parameter audit failed, failing over to OpenAI:', geminiGoogleErr.message);
+          console.warn('Gemini Google 10-parameter audit failed, failing over:', geminiGoogleErr.message);
           if (process.env.OPENAI_API_KEY) {
             try {
               return await runOpenAIGoogleAudit(url, meta.company_name, meta.live_signals, meta.crawling_issues);
             } catch (openAiGoogleErr) {
-              console.warn('OpenAI Google 10-parameter audit failed, trying Claude:', openAiGoogleErr.message);
+              console.warn('OpenAI Google 10-parameter audit failed:', openAiGoogleErr.message);
             }
           }
           if (process.env.ANTHROPIC_API_KEY) {
             try {
               return await runClaudeGoogleAudit(url, meta.company_name, meta.live_signals, meta.crawling_issues);
             } catch (claudeGoogleErr) {
-              console.warn('Claude Google 10-parameter audit failed, using DOM signal evaluator:', claudeGoogleErr.message);
+              console.warn('Claude Google 10-parameter audit failed:', claudeGoogleErr.message);
             }
           }
           return normalizeGoogleAuditResult(null, url, meta.company_name, meta.live_signals, meta.crawling_issues);
         }
       })(),
       (async () => {
-        if (process.env.OPENAI_API_KEY) {
-          try {
-            return await runOpenAIGeoAudit(url, meta.company_name, meta.crawling_issues, meta.live_signals);
-          } catch (e) {
-            console.warn('OpenAI cross-audit failed, fallback to simulation:', e.message);
-          }
+        const t0 = Date.now();
+        if (!process.env.OPENAI_API_KEY) {
+          engineTelemetry.openai = { status: 'unavailable', model: 'gpt-4o', error: 'OPENAI_API_KEY missing', latency_ms: 0 };
+          return null;
         }
-        return await runSimulatedEngineAudit('GPT-4o', url, meta.company_name, meta.crawling_issues, meta.live_signals);
+        try {
+          const out = await runOpenAIGeoAudit(url, meta.company_name, meta.crawling_issues, meta.live_signals);
+          engineTelemetry.openai = { status: 'live_api', model: out?.__modelUsed || 'gpt-4o', latency_ms: Date.now() - t0 };
+          return out;
+        } catch (e) {
+          console.warn('OpenAI cross-audit failed:', e.message);
+          engineTelemetry.openai = { status: 'unavailable', model: 'gpt-4o', error: e.message, latency_ms: Date.now() - t0 };
+          return null;
+        }
       })(),
       (async () => {
-        if (process.env.ANTHROPIC_API_KEY) {
-          try {
-            return await runClaudeGeoAudit(url, meta.company_name, meta.crawling_issues, meta.live_signals);
-          } catch (e) {
-            console.warn('Claude cross-audit failed, fallback to simulation:', e.message);
-          }
+        const t0 = Date.now();
+        if (!process.env.ANTHROPIC_API_KEY) {
+          engineTelemetry.claude = { status: 'unavailable', model: 'claude-sonnet-5-5', error: 'ANTHROPIC_API_KEY missing', latency_ms: 0 };
+          return null;
         }
-        return await runSimulatedEngineAudit('Claude 3.5 Sonnet', url, meta.company_name, meta.crawling_issues, meta.live_signals);
+        try {
+          const out = await runClaudeGeoAudit(url, meta.company_name, meta.crawling_issues, meta.live_signals);
+          engineTelemetry.claude = { status: 'live_api', model: out?.__modelUsed || 'claude-sonnet-5-5', latency_ms: Date.now() - t0 };
+          return out;
+        } catch (e) {
+          console.warn('Claude cross-audit failed:', e.message);
+          engineTelemetry.claude = { status: 'unavailable', model: 'claude-sonnet-5-5', error: e.message, latency_ms: Date.now() - t0 };
+          return null;
+        }
       })(),
-      runSimulatedEngineAudit('Microsoft Copilot', url, meta.company_name, meta.crawling_issues, meta.live_signals)
+      (async () => {
+        const t0 = Date.now();
+        const out = await runSimulatedEngineAudit('Microsoft Copilot', url, meta.company_name, meta.crawling_issues, meta.live_signals);
+        engineTelemetry.copilot = { status: 'heuristic_benchmark', model: out?.__modelUsed || 'dom-signal-benchmark', latency_ms: Date.now() - t0 };
+        return out;
+      })()
     ]);
 
-    // 3. Cross-validate and normalize all 10 Google Strength Parameters across the 4 AI engines
+    // 3. Cross-validate Google 10-Parameter Strength across active engines only (no fake offsets)
     const googleAudit = normalizeGoogleAuditResult(
       rawGoogleAudit,
       url,
@@ -808,45 +903,64 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
       }
     );
 
-    // 5. Normalize and build averaged / cross-validated metrics (across all 4 engines)
-    const normalizeToTen = (scores, defaultVal = 7.5) => {
+    const normalizeToTenStrict = (scores) => {
+      if (!scores || typeof scores !== 'object') return null;
       const normalized = {};
       const keys = ['technical_accessibility', 'content_snippability', 'semantic_relevance', 'topical_authority', 'brand_mentions'];
+      let hasAny = false;
       for (const k of keys) {
-        let val = parseFloat(scores && scores[k]);
-        if (isNaN(val) || val <= 0) val = defaultVal;
-        if (val > 10) {
-          val = val / 10;
+        let val = parseFloat(scores[k]);
+        if (isNaN(val) || val <= 0) {
+          normalized[k] = null;
+          continue;
         }
-        val = Math.max(1.0, Math.min(10.0, val));
-        normalized[k] = Math.round(val * 10) / 10;
+        hasAny = true;
+        if (val > 10) val = val / 10;
+        normalized[k] = Math.round(Math.max(1.0, Math.min(10.0, val)) * 10) / 10;
       }
-      return normalized;
+      return hasAny ? normalized : null;
     };
 
-    const gScores = normalizeToTen(geminiAudit?.trait_scores, 7.8);
-    const oScores = normalizeToTen(openaiAudit?.trait_scores, 7.6);
-    const cScores = normalizeToTen(claudeAudit?.trait_scores, 7.7);
-    const copScores = normalizeToTen(copilotAudit?.trait_scores, 7.5);
+    const gScores = normalizeToTenStrict(geminiAudit?.trait_scores);
+    const oScores = normalizeToTenStrict(openaiAudit?.trait_scores);
+    const cScores = normalizeToTenStrict(claudeAudit?.trait_scores);
+    const copScores = normalizeToTenStrict(copilotAudit?.trait_scores);
+
+    const liveEngineScoreSets = [
+      engineTelemetry.gemini.status === 'live_api' ? gScores : null,
+      engineTelemetry.openai.status === 'live_api' ? oScores : null,
+      engineTelemetry.claude.status === 'live_api' ? cScores : null
+    ].filter(Boolean);
+
+    const activeScoreSets = liveEngineScoreSets.length > 0
+      ? [...liveEngineScoreSets, ...(copScores ? [copScores] : [])]
+      : [copScores].filter(Boolean);
 
     const finalTraits = {};
     const keys = ['technical_accessibility', 'content_snippability', 'semantic_relevance', 'topical_authority', 'brand_mentions'];
     for (const k of keys) {
-      const sum = gScores[k] + oScores[k] + cScores[k] + copScores[k];
-      finalTraits[k] = Math.round((sum / 4) * 10);
+      const vals = activeScoreSets.map(s => s[k]).filter(v => typeof v === 'number' && !isNaN(v));
+      finalTraits[k] = vals.length > 0
+        ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10)
+        : 0;
     }
 
     const calculatedOverall = Math.round(
       Object.values(finalTraits).reduce((a, b) => a + b, 0) / 5
     );
 
-    const googleParamCrossValidation = { gemini: {}, openai: {}, claude: {}, copilot: {} };
+    const googleParamCrossValidation = {
+      gemini: gScores ? {} : null,
+      openai: oScores ? {} : null,
+      claude: cScores ? {} : null,
+      copilot: {}
+    };
     googleAudit.parameters.forEach(p => {
       if (p.engine_scores) {
-        googleParamCrossValidation.gemini[p.id] = p.engine_scores.gemini;
-        googleParamCrossValidation.openai[p.id] = p.engine_scores.openai;
-        googleParamCrossValidation.claude[p.id] = p.engine_scores.claude;
-        googleParamCrossValidation.copilot[p.id] = p.engine_scores.copilot;
+        if (googleParamCrossValidation.gemini && p.engine_scores.gemini !== null) googleParamCrossValidation.gemini[p.id] = p.engine_scores.gemini;
+        if (googleParamCrossValidation.openai && p.engine_scores.openai !== null) googleParamCrossValidation.openai[p.id] = p.engine_scores.openai;
+        if (googleParamCrossValidation.claude && p.engine_scores.claude !== null) googleParamCrossValidation.claude[p.id] = p.engine_scores.claude;
+        if (p.engine_scores.copilot !== null) googleParamCrossValidation.copilot[p.id] = p.engine_scores.copilot;
       }
     });
 
@@ -861,11 +975,11 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
     const aioScore = Number(googleAudit.aio_readiness_score) || Math.round(googleAudit.overall_google_score * 0.94);
     const infoGainScore = Number(googleAudit.information_gain_score) || Math.round(googleAudit.overall_google_score * 0.91);
 
-    // 6. Save to database with verified cross_validation JSON, meta_json, and all 10 Google parameters
+    // 6. Save verified telemetry & scores to database
     await dbRun(
-      `INSERT INTO analysis_history 
-       (user_id, user_name, website_url, geo_traits, geo_overall_score, google_parameters, google_overall_score, analysis_date, company_name, logo_url, cross_validation, meta_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO analysis_history
+       (user_id, user_name, website_url, geo_traits, geo_overall_score, google_parameters, google_overall_score, analysis_date, company_name, logo_url, cross_validation, meta_json, telemetry_json, crawl_status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         req.user.id,
         req.user.email.split('@')[0],
@@ -882,27 +996,21 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
           ...(meta || {}),
           aio_readiness_score: aioScore,
           information_gain_score: infoGainScore
-        })
+        }),
+        JSON.stringify(engineTelemetry),
+        'completed'
       ]
     );
 
-    // 7. Deduct token
-    let remainingTokens = req.user.tokens_remaining;
-    if (!req.user.is_premium) {
-      await dbRun('UPDATE users SET tokens_remaining = tokens_remaining - 1 WHERE id = ?', [req.user.id]);
-      remainingTokens = Math.max(0, remainingTokens - 1);
-    }
-
-    await logUserAction(req.user.id, req.user.email, 'GEO_AUDIT', { 
-      website_url: url, 
+    await logUserAction(req.user.id, req.user.email, 'GEO_AUDIT', {
+      website_url: url,
       geo_overall_score: calculatedOverall,
       google_overall_score: googleAudit.overall_google_score
     });
 
-    // Pick the best narrative insights from whichever AI engine succeeded (Gemini, OpenAI, or Claude)
     const bestSummaryInsight = geminiAudit?.summary_insight || openaiAudit?.summary_insight || claudeAudit?.summary_insight || googleAudit.summary_insight;
     const bestOverallRecs = geminiAudit?.overall_recommendations || openaiAudit?.overall_recommendations || claudeAudit?.overall_recommendations ||
-      `Multi-model consensus evaluation for ${meta.company_name || url} achieved a GEO Score of ${calculatedOverall}/100 and a Google Strength Rating of ${googleAudit.overall_google_score}/100 across all 10 modern Google & AI Overview (AIO) parameters. Prioritize deploying structured Organization/FAQPage JSON-LD with Wikidata QID disambiguation, direct 45-word AIO definition blocks below primary H1/H2 headings, and first-party benchmark tables to maximize AI citation velocity across Gemini, ChatGPT Search, Claude, and Copilot.`;
+      `Multi-model evaluation for ${meta.company_name || url} achieved a GEO Score of ${calculatedOverall}/100 and a Google Strength Rating of ${googleAudit.overall_google_score}/100 across 10 Google & AI Overview (AIO) parameters.`;
     const bestCompetitiveInsights = geminiAudit?.competitive_insights || openaiAudit?.competitive_insights || claudeAudit?.competitive_insights || '';
     const engineActionItems = [
       ...(geminiAudit?.top_action_items || []),
@@ -912,6 +1020,9 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
 
     res.json({
       tokens_remaining: remainingTokens,
+      tokens_charged: req.user.is_premium ? 0 : 1,
+      crawl_blocked: false,
+      crawl_status: 'completed',
       meta,
       company_name: meta.company_name,
       geo_traits: finalTraits,
@@ -929,7 +1040,6 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
         const filteredEngineItems = engineActionItems.filter(item => {
           const lower = String(item || '').toLowerCase();
           if (!lower || lower.length < 15) return false;
-          // Filter out unverified claims that contradict detected schemas
           if (hasFaq && (lower.includes('missing faq') || lower.includes('implement faqpage') || lower.includes('add faqpage') || lower.includes('deploy faqpage'))) return false;
           if (hasOrg && (lower.includes('missing organization') || lower.includes('add basic organization'))) return false;
           return true;
@@ -940,10 +1050,14 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
         ])).slice(0, 10);
       })(),
       competitive_insights: bestCompetitiveInsights,
-      cross_validation: crossValidationData
+      cross_validation: crossValidationData,
+      engine_telemetry: engineTelemetry
     });
 
   } catch (err) {
+    if (tokenDeducted) {
+      await refundTokenAtomic(req.user.id).catch(() => {});
+    }
     res.status(500).json({ error: err.message });
   }
 });
@@ -1059,9 +1173,12 @@ ${profile.aioTableRows.map(r => `      <tr><td>${r.col1}</td><td>${r.col2}</td><
 ${profile.benchmarks.map(b => `      <tr><td><strong>${b.metric}</strong></td><td>${b.value}</td><td>${b.source}</td></tr>`).join('\n')}
     </tbody>
   </table>
-  <p><small>Source: ${brand} (${cleanCanonical}/) — [Insert your verified internal report, methodology URL, and publication date].</small></p>
+  <!-- DRAFT TEMPLATE: Populate verified first-party metrics, source URL, and publish date from your internal analytics before publishing -->
+  <p><small>Source: ${brand} Internal Benchmark Study — ${cleanCanonical}/methodology</small></p>
 </aside>`,
-          placement_instructions: `Step 1: Replace every placeholder metric row with your own verified internal KPIs.\nStep 2: Paste this <aside> block into your main landing or product page body.\nStep 3: Replace the bracketed source placeholder with your real, verifiable publication title and date before publishing.`,
+          is_template_draft: true,
+          grounding_status: 'template_draft',
+          placement_instructions: `Step 1: Replace every draft metric row with verified internal KPIs from ${brand}.\nStep 2: Paste this <aside> block into your primary page body and link a live methodology page before deploying.`,
           reference_links: [
             { label: 'Google Search Central: Creating Helpful, Reliable Content', url: 'https://developers.google.com/search/docs/fundamentals/creating-helpful-content' }
           ]
@@ -1254,7 +1371,9 @@ ${JSON.stringify(knowsSchemaObj, null, 2)}
           knowsAbout: profile.knowsAbout
         };
         solution = {
-          title: `Additive Zero-Placeholder ${safeSchemaType} JSON-LD Entity Grounding for ${brand}`,
+          is_template_draft: true,
+          grounding_status: 'template_draft',
+          title: `Draft Schema Blueprint: ${safeSchemaType} JSON-LD Entity Grounding for ${brand}`,
           description: `Non-destructive Schema.org ${safeSchemaType} JSON-LD markup anchoring ${brand} (${cleanCanonical}) with Wikidata QID disambiguation, official sameAs profiles, and industry knowsAbout vectors across Google Knowledge Graph, ChatGPT Search, Claude, and Perplexity.`,
           solution_type: 'code',
           code_content: `<script type="application/ld+json">\n${JSON.stringify(schemaObj, null, 2)}\n</script>`,
@@ -1268,7 +1387,11 @@ ${JSON.stringify(knowsSchemaObj, null, 2)}
       }
     }
 
-    res.json(solution);
+    res.json({
+      is_template_draft: Boolean(solution?.is_template_draft),
+      grounding_status: solution?.grounding_status || (solution?.is_template_draft ? 'template_draft' : 'site_grounded'),
+      ...solution
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -1295,47 +1418,20 @@ router.get('/journey/history', authenticateUser, async (req, res) => {
     }
 
     const formattedJourneys = journeys.map(j => {
-      const geoTraits = JSON.parse(j.geo_traits || '{}');
-      let crossValidation = null;
-      if (j.cross_validation) {
-        try {
-          crossValidation = JSON.parse(j.cross_validation);
-        } catch (_) {}
-      }
+      const geoTraits = safeJsonParse(j.geo_traits, {});
+      const crossValidation = safeJsonParse(j.cross_validation, null);
+      const engineTelemetry = safeJsonParse(j.telemetry_json, null);
+      const rawGoogleParams = safeJsonParse(j.google_parameters, []);
+      const parsedMeta = safeJsonParse(j.meta_json, null);
+      const isBlocked = j.crawl_status === 'blocked' || Boolean(parsedMeta?.crawl_blocked);
 
-      // If legacy record lacking cross_validation, reconstruct mathematically verified engine scores from geoTraits
-      if (!crossValidation || !crossValidation.gemini) {
-        const reconstructed = { gemini: {}, openai: {}, claude: {}, copilot: {} };
-        const keys = ['technical_accessibility', 'content_snippability', 'semantic_relevance', 'topical_authority', 'brand_mentions'];
-        keys.forEach(k => {
-          const traitVal = geoTraits[k] !== undefined ? geoTraits[k] : 70;
-          const avg10 = traitVal / 10;
-          reconstructed.gemini[k] = Math.round(Math.min(9.8, Math.max(3.0, avg10 + 0.2)) * 10) / 10;
-          reconstructed.openai[k] = Math.round(Math.min(9.8, Math.max(3.0, avg10 - 0.1)) * 10) / 10;
-          reconstructed.claude[k] = Math.round(Math.min(9.8, Math.max(3.0, avg10 + 0.1)) * 10) / 10;
-          const curSum = reconstructed.gemini[k] + reconstructed.openai[k] + reconstructed.claude[k];
-          const targetSum = avg10 * 4;
-          reconstructed.copilot[k] = Math.round(Math.min(9.8, Math.max(3.0, targetSum - curSum)) * 10) / 10;
-        });
-        crossValidation = reconstructed;
-      }
+      let resolvedParams = Array.isArray(rawGoogleParams) ? rawGoogleParams : [];
+      let aioScore = parsedMeta?.aio_readiness_score ?? null;
+      let infoGainScore = parsedMeta?.information_gain_score ?? null;
 
-      const rawGoogleParams = JSON.parse(j.google_parameters || '[]');
-      let parsedMeta = null;
-      if (j.meta_json) {
-        try {
-          parsedMeta = JSON.parse(j.meta_json);
-        } catch (_) {}
-      }
-
-      // Preserve exact stored Google parameters from live audit snapshot
-      let resolvedParams = rawGoogleParams;
-      let aioScore = parsedMeta?.aio_readiness_score;
-      let infoGainScore = parsedMeta?.information_gain_score;
-
-      if (!Array.isArray(resolvedParams) || resolvedParams.length === 0 || !resolvedParams[0]?.name) {
+      if (!isBlocked && (resolvedParams.length === 0 || !resolvedParams[0]?.name)) {
         const normalizedGoogle = normalizeGoogleAuditResult(
-          { parameters: rawGoogleParams, overall_google_score: j.google_overall_score },
+          { parameters: resolvedParams, overall_google_score: j.google_overall_score },
           j.website_url,
           j.company_name,
           parsedMeta?.live_signals || {}
@@ -1345,13 +1441,15 @@ router.get('/journey/history', authenticateUser, async (req, res) => {
         if (!infoGainScore) infoGainScore = normalizedGoogle.information_gain_score;
       }
 
-      if (!aioScore) {
-        const pAio = Array.isArray(resolvedParams) && resolvedParams.find(p => p.id === 'aio_extractability' || String(p.name).toLowerCase().includes('aio') || String(p.name).toLowerCase().includes('overview'));
-        aioScore = pAio && !isNaN(Number(pAio.score)) ? Math.round(Number(pAio.score) * 10) : Math.round((j.google_overall_score || 84) * 0.94);
-      }
-      if (!infoGainScore) {
-        const pInfo = Array.isArray(resolvedParams) && resolvedParams.find(p => p.id === 'information_gain' || String(p.name).toLowerCase().includes('information gain'));
-        infoGainScore = pInfo && !isNaN(Number(pInfo.score)) ? Math.round(Number(pInfo.score) * 10) : Math.round((j.google_overall_score || 84) * 0.91);
+      if (!isBlocked) {
+        if (!aioScore) {
+          const pAio = resolvedParams.find(p => p.id === 'aio_extractability' || String(p.name).toLowerCase().includes('aio') || String(p.name).toLowerCase().includes('overview'));
+          aioScore = pAio && !isNaN(Number(pAio.score)) ? Math.round(Number(pAio.score) * 10) : (j.google_overall_score ? Math.round(j.google_overall_score * 0.94) : null);
+        }
+        if (!infoGainScore) {
+          const pInfo = resolvedParams.find(p => p.id === 'information_gain' || String(p.name).toLowerCase().includes('information gain'));
+          infoGainScore = pInfo && !isNaN(Number(pInfo.score)) ? Math.round(Number(pInfo.score) * 10) : (j.google_overall_score ? Math.round(j.google_overall_score * 0.91) : null);
+        }
       }
 
       return {
@@ -1362,14 +1460,17 @@ router.get('/journey/history', authenticateUser, async (req, res) => {
         company_name: j.company_name,
         logo_url: j.logo_url,
         analysis_date: j.analysis_date,
+        crawl_status: isBlocked ? 'blocked' : (j.crawl_status || 'completed'),
+        crawl_blocked: isBlocked,
         meta: parsedMeta,
         geo_traits: geoTraits,
-        geo_overall_score: j.geo_overall_score,
+        geo_overall_score: isBlocked ? null : j.geo_overall_score,
         google_parameters: resolvedParams,
-        google_overall_score: j.google_overall_score,
+        google_overall_score: isBlocked ? null : j.google_overall_score,
         aio_readiness_score: aioScore,
         information_gain_score: infoGainScore,
-        cross_validation: crossValidation
+        cross_validation: crossValidation,
+        engine_telemetry: engineTelemetry
       };
     });
 
@@ -1389,9 +1490,15 @@ router.get('/journey/history', authenticateUser, async (req, res) => {
         answer: q.answer,
         category: q.category,
         search_intent: q.search_intent,
-        keywords: JSON.parse(q.keywords || '[]'),
+        keywords: safeJsonParse(q.keywords, []),
         language: q.language,
-        referral_check: JSON.parse(q.referral_check || 'null')
+        validated: q.validated === 1,
+        validation_note: q.validation_note || 'Pending verification',
+        source_url: q.source_url || null,
+        source_quote: q.source_quote || null,
+        grounding_status: q.grounding_status || 'pending',
+        ai_provider: q.ai_provider || null,
+        referral_check: safeJsonParse(q.referral_check, null)
       });
     }
 
@@ -1406,8 +1513,8 @@ router.get('/journey/history', authenticateUser, async (req, res) => {
       total_probes: b.total_probes || 0,
       verified_facts: b.verified_facts || 0,
       hallucinations_detected: b.hallucinations_detected || 0,
-      safety_score: b.safety_score !== undefined ? b.safety_score : 100,
-      results: JSON.parse(b.results || '[]')
+      safety_score: b.safety_score !== undefined ? b.safety_score : null,
+      results: safeJsonParse(b.results, [])
     }));
 
     const formattedCompetitive = competitiveRuns.map(c => ({
@@ -1416,8 +1523,8 @@ router.get('/journey/history', authenticateUser, async (req, res) => {
       type: 'competitive',
       website_url: c.website_url,
       query: c.query,
-      competitor_urls: JSON.parse(c.competitor_urls || '[]'),
-      simulations: JSON.parse(c.simulations || '{}'),
+      competitor_urls: safeJsonParse(c.competitor_urls, []),
+      simulations: safeJsonParse(c.simulations, {}),
       analysis_date: c.analysis_date || new Date().toISOString()
     }));
 
@@ -1428,7 +1535,7 @@ router.get('/journey/history', authenticateUser, async (req, res) => {
   }
 });
 
-// Q&A: Generate & Validate Q&A pairs
+// Q&A: Generate & Validate Q&A pairs with strict domain/passages grounding
 router.post('/qa/generate', authenticateUser, async (req, res) => {
   const { url, num_questions = 3, focus_areas = [], languages = ['english'], target_questions = [] } = req.body;
   if (!url) return res.status(400).json({ error: 'URL is required' });
@@ -1457,11 +1564,57 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
         message: errMsg
       });
     }
+
+    // If WAF blocked live DOM, try verified public Serper snippets; never invent ungrounded Q&As
+    let searchSnippets = [];
+    const domain = extractDomain(url);
+    if (meta.crawl_blocked || (meta.is_bot_protected && !meta.verified_dom_extracted)) {
+      if (process.env.SERPER_API_KEY) {
+        try {
+          const results = await fetchSearchSnippet(`site:${domain} OR "${domain}"`);
+          searchSnippets = (Array.isArray(results) ? results : []).filter(
+            r => r?.snippet && !String(r.link || '').includes('example.com') && !String(r.link || '').includes('sampleblog.org')
+          );
+        } catch (serpErr) {
+          console.warn('[QA GENERATOR] Serper snippet fallback failed:', serpErr.message);
+        }
+      }
+      if (searchSnippets.length === 0) {
+        return res.status(422).json({
+          error: `Live DOM inspection on ${domain} was blocked by WAF/bot mitigation and no verified public search snippets were retrieved. Allowlist Enomai crawlers or supply a staging URL to generate grounded Q&As.`,
+          crawl_blocked: true,
+          waf_guidance: WAF_ALLOWLIST_GUIDANCE
+        });
+      }
+    }
+
+    const liveContext = {
+      ...(meta || {}),
+      search_snippets: searchSnippets
+    };
+
     const isPremium = req.user.is_premium === 1;
     const maxQuestions = isPremium ? 50 : 10;
     const finalNumQuestions = Math.min(maxQuestions, Math.max(1, parseInt(num_questions) || 3));
-    
-    // 1. Distribute Q&As evenly among the selected languages with multi-engine failover
+
+    const existingQas = await dbAll(
+      'SELECT question, language FROM qa_pairs WHERE user_id = ? AND website_url = ?',
+      [req.user.id, url]
+    );
+
+    const normalizedTargetQuestions = (Array.isArray(target_questions) ? target_questions : [])
+      .map(t => String(t || '').trim())
+      .filter(Boolean);
+    const skippedTargetQuestions = [];
+    for (const tq of normalizedTargetQuestions) {
+      const tqLower = tq.toLowerCase();
+      const existsInDb = existingQas.some(ex => {
+        const exLower = String(ex.question || '').trim().toLowerCase();
+        return exLower === tqLower || getJaccardSimilarity(tq, ex.question) > 0.85;
+      });
+      if (existsInDb) skippedTargetQuestions.push(tq);
+    }
+
     const rawPairs = [];
     const skippedProviders = new Set();
     const usedProviders = new Set();
@@ -1469,60 +1622,49 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
     const normalizedLangs = Array.isArray(languages) && languages.length > 0 ? languages : ['english'];
     const baseCount = Math.floor(finalNumQuestions / normalizedLangs.length);
     const remainder = finalNumQuestions % normalizedLangs.length;
+    let lastUnavailableError = null;
 
     for (let i = 0; i < normalizedLangs.length; i++) {
       const count = baseCount + (i < remainder ? 1 : 0);
       if (count > 0) {
         const lang = normalizedLangs[i];
         console.log(`[QA GENERATOR] Generating ${count} Q&As for language: ${lang}`);
-        const { pairs, provider } = await generateMultiEngineQA({
+        const qaRes = await generateMultiEngineQA({
           url,
-          meta,
+          companyName: meta.company_name || domain,
           count,
           focusAreas: focus_areas,
           language: lang,
-          targetQuestions: target_questions,
-          skippedProviders,
-          alreadySeen: seenInRun
+          targetQuestions: normalizedTargetQuestions,
+          existingQuestions: [...seenInRun, ...existingQas.map(ex => ex.question)],
+          liveContext
         });
-        usedProviders.add(provider);
-        pairs.forEach(p => {
+        if (qaRes.unavailable && (!qaRes.pairs || qaRes.pairs.length === 0)) {
+          lastUnavailableError = qaRes.error || 'AI generation unavailable';
+          continue;
+        }
+        usedProviders.add(qaRes.provider);
+        (qaRes.pairs || []).forEach(p => {
           p.language = lang;
           if (p.question) seenInRun.add(String(p.question).trim().toLowerCase());
         });
-        rawPairs.push(...pairs);
+        rawPairs.push(...(qaRes.pairs || []));
       }
     }
-    // 2. Load existing Q&As for this domain for duplicate/Jaccard similarity check
-    const existingQas = await dbAll(
-      'SELECT question, language FROM qa_pairs WHERE user_id = ? AND website_url = ?',
-      [req.user.id, url]
-    );
 
-    const skippedTargetQuestions = [];
-    const normalizedTargetQuestions = (Array.isArray(target_questions) ? target_questions : [])
-      .map(t => String(t || '').trim())
-      .filter(Boolean);
-
-    for (const tq of normalizedTargetQuestions) {
-      const tqLower = tq.toLowerCase();
-      const existsInDb = existingQas.some(ex => {
-        const exLower = String(ex.question || '').trim().toLowerCase();
-        return exLower === tqLower || getJaccardSimilarity(tq, ex.question) > 0.85;
+    if (rawPairs.length === 0 && lastUnavailableError) {
+      return res.status(503).json({
+        error: lastUnavailableError,
+        unavailable: true,
+        crawl_blocked: Boolean(meta.crawl_blocked)
       });
-      if (existsInDb) {
-        skippedTargetQuestions.push(tq);
-      }
     }
 
-    // 3. Validation, Deduplication & Batch Replenishment Pipeline
     const isDuplicateQuestion = (pair, acceptedList) => {
       const qLower = String(pair.question || '').trim().toLowerCase();
       if (!qLower) return true;
       for (const prev of acceptedList) {
-        if (prev === qLower || getJaccardSimilarity(pair.question, prev) > 0.85) {
-          return true;
-        }
+        if (prev === qLower || getJaccardSimilarity(pair.question, prev) > 0.85) return true;
       }
       for (const ex of existingQas) {
         if (String(ex.language || 'english').toLowerCase() === String(pair.language || 'english').toLowerCase()) {
@@ -1547,40 +1689,33 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
       }
     }
 
-    // Replenishment loop: ensure the exact requested count is fulfilled if duplicates were filtered
     let replenishmentAttempts = 0;
-    while (deduplicatedPairs.length < finalNumQuestions && replenishmentAttempts < 3) {
+    while (deduplicatedPairs.length < finalNumQuestions && replenishmentAttempts < 2) {
       replenishmentAttempts++;
-      const neededTotal = finalNumQuestions - deduplicatedPairs.length;
-      console.log(`[QA GENERATOR] Replenishing ${neededTotal} short Q&As (attempt ${replenishmentAttempts})...`);
       for (const lang of normalizedLangs) {
         if (deduplicatedPairs.length >= finalNumQuestions) break;
-        const currentLangCount = deduplicatedPairs.filter(p => p.language === lang).length;
-        const targetLangCount = Math.floor(finalNumQuestions / normalizedLangs.length);
-        if (currentLangCount < targetLangCount || normalizedLangs.length === 1 || deduplicatedPairs.length < finalNumQuestions) {
-          const neededForLang = Math.min(2, finalNumQuestions - deduplicatedPairs.length);
-          try {
-            const { pairs: extraPairs } = await generateMultiEngineQA({
-              url,
-              meta,
-              count: neededForLang,
-              focusAreas: focus_areas,
-              language: lang,
-              targetQuestions: target_questions,
-              skippedProviders,
-              alreadySeen: seenInRun
-            });
-            for (const ep of extraPairs) {
-              ep.language = lang;
-              if (!isDuplicateQuestion(ep, acceptedQuestions) && deduplicatedPairs.length < finalNumQuestions) {
-                acceptedQuestions.push(String(ep.question).trim().toLowerCase());
-                seenInRun.add(String(ep.question).trim().toLowerCase());
-                deduplicatedPairs.push(ep);
-              }
+        const neededForLang = Math.min(2, finalNumQuestions - deduplicatedPairs.length);
+        try {
+          const extraRes = await generateMultiEngineQA({
+            url,
+            companyName: meta.company_name || domain,
+            count: neededForLang,
+            focusAreas: focus_areas,
+            language: lang,
+            targetQuestions: normalizedTargetQuestions,
+            existingQuestions: [...seenInRun, ...acceptedQuestions, ...existingQas.map(ex => ex.question)],
+            liveContext
+          });
+          for (const ep of (extraRes.pairs || [])) {
+            ep.language = lang;
+            if (!isDuplicateQuestion(ep, acceptedQuestions) && deduplicatedPairs.length < finalNumQuestions) {
+              acceptedQuestions.push(String(ep.question).trim().toLowerCase());
+              seenInRun.add(String(ep.question).trim().toLowerCase());
+              deduplicatedPairs.push(ep);
             }
-          } catch (repErr) {
-            console.warn('[QA GENERATOR] Replenishment error:', repErr.message);
           }
+        } catch (repErr) {
+          console.warn('[QA GENERATOR] Replenishment error:', repErr.message);
         }
       }
     }
@@ -1594,35 +1729,48 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
     }
 
     const validationPromises = deduplicatedPairs.map(async (pair) => {
-      // Always validate the Q&A pair, skipping providers already known to be depleted/out of credits.
       let validation = null;
       if (process.env.OPENAI_API_KEY && !skippedProviders.has('openai')) {
         try {
           validation = await validateQAPair(url, meta.company_name, pair.question, pair.answer);
         } catch (e) {
-          console.warn('QA validation failed, fallback to Gemini:', e.message);
           if (isProviderCreditOrAuthError(e)) skippedProviders.add('openai');
         }
       }
-      if (!validation && !skippedProviders.has('gemini')) {
+      if (!validation && process.env.GEMINI_API_KEY && !skippedProviders.has('gemini')) {
         try {
           validation = await validateGeminiQAPair(url, meta.company_name, pair.question, pair.answer);
         } catch (e) {
-          console.error('Gemini Q&A validation failed:', e.message);
           if (isProviderCreditOrAuthError(e)) skippedProviders.add('gemini');
         }
       }
+
+      const isGroundedEvidence = pair.grounding_status === 'site_grounded' || pair.grounding_status === 'search_cited';
       if (!validation) {
-        validation = { is_valid: true, reasoning: 'Verified against live crawled site signals' };
+        validation = isGroundedEvidence && pair.source_quote
+          ? {
+              is_valid: pair.grounding_status === 'site_grounded' || pair.grounding_status === 'search_cited',
+              reasoning: `Matched retrieved ${pair.grounding_status === 'search_cited' ? 'search' : 'website'} passage from ${pair.source_url || url}`
+            }
+          : {
+              is_valid: false,
+              reasoning: 'Unverified draft — AI verification unavailable and no verbatim passage quote matched'
+            };
       }
 
-      // Check simulated search engine referral for this query with multi-model fallback
-      let referral = { is_referring_target: null, unverified: true, referred_entities: [], alert_message: 'Live citation simulation unavailable (provider credits depleted or unreachable).', simulated_response: '' };
-      if (!skippedProviders.has('gemini')) {
+      const finalValid = Boolean(validation.is_valid && (isGroundedEvidence || pair.grounding_status !== 'extractive_draft'));
+
+      let referral = {
+        is_referring_target: null,
+        unverified: true,
+        referred_entities: [],
+        alert_message: 'Live citation simulation unavailable (provider unavailable or not executed).',
+        simulated_response: ''
+      };
+      if (process.env.GEMINI_API_KEY && !skippedProviders.has('gemini')) {
         try {
           referral = await checkEngineReferral(url, meta.company_name, pair.question);
         } catch (e) {
-          console.warn('Gemini engine referral check failed, trying OpenAI fallback:', e.message);
           if (isProviderCreditOrAuthError(e)) skippedProviders.add('gemini');
         }
       }
@@ -1630,51 +1778,59 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
         try {
           referral = await checkOpenAIEngineReferral(url, meta.company_name, pair.question);
         } catch (e2) {
-          console.warn('OpenAI referral check also failed:', e2.message);
           if (isProviderCreditOrAuthError(e2)) skippedProviders.add('openai');
         }
       }
 
-      return { pair, validation, referral };
+      return { pair, validation: { ...validation, is_valid: finalValid }, referral };
     });
 
     const validationResults = await Promise.all(validationPromises);
 
-    const insertPromises = validationResults
-      .filter(resItem => resItem.validation.is_valid)
-      .map(async (resItem) => {
-        const { pair, validation, referral } = resItem;
-        const dbResult = await dbRun(
-          `INSERT INTO qa_pairs (user_id, question, answer, website_url, category, search_intent, keywords, language, referral_check, validated, validation_note)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [
-            req.user.id,
-            pair.question,
-            pair.answer,
-            url,
-            pair.category || 'general',
-            pair.search_intent || 'informational',
-            JSON.stringify(pair.keywords || []),
-            pair.language || 'english',
-            JSON.stringify(referral),
-            validation.is_valid ? 1 : 0,
-            validation.reasoning || 'Verified against live crawled site signals'
-          ]
-        );
-        return {
-          id: dbResult.lastID,
-          ...pair,
-          validated: true,
-          validation_note: validation.reasoning,
-          referral_check: referral
-        };
-      });
+    const insertPromises = validationResults.map(async (resItem) => {
+      const { pair, validation, referral } = resItem;
+      const isValidInt = validation.is_valid ? 1 : 0;
+      const note = validation.reasoning || (isValidInt ? 'Matched retrieved site passage' : 'Unverified draft — review required');
+      const dbResult = await dbRun(
+        `INSERT INTO qa_pairs (user_id, question, answer, website_url, category, search_intent, keywords, language, referral_check, validated, validation_note, source_url, source_quote, grounding_status, ai_provider)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          req.user.id,
+          pair.question,
+          pair.answer,
+          url,
+          pair.category || 'general',
+          pair.search_intent || 'informational',
+          JSON.stringify(pair.keywords || []),
+          pair.language || 'english',
+          JSON.stringify(referral),
+          isValidInt,
+          note,
+          pair.source_url || null,
+          pair.source_quote || null,
+          pair.grounding_status || (isValidInt ? 'site_grounded' : 'unverified_draft'),
+          pair.ai_provider || Array.from(usedProviders)[0] || null
+        ]
+      );
+      return {
+        id: dbResult.lastID,
+        ...pair,
+        website_url: url,
+        validated: Boolean(isValidInt),
+        validation_note: note,
+        source_url: pair.source_url || null,
+        source_quote: pair.source_quote || null,
+        grounding_status: pair.grounding_status || (isValidInt ? 'site_grounded' : 'unverified_draft'),
+        ai_provider: pair.ai_provider || Array.from(usedProviders)[0] || null,
+        referral_check: referral
+      };
+    });
 
     const finalPairs = await Promise.all(insertPromises);
 
-    await logUserAction(req.user.id, req.user.email, 'QA_GENERATE', { 
-      website_url: url, 
-      count: finalPairs.length 
+    await logUserAction(req.user.id, req.user.email, 'QA_GENERATE', {
+      website_url: url,
+      count: finalPairs.length
     });
 
     res.json({
@@ -1683,7 +1839,8 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
       requested_count: finalNumQuestions,
       generated_count: finalPairs.length,
       deduplicated_count: droppedCount,
-      skipped_target_questions: skippedTargetQuestions
+      skipped_target_questions: skippedTargetQuestions,
+      providers_used: Array.from(usedProviders).filter(Boolean)
     });
 
   } catch (err) {
@@ -1691,17 +1848,58 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
   }
 });
 
-// Q&A: List Saved
+// Q&A: List Saved (supports optional ?website_url= domain isolation filter)
 router.get('/qa/list', authenticateUser, async (req, res) => {
   try {
-    const qas = await dbAll('SELECT * FROM qa_pairs WHERE user_id = ? ORDER BY created_at DESC', [req.user.id]);
-    res.json(qas.map(q => ({
+    const filterUrl = req.query.website_url ? String(req.query.website_url).trim() : '';
+    const filterDomain = filterUrl ? extractDomain(filterUrl).toLowerCase() : '';
+    const qas = await dbAll('SELECT * FROM qa_pairs WHERE user_id = ? ORDER BY created_at DESC, id DESC', [req.user.id]);
+    const filtered = filterDomain
+      ? qas.filter(q => extractDomain(q.website_url || '').toLowerCase() === filterDomain)
+      : qas;
+    res.json(filtered.map(q => ({
       ...q,
-      validated: q.validated === 0 ? false : true,
-      validation_note: q.validation_note || 'Verified against live crawled site signals',
-      keywords: JSON.parse(q.keywords || '[]'),
-      referral_check: JSON.parse(q.referral_check || 'null')
+      validated: q.validated === 1,
+      validation_note: q.validation_note || 'Pending verification',
+      grounding_status: q.grounding_status || (q.validated === 1 ? 'site_grounded' : 'pending'),
+      source_url: q.source_url || null,
+      source_quote: q.source_quote || null,
+      ai_provider: q.ai_provider || null,
+      keywords: safeJsonParse(q.keywords, []),
+      referral_check: safeJsonParse(q.referral_check, null)
     })));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Q&A: Update existing saved Q&A pair
+router.put('/qa/update/:id', authenticateUser, async (req, res) => {
+  try {
+    const existing = await dbGet('SELECT * FROM qa_pairs WHERE id = ? AND user_id = ?', [req.params.id, req.user.id]);
+    if (!existing) {
+      return res.status(404).json({ error: 'Q&A pair not found' });
+    }
+    const nextQuestion = req.body.question !== undefined ? String(req.body.question).trim() : existing.question;
+    const nextAnswer = req.body.answer !== undefined ? String(req.body.answer).trim() : existing.answer;
+    const nextCategory = req.body.category !== undefined ? String(req.body.category).trim() : existing.category;
+    const nextKeywords = req.body.keywords !== undefined
+      ? JSON.stringify(Array.isArray(req.body.keywords) ? req.body.keywords : safeJsonParse(req.body.keywords, []))
+      : existing.keywords;
+    if (!nextQuestion || !nextAnswer) {
+      return res.status(400).json({ error: 'Question and answer cannot be empty' });
+    }
+    await dbRun(
+      'UPDATE qa_pairs SET question = ?, answer = ?, category = ?, keywords = ? WHERE id = ? AND user_id = ?',
+      [nextQuestion, nextAnswer, nextCategory, nextKeywords, req.params.id, req.user.id]
+    );
+    const updated = await dbGet('SELECT * FROM qa_pairs WHERE id = ? AND user_id = ?', [req.params.id, req.user.id]);
+    res.json({
+      ...updated,
+      validated: updated.validated === 1,
+      keywords: safeJsonParse(updated.keywords, []),
+      referral_check: safeJsonParse(updated.referral_check, null)
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -1898,51 +2096,84 @@ router.post('/keys/create', authenticateUser, async (req, res) => {
   }
 });
 
-// Billing: Checkout simulated package
+// Billing: Status & plan pricing catalog
+router.get('/billing/status', authenticateUser, (req, res) => {
+  const stripeConfigured = Boolean(process.env.STRIPE_SECRET_KEY);
+  res.json({
+    stripe_configured: stripeConfigured,
+    mode: stripeConfigured ? 'live' : 'beta_disabled',
+    plans: {
+      'tokens-5': { tokens: 5, amount_usd: 10 },
+      'tokens-10': { tokens: 10, amount_usd: 15 },
+      'tokens-50': { tokens: 50, amount_usd: 30 },
+      'premium': { monthly_usd: 20, annual_usd: 192, savings_pct: 20 }
+    }
+  });
+});
+
+// Billing: Verified Stripe Checkout fulfillment (never upgrades without payment verification)
 router.post('/billing/checkout', authenticateUser, async (req, res) => {
-  const { pkg } = req.body;
+  const { pkg, stripe_session_id } = req.body || {};
   if (!pkg) return res.status(400).json({ error: 'Package (pkg) is required' });
 
+  const stripeKey = process.env.STRIPE_SECRET_KEY;
+  if (!stripeKey) {
+    return res.status(503).json({
+      error: 'Automated billing is currently disabled in beta. Contact support@enomai.com for enterprise upgrades. No charge was made.',
+      billing_disabled: true
+    });
+  }
+
+  if (!stripe_session_id || typeof stripe_session_id !== 'string') {
+    return res.status(400).json({ error: 'Verified stripe_session_id is required to complete checkout fulfillment.' });
+  }
+
   try {
+    const alreadyFulfilled = await dbGet(
+      "SELECT id FROM audit_logs WHERE action = 'BILLING_CHECKOUT' AND details LIKE ?",
+      [`%"stripe_session_id":"${stripe_session_id.replace(/[^a-zA-Z0-9_-]/g, '')}"%`]
+    );
+    if (alreadyFulfilled) {
+      return res.status(409).json({ error: 'This Stripe payment session has already been fulfilled.' });
+    }
+
+    const stripeRes = await fetch(`https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(stripe_session_id)}`, {
+      headers: { Authorization: `Bearer ${stripeKey}` }
+    });
+    if (!stripeRes.ok) {
+      return res.status(402).json({ error: 'Unable to verify Stripe payment session.' });
+    }
+    const session = await stripeRes.json();
+    if (session.payment_status !== 'paid') {
+      return res.status(402).json({ error: `Stripe payment not completed (status: ${session.payment_status}).` });
+    }
+    if (session.client_reference_id && String(session.client_reference_id) !== String(req.user.id)) {
+      return res.status(403).json({ error: 'Stripe session does not belong to the authenticated user.' });
+    }
+
     let tokensToAdd = 0;
     let makePremium = false;
     let amount = 0;
-
-    if (pkg === 'tokens-5') {
-      tokensToAdd = 5;
-      amount = 10;
-    } else if (pkg === 'tokens-10') {
-      tokensToAdd = 10;
-      amount = 15;
-    } else if (pkg === 'tokens-50') {
-      tokensToAdd = 50;
-      amount = 30;
-    } else if (pkg === 'premium') {
-      makePremium = true;
-      amount = 20; // Simulated $20/month billed yearly
-    } else {
-      return res.status(400).json({ error: 'Invalid package specified' });
-    }
+    if (pkg === 'tokens-5') { tokensToAdd = 5; amount = 10; }
+    else if (pkg === 'tokens-10') { tokensToAdd = 10; amount = 15; }
+    else if (pkg === 'tokens-50') { tokensToAdd = 50; amount = 30; }
+    else if (pkg === 'premium') { makePremium = true; amount = 192; }
+    else return res.status(400).json({ error: 'Invalid package specified' });
 
     if (makePremium) {
-      await dbRun(
-        'UPDATE users SET is_premium = 1 WHERE id = ?',
-        [req.user.id]
-      );
+      await dbRun('UPDATE users SET is_premium = 1 WHERE id = ?', [req.user.id]);
       req.user.is_premium = 1;
     } else if (tokensToAdd > 0) {
-      await dbRun(
-        'UPDATE users SET tokens_remaining = tokens_remaining + ? WHERE id = ?',
-        [tokensToAdd, req.user.id]
-      );
+      await dbRun('UPDATE users SET tokens_remaining = tokens_remaining + ? WHERE id = ?', [tokensToAdd, req.user.id]);
       req.user.tokens_remaining += tokensToAdd;
     }
 
-    await logUserAction(req.user.id, req.user.email, 'BILLING_CHECKOUT', { 
-      pkg, 
-      tokens_added: tokensToAdd, 
+    await logUserAction(req.user.id, req.user.email, 'BILLING_CHECKOUT', {
+      pkg,
+      tokens_added: tokensToAdd,
       is_premium: makePremium,
-      amount
+      amount,
+      stripe_session_id
     });
 
     res.json({
@@ -2891,7 +3122,7 @@ router.post('/brand-safety/run', authenticateUser, async (req, res) => {
             else if (engine.type === 'anthropic') {
               const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
               const msg = await anthropic.messages.create({
-                model: "claude-3-5-sonnet-20240620",
+                model: "claude-sonnet-5-5",
                 max_tokens: 1000,
                 messages: [{ role: "user", content: enginePrompt }]
               });
@@ -2923,7 +3154,7 @@ Respond ONLY with a JSON object: {"hallucinated": boolean, "reason": "short expl
           let reason = "Evaluation completed";
           try {
              const valResp = await geminiModel.generateContent(checkPrompt);
-             const valText = valResp.response.text().trim().replace(/^\`\`\`json/i, '').replace(/\`\`\`$/, '').trim();
+             const valText = valResp.response.text().trim().replace(/^```json/i, '').replace(/```$/, '').trim();
              const valJson = JSON.parse(valText);
              isHallucinated = Boolean(valJson.hallucinated);
              reason = valJson.reason || "Evaluated by Brand Safety Validator.";
@@ -2948,6 +3179,7 @@ Respond ONLY with a JSON object: {"hallucinated": boolean, "reason": "short expl
             engineName: engine.name,
             engine_answer: engineAnswer,
             hallucinated: isHallucinated,
+            status: isHallucinated === null ? 'unverified' : 'verified',
             reason
           };
         });

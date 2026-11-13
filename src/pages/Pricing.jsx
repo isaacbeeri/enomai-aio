@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../App';
 import { 
   Coins, 
@@ -12,6 +12,18 @@ import {
 
 export default function PricingPage() {
   const { user } = useAuth();
+  const [billingStatus, setBillingStatus] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/billing/status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (active && data) setBillingStatus(data);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   // Premium Unlimited Subscriptions (PayPal integration details in code)
   const subscriptions = [
@@ -32,16 +44,16 @@ export default function PricingPage() {
     {
       id: 'premium-yearly',
       name: 'Premium Yearly Subscription',
-      price: 240,
+      price: 192,
       period: 'year',
-      description: 'Best value option. Remove limit constraints for a whole year.',
+      description: 'Save 20% with annual billing ($16/month). Remove limit constraints for a full year.',
       features: [
         'Unlimited GEO Analysis Credits',
         'Complete SERP Simulation Metrics',
         'Competitive Share-of-Voice Tracking',
         'Automated Action-item Schema Fixer',
         'Priority API Bandwidth (Dedicated Support)',
-        'Equivalent to only $20/month'
+        'Equivalent to $16/month (20% savings)'
       ],
       popular: true
     }
@@ -131,6 +143,18 @@ export default function PricingPage() {
           </p>
         </div>
       </div>
+
+      {billingStatus?.checkout_enabled === false && (
+        <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-800 dark:text-amber-300 flex items-start gap-3">
+          <ShieldCheck className="w-5 h-5 shrink-0 mt-0.5 text-amber-500" />
+          <div className="space-y-1">
+            <div className="font-bold">Invite-Only Beta Billing Mode</div>
+            <p className="text-xs leading-relaxed opacity-90">
+              {billingStatus.message || 'Automated card checkout is disabled during controlled beta. Workspace token top-ups and plan upgrades are provisioned directly upon request.'}
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Subscription Plans Section */}
       <div className="space-y-4">

@@ -293,18 +293,237 @@ function extractFetchErrorCodes(err) {
 
 function isInvalidOrSinkholeIp(ip) {
   if (!ip) return true;
-  const clean = String(ip).trim();
+  const clean = String(ip).trim().toLowerCase();
   return (
     clean === '0.0.0.0' ||
     clean === '127.0.0.1' ||
     clean === '::1' ||
     clean === '::' ||
     clean.startsWith('127.') ||
-    clean.startsWith('0.')
+    clean.startsWith('0.') ||
+    clean.startsWith('10.') ||
+    clean.startsWith('169.254.') ||
+    clean.startsWith('192.168.') ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(clean) ||
+    clean.startsWith('fe80:') ||
+    clean.startsWith('fc00:') ||
+    clean.startsWith('fd00:')
   );
 }
 
+const SKIP_LINK_CLEANER_REGEX = /^(?:skip to (?:main |primary )?content|skip navigation|jump to content|back to top|דלג לתוכן(?: העיקרי)?|מעבר לתוכן(?: העיקרי)?)\s*[:\-|\u2013\u2014]?\s*/i;
+
+export function cleanExtractedText(raw) {
+  let text = String(raw || '').replace(/\s+/g, ' ').trim();
+  while (SKIP_LINK_CLEANER_REGEX.test(text)) {
+    text = text.replace(SKIP_LINK_CLEANER_REGEX, '').trim();
+  }
+  return text;
+}
+
+export function normalizeCertificationLabel(cert) {
+  if (!cert) return '';
+  if (typeof cert === 'string') return cert.trim();
+  if (typeof cert === 'object') {
+    const label = cert.name || cert.title || cert.label || cert.certificationIdentification || cert.type || cert['@type'] || '';
+    return String(label).trim();
+  }
+  return '';
+}
+
+const CHROME_STRIP_SELECTOR = [
+  'script', 'style', 'noscript', 'svg', 'nav', 'header', 'footer',
+  '[role="navigation"]', '[role="banner"]', '[role="contentinfo"]', 'menu', 'aside',
+  '[aria-label*="navigation" i]',
+  'a[href^="#"]', '.skip-link', '.skip-to-content', '.skiplink',
+  '[class*="skip-link" i]', '[class*="skip-to-" i]', '[id*="skip-link" i]', '[id*="skip-to-" i]',
+  '.sr-only', '.visually-hidden', '.screen-reader-text', '[aria-hidden="true"]',
+  '[role="dialog"]', '[role="alertdialog"]', '[id*="cookie" i]', '[class*="cookie" i]',
+  '[id*="onetrust" i]', '[class*="onetrust" i]'
+].join(', ');
+
+export function extractStructuredPassages($, pageUrl, companyName = '', maxPassages = 16) {
+  const clone = $('body').length ? $('body').clone() : $.root().clone();
+  clone.find(CHROME_STRIP_SELECTOR).remove();
+
+  const passages = [];
+  const seen = new Set();
+  let currentSection = companyName ? `${companyName} Overview` : 'Main Content';
+
+  clone.find('h1, h2, h3, h4, p, li, blockquote, dt, dd').each((_, el) => {
+    const tag = (el.tagName || el.name || '').toLowerCase();
+    const raw = $(el).text();
+    const text = cleanExtractedText(raw);
+    if (!text || text.length < 25 || text.length > 650) return;
+
+    if (/^h[1-4]$/.test(tag)) {
+      currentSection = text.substring(0, 120);
+    }
+
+    const dedupeKey = text.toLowerCase().slice(0, 140);
+    if (seen.has(dedupeKey)) return;
+    seen.add(dedupeKey);
+
+    passages.push({
+      url: pageUrl,
+      section: currentSection,
+      text,
+      type: tag || 'p',
+    });
+
+    if (passages.length >= maxPassages) return false;
+  });
+
+  return passages;
+}
+
+function collectHighValueSubpageUrls($, baseUrl, allowedHost) {
+  const baseBare = String(allowedHost || '').replace(/^www\./i, '').toLowerCase();
+  const priorityPattern = /\/(?:about|company|mission|pricing|plans|faq|help|services|products|solutions|platform|security|trust|contact|donate|israel|he|אודות|תרומות|צור-קשר)/i;
+  const skipExtPattern = /\.(?:pdf|png|jpe?g|webp|gif|svg|css|js|xml|json|zip|mp4|mp3)$/i;
+  const scored = [];
+  const seen = new Set([baseUrl.replace(/\/+$/, '')]);
+
+  $('a[href]').each((_, el) => {
+    const href = ($(el).attr('href') || '').trim();
+    if (!href || href.startsWith('#') || href.startsWith('mailto:') || href.startsWith('tel:') || href.startsWith('javascript:')) return;
+    try {
+      const resolved = new URL(href, baseUrl);
+      if (!/^https?:$/i.test(resolved.protocol)) return;
+      const targetBare = resolved.hostname.replace(/^www\./i, '').toLowerCase();
+      if (targetBare !== baseBare) return;
+      if (skipExtPattern.test(resolved.pathname)) return;
+      resolved.hash = '';
+      resolved.search = '';
+      const canonical = resolved.href.replace(/\/+$/, '');
+      if (seen.has(canonical) || resolved.pathname === '/' || resolved.pathname === '') return;
+      seen.add(canonical);
+      const priority = priorityPattern.test(resolved.pathname) ? 2 : 1;
+      scored.push({ url: resolved.href, priority });
+    } catch (_) {}
+  });
+
+  scored.sort((a, b) => b.priority - a.priority);
+  return scored.slice(0, 3).map(s => s.url);
+}
+
+async function fetchSubpagePassages(urls, companyName, originHost) {
+  const cheerioMod = await import('cheerio');
+  const cheerioLoad = cheerioMod.load || cheerioMod.default?.load;
+  const subPassages = [];
+  const crawledPages = [];
+
+  await Promise.all(urls.map(async (subUrl) => {
+    try {
+      const controller = new AbortController();
+      const t = setTimeout(() => controller.abort(), 3500);
+      const res = await fetch(subUrl, {
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (compatible; Enomai-GEO-Inspector/1.0)',
+          'Accept': 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8'
+        },
+        redirect: 'follow'
+      });
+      clearTimeout(t);
+      if (!res.ok) return;
+      const finalHost = new URL(res.url || subUrl).hostname.replace(/^www\./i, '').toLowerCase();
+      if (finalHost !== String(originHost || '').replace(/^www\./i, '').toLowerCase()) return;
+      const html = await res.text();
+      if (!html || html.length < 200) return;
+      const sub$ = cheerioLoad(html);
+      const extracted = extractStructuredPassages(sub$, res.url || subUrl, companyName, 8);
+      if (extracted.length > 0) {
+        crawledPages.push({ url: res.url || subUrl, passage_count: extracted.length });
+        subPassages.push(...extracted);
+      }
+    } catch (_) {}
+  }));
+
+  return { subPassages, crawledPages };
+}
+
 export async function scrapeWebsiteMeta(url) {
+  const res = await _scrapeWebsiteMetaCore(url);
+  if (!res || typeof res !== 'object') return res;
+
+  if (res.is_bot_protected || res.crawl_blocked) {
+    const botReason = res.crawl_block_reason || res.crawling_issues?.[0] || 'Origin blocked automated HTTP crawler (WAF / Bot Challenge)';
+    res.crawl_blocked = true;
+    res.crawl_status = 'blocked';
+    res.crawl_block_reason = botReason;
+    res.is_bot_protected = true;
+    res.verified_dom_extracted = false;
+    res.external_presence = {
+      company_name: res.company_name,
+      description: res.description || null,
+      entity_grounding: res.live_signals?.entity_grounding
+        ? { ...res.live_signals.entity_grounding, crawl_blocked: true }
+        : { crawl_blocked: true },
+    };
+    res.live_signals = {
+      verified_dom_extracted: false,
+      crawl_status: 'blocked',
+      is_bot_protected: true,
+      title: null,
+      description: null,
+      has_canonical: null,
+      has_viewport: null,
+      has_meta_description: null,
+      schema_types: [],
+      headings: null,
+      landmarks: null,
+      passages: [],
+      crawled_pages: [],
+      content_snippet: null,
+      entity_grounding: res.external_presence.entity_grounding,
+    };
+    return res;
+  }
+
+  if (res.is_unreachable) {
+    res.crawl_status = 'unreachable';
+    res.verified_dom_extracted = false;
+    return res;
+  }
+
+  res.crawl_blocked = false;
+  res.crawl_status = 'ok';
+  res.verified_dom_extracted = true;
+
+  if (res.live_signals && typeof res.live_signals === 'object') {
+    res.live_signals.verified_dom_extracted = true;
+    res.live_signals.crawl_status = 'ok';
+    if (res.live_signals.content_snippet) {
+      res.live_signals.content_snippet = cleanExtractedText(res.live_signals.content_snippet);
+    }
+    const basePassages = Array.isArray(res._homePassages) ? res._homePassages : [];
+    const originHost = new URL(res.canonical_url || `https://${res.hostname}`).hostname;
+    let combinedPassages = [...basePassages];
+    let crawledPages = [{ url: res.canonical_url, passage_count: basePassages.length }];
+
+    if (Array.isArray(res._subpageCandidates) && res._subpageCandidates.length > 0) {
+      const { subPassages, crawledPages: subPages } = await fetchSubpagePassages(
+        res._subpageCandidates,
+        res.company_name,
+        originHost
+      );
+      if (subPassages.length > 0) {
+        combinedPassages = [...basePassages, ...subPassages].slice(0, 28);
+        crawledPages = [...crawledPages, ...subPages];
+      }
+    }
+
+    res.live_signals.passages = combinedPassages;
+    res.live_signals.crawled_pages = crawledPages;
+  }
+
+  delete res._homePassages;
+  delete res._subpageCandidates;
+  return res;
+}
+
+async function _scrapeWebsiteMetaCore(url) {
   let normalizedUrl = String(url || '').trim();
   if (!normalizedUrl) {
     return {
@@ -861,9 +1080,11 @@ export async function scrapeWebsiteMeta(url) {
       is_subclass: detectedOrgEntity ? detectedOrgEntity['@type'] !== 'Organization' && KNOWN_ORG_SUBTYPES.has(Array.isArray(detectedOrgEntity['@type']) ? detectedOrgEntity['@type'][0] : detectedOrgEntity['@type']) : false,
       legal_name: primaryEntity?.legalName || primaryEntity?.name || ogSiteName || null,
       tax_id: detectedOrgEntity?.taxID || detectedOrgEntity?.vatID || detectedOrgEntity?.leiCode || detectedOrgEntity?.duns || null,
-      has_certifications: Array.isArray(detectedOrgEntity?.hasCertification) 
-        ? detectedOrgEntity.hasCertification 
-        : (detectedOrgEntity?.hasCertification ? [detectedOrgEntity.hasCertification] : []),
+      has_certifications: (Array.isArray(detectedOrgEntity?.hasCertification)
+        ? detectedOrgEntity.hasCertification
+        : (detectedOrgEntity?.hasCertification ? [detectedOrgEntity.hasCertification] : []))
+        .map(normalizeCertificationLabel)
+        .filter(Boolean),
       wikidata_url: wikidataUrl,
       wikidata_qid: wikidataQid,
       wikidata_in_schema: !!schemaWikidataUrl,
@@ -935,9 +1156,12 @@ export async function scrapeWebsiteMeta(url) {
       }
     });
 
+    result._homePassages = extractStructuredPassages($, result.canonical_url || normalizedUrl, result.company_name, 16);
+    result._subpageCandidates = collectHighValueSubpageUrls($, result.canonical_url || normalizedUrl, destinationHost || hostname);
+
     const bodyClone = $('body').clone();
-    // Strip navigation, header, footer, menus and non-content elements to prevent nav dumps in content_snippet
-    bodyClone.find('script, style, noscript, svg, nav, header, footer, [role="navigation"], [role="banner"], [role="contentinfo"], menu, aside, [aria-label*="navigation" i]').remove();
+    // Strip navigation, header, footer, skip-links, cookie dialogs and screen-reader chrome
+    bodyClone.find(CHROME_STRIP_SELECTOR).remove();
     bodyClone.find('p, div, span, a, button, h1, h2, h3, h4, h5, h6, li, td, th, section, article').each((_, el) => {
       $(el).append(' ');
     });

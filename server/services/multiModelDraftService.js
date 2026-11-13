@@ -132,12 +132,12 @@ Your task:
   // Candidate models across providers in priority order
   const candidates = [
     { provider: 'gemini', model: 'gemini-2.5-flash', label: 'Google Gemini 2.5 Flash' },
-    { provider: 'gemini', model: 'gemini-3.8-flash', label: 'Google Gemini 3.8 Flash' },
-    { provider: 'gemini', model: 'gemini-3.1-pro-preview', label: 'Google Gemini 3.1 Pro Preview' },
+    { provider: 'gemini', model: 'gemini-2.5-pro', label: 'Google Gemini 2.5 Pro' },
     { provider: 'openai', model: 'gpt-4o-mini', label: 'OpenAI GPT-4o Mini' },
     { provider: 'openai', model: 'gpt-4o', label: 'OpenAI GPT-4o' },
-    { provider: 'anthropic', model: 'claude-3-5-sonnet-20240620', label: 'Claude 3.5 Sonnet' },
-    { provider: 'anthropic', model: 'claude-3-haiku-20240307', label: 'Claude 3 Haiku' }
+    { provider: 'anthropic', model: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' },
+    { provider: 'anthropic', model: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6' },
+    { provider: 'anthropic', model: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' }
   ];
 
   const attempts = [];

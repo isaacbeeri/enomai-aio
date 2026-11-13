@@ -28,19 +28,30 @@ let db = new sqlite3.Database(dbPath, (err) => {
     console.error('Error opening database:', err.message);
   } else {
     console.log('Connected to the SQLite database.');
-    db.run('PRAGMA busy_timeout = 30000;', (pragmaErr) => {
-      if (pragmaErr) console.error('Error setting busy_timeout:', pragmaErr.message);
-    });
-    db.run('PRAGMA journal_mode = MEMORY;', (pragmaErr) => {
-      if (pragmaErr) console.error('Error setting journal_mode:', pragmaErr.message);
-    });
-    db.run('PRAGMA locking_mode = NORMAL;', (pragmaErr) => {
-      if (pragmaErr) console.error('Error setting locking_mode:', pragmaErr.message);
-    });
+    applySafeJournalPragmas(db);
   }
 });
 
 // Helper to recreate database connection when stale file handle/IO error is encountered
+function applySafeJournalPragmas(conn) {
+  if (!conn) return;
+  const isGcsMount = String(dbPath || '').startsWith('/app/db');
+  const journalMode = isGcsMount ? 'DELETE' : 'WAL';
+  const syncMode = isGcsMount ? 'FULL' : 'NORMAL';
+  conn.run('PRAGMA busy_timeout = 30000;', (e) => {
+    if (e) console.error('Error setting busy_timeout:', e.message);
+  });
+  conn.run(`PRAGMA journal_mode = ${journalMode};`, (e) => {
+    if (e) console.error(`Error setting journal_mode=${journalMode}:`, e.message);
+  });
+  conn.run(`PRAGMA synchronous = ${syncMode};`, (e) => {
+    if (e) console.error(`Error setting synchronous=${syncMode}:`, e.message);
+  });
+  conn.run('PRAGMA locking_mode = NORMAL;', (e) => {
+    if (e) console.error('Error setting locking_mode:', e.message);
+  });
+}
+
 function recreateDbConnection() {
   console.log('[DB] Recreating database connection due to stale file handle / disk I/O error.');
   try {
@@ -52,9 +63,7 @@ function recreateDbConnection() {
       console.error('Error reopening database:', err.message);
     } else {
       console.log('Reopened database connection successfully.');
-      db.run('PRAGMA busy_timeout = 30000;');
-      db.run('PRAGMA journal_mode = MEMORY;');
-      db.run('PRAGMA locking_mode = NORMAL;');
+      applySafeJournalPragmas(db);
     }
   });
 }
@@ -88,6 +97,20 @@ function runQueryWithRetry(method, sql, params, attempt = 1) {
 }
 
 // Helper to run query inside Promise
+export const deductTokenAtomic = (userId) => new Promise((resolve, reject) => {
+  db.run('UPDATE users SET tokens_remaining = tokens_remaining - 1 WHERE id = ? AND tokens_remaining > 0', [userId], function (err) {
+    if (err) return reject(err);
+    resolve(this.changes > 0);
+  });
+});
+
+export const refundTokenAtomic = (userId) => new Promise((resolve, reject) => {
+  db.run('UPDATE users SET tokens_remaining = tokens_remaining + 1 WHERE id = ?', [userId], function (err) {
+    if (err) return reject(err);
+    resolve(this.changes > 0);
+  });
+});
+
 export const dbRun = (sql, params = []) => {
   return runQueryWithRetry('run', sql, params);
 };
@@ -176,7 +199,7 @@ export const initDb = async () => {
       keywords TEXT, -- JSON array of keywords
       language TEXT DEFAULT 'english',
       referral_check TEXT, -- JSON object of citation checks
-      validated INTEGER DEFAULT 1,
+      validated INTEGER DEFAULT 0,
       validation_note TEXT DEFAULT 'Verified against live crawled site signals',
       created_at TEXT DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -193,12 +216,24 @@ export const initDb = async () => {
     const hasValidated = columns.some(c => c.name === 'validated');
     if (!hasValidated) {
       console.log('Migrating database: adding validated column to qa_pairs.');
-      await dbRun('ALTER TABLE qa_pairs ADD COLUMN validated INTEGER DEFAULT 1');
+      await dbRun('ALTER TABLE qa_pairs ADD COLUMN validated INTEGER DEFAULT 0');
     }
     const hasValidationNote = columns.some(c => c.name === 'validation_note');
     if (!hasValidationNote) {
       console.log('Migrating database: adding validation_note column to qa_pairs.');
-      await dbRun("ALTER TABLE qa_pairs ADD COLUMN validation_note TEXT DEFAULT 'Verified against live crawled site signals'");
+      await dbRun("ALTER TABLE qa_pairs ADD COLUMN validation_note TEXT DEFAULT 'Pending verification'");
+    }
+    if (!columns.some(c => c.name === 'source_url')) {
+      await dbRun('ALTER TABLE qa_pairs ADD COLUMN source_url TEXT');
+    }
+    if (!columns.some(c => c.name === 'source_quote')) {
+      await dbRun('ALTER TABLE qa_pairs ADD COLUMN source_quote TEXT');
+    }
+    if (!columns.some(c => c.name === 'grounding_status')) {
+      await dbRun("ALTER TABLE qa_pairs ADD COLUMN grounding_status TEXT DEFAULT 'pending'");
+    }
+    if (!columns.some(c => c.name === 'ai_provider')) {
+      await dbRun('ALTER TABLE qa_pairs ADD COLUMN ai_provider TEXT');
     }
     try {
       await dbRun(`
@@ -258,6 +293,12 @@ export const initDb = async () => {
     if (!hasMetaJson) {
       console.log('Migrating database: adding meta_json column to analysis_history.');
       await dbRun('ALTER TABLE analysis_history ADD COLUMN meta_json TEXT');
+    }
+    if (!tableInfo.some(c => c.name === 'telemetry_json')) {
+      await dbRun('ALTER TABLE analysis_history ADD COLUMN telemetry_json TEXT');
+    }
+    if (!tableInfo.some(c => c.name === 'crawl_status')) {
+      await dbRun("ALTER TABLE analysis_history ADD COLUMN crawl_status TEXT DEFAULT 'completed'");
     }
   } catch (err) {
     console.error('Database migration upgrade check for analysis_history failed:', err.message);

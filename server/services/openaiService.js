@@ -71,7 +71,9 @@ export async function runOpenAIGeoAudit(url, companyName, crawlingIssues = [], l
     temperature: 0.2
   });
 
-  return JSON.parse(completion.choices[0].message.content);
+  const parsed = JSON.parse(completion.choices[0].message.content);
+  if (parsed && typeof parsed === 'object') parsed.__modelUsed = 'gpt-4o';
+  return parsed;
 }
 
 export async function validateQAPair(url, companyName, question, answer) {
@@ -371,7 +373,10 @@ export async function generateOpenAIQA(url, companyName, numQuestions, focusArea
     liveContext.title ? `Page Title: ${liveContext.title}` : '',
     liveContext.description ? `Meta Description: ${liveContext.description}` : '',
     liveContext.live_signals?.aio_signals?.h1_text ? `Main H1: ${liveContext.live_signals.aio_signals.h1_text}` : '',
-    liveContext.live_signals?.content_snippet ? `Page Content Snippet: ${String(liveContext.live_signals.content_snippet).slice(0, 1200)}` : ''
+    liveContext.live_signals?.content_snippet ? `Page Content Snippet: ${String(liveContext.live_signals.content_snippet).slice(0, 1600)}` : '',
+    Array.isArray(liveContext.live_signals?.passages) && liveContext.live_signals.passages.length > 0
+      ? `Verified Domain Passages:\n${liveContext.live_signals.passages.slice(0, 12).map((p, i) => `[${i + 1}] (${p.url}): ${p.text}`).join('\n')}`
+      : ''
   ].filter(Boolean).join('\n  ');
 
   const prompt = `Generate ${numQuestions} high-quality, GEO-optimized Q&A pairs for the company "${companyName}" at website ${url} in ${language}.
