@@ -16,6 +16,7 @@ import { getFacebookAuthUrl, exchangeCodeForFacebookPageTokens, saveFacebookCred
 import { saveLinkedInCredentials, getLinkedInStatus, publishToLinkedIn } from '../services/linkedinService.js';
 import { sendInvitationEmail, sendPasswordResetEmail } from '../services/emailService.js';
 import { generateValidatedSocialDraft } from '../services/multiModelDraftService.js';
+import { cleanApiKey, createOpenAIClient, formatAiError } from '../services/aiClients.js';
 
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'geo-optiqa-secret-key-1337';
@@ -41,7 +42,7 @@ function getJaccardSimilarity(str1, str2) {
 }
 
 // Helper to simulate/fallback scores for cross-validation when API key fails or lacks credit
-const cleanEnvKey = (name) => String(process.env[name] || '').trim();
+const cleanEnvKey = (name) => cleanApiKey(process.env[name]);
 
 async function runSimulatedEngineAudit(engineName, url, companyName, crawlingIssues = [], liveSignals = {}) {
   // Compute deterministic baseline derived from live crawled DOM signals
@@ -864,7 +865,7 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
           return out;
         } catch (e) {
           console.warn('Gemini GEO audit failed:', e.message);
-          engineTelemetry.gemini = { status: 'unavailable', model: 'gemini-2.5-flash', error: e.message, latency_ms: Date.now() - t0 };
+          engineTelemetry.gemini = { status: 'unavailable', model: 'gemini-2.5-flash', error: formatAiError(e), latency_ms: Date.now() - t0 };
           return null;
         }
       })(),
@@ -911,7 +912,7 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
           return out;
         } catch (e) {
           console.warn('OpenAI cross-audit failed:', e.message);
-          engineTelemetry.openai = { status: 'unavailable', model: 'gpt-4o', error: e.message, latency_ms: Date.now() - t0 };
+          engineTelemetry.openai = { status: 'unavailable', model: 'gpt-4o', error: formatAiError(e), latency_ms: Date.now() - t0 };
           return null;
         }
       })(),
@@ -927,7 +928,7 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
           return out;
         } catch (e) {
           console.warn('Claude cross-audit failed:', e.message);
-          engineTelemetry.claude = { status: 'unavailable', model: 'claude-sonnet-4-20250514', error: e.message, latency_ms: Date.now() - t0 };
+          engineTelemetry.claude = { status: 'unavailable', model: 'claude-sonnet-4-20250514', error: formatAiError(e), latency_ms: Date.now() - t0 };
           return null;
         }
       })(),
@@ -3283,7 +3284,7 @@ router.post('/brand-safety/run', authenticateUser, async (req, res) => {
               engineAnswer = resp.response.text().trim();
             } 
             else if (engine.type === 'openai') {
-              const openai = new OpenAI({ apiKey: bsOpenaiKey });
+              const openai = createOpenAIClient(bsOpenaiKey);
               const completion = await openai.chat.completions.create({
                 messages: [{ role: "user", content: enginePrompt }],
                 model: "gpt-4o-mini",

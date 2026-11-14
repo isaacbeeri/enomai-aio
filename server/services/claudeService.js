@@ -1,11 +1,12 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { cleanApiKey } from './aiClients.js';
 import dotenv from 'dotenv';
 dotenv.config();
 
 import { geoResponseSchema, normalizeGoogleAuditResult } from './geminiService.js';
 
 const getClaude = () => {
-  const apiKey = String(process.env.ANTHROPIC_API_KEY || '').trim();
+  const apiKey = cleanApiKey(process.env.ANTHROPIC_API_KEY);
   if (!apiKey) {
     throw new Error('ANTHROPIC_API_KEY environment variable is not configured');
   }

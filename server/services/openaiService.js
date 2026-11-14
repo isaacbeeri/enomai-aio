@@ -1,16 +1,10 @@
-import OpenAI from 'openai';
 import dotenv from 'dotenv';
 dotenv.config();
 
+import { createOpenAIClient } from './aiClients.js';
 import { geoResponseSchema, googleResponseSchema, qaResponseSchema, normalizeGoogleAuditResult } from './geminiService.js';
 
-const getOpenAI = () => {
-  const apiKey = String(process.env.OPENAI_API_KEY || '').trim();
-  if (!apiKey) {
-    throw new Error('OPENAI_API_KEY environment variable is not configured');
-  }
-  return new OpenAI({ apiKey });
-};
+const getOpenAI = () => createOpenAIClient(process.env.OPENAI_API_KEY);
 
 // Helper to make schemas compliant with OpenAI structured output guidelines
 function makeSchemaStrict(schema) {
@@ -361,14 +355,16 @@ MANDATORY ACCURACY & DEPLOYABILITY RULES:
 
 export async function generateOpenAIQA(url, companyName, numQuestions, focusAreas = [], languages = ['english'], exampleQuestions = [], liveContext = {}) {
   const openai = getOpenAI();
-  const language = languages[0] || 'english';
-  const hasExample = exampleQuestions.length > 0;
+  const langList = Array.isArray(languages) ? languages : [languages].filter(Boolean);
+  const language = langList[0] || 'english';
+  const targetList = Array.isArray(exampleQuestions) ? exampleQuestions : [];
+  const hasExample = targetList.length > 0;
   const searchSnippets = Array.isArray(liveContext?.search_snippets) ? liveContext.search_snippets : [];
 
   const targetQuestionsBlock = hasExample ? `
   MANDATORY TARGET QUESTIONS:
   The user wants their site cited when users ask these custom queries:
-  ${exampleQuestions.map((q, i) => `  ${i + 1}. "${q}"`).join('\n')}
+  ${targetList.map((q, i) => `  ${i + 1}. "${q}"`).join('\n')}
 
   You MUST explicitly include Q&A pairs that directly answer EVERY target question above (naturally translating the question into ${language} when ${language} is non-English!), PLUS generate additional distinct domain-grounded Q&A pairs until the total array contains EXACTLY ${numQuestions} unique pairs.
   ` : '';

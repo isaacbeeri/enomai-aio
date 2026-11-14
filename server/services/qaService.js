@@ -1,6 +1,7 @@
 import { generateGeminiQA } from './geminiService.js';
 import { generateOpenAIQA } from './openaiService.js';
 import { generateClaudeQA } from './claudeService.js';
+import { formatAiError } from './aiClients.js';
 
 const SKIP_BOILERPLATE_RE = /(?:skip to (?:main |primary )?content|skip navigation|cookie policy|accept all cookies|דלג לתוכן|מדיניות עוגיות)/i;
 
@@ -260,13 +261,20 @@ function buildExtractiveDrafts({ url, companyName, count, language, evidencePass
   }
 
   // 2. Fill remaining slots across unique crawled passages
+  const sectionCounts = new Map();
   for (let idx = 0; idx < evidencePassages.length && drafts.length < count; idx++) {
     if (usedIndices.has(idx)) continue;
     const p = evidencePassages[idx];
     usedIndices.add(idx);
-    const cleanSection = p.section && p.section !== 'Domain Content' && p.section !== 'Page Body Excerpt'
+    const baseSection = p.section && p.section !== 'Domain Content' && p.section !== 'Page Body Excerpt'
       ? p.section
       : (isHebrew ? `מידע רשמי (${idx + 1})` : `${brand} Overview (${idx + 1})`);
+    const seenNum = (sectionCounts.get(baseSection.toLowerCase()) || 0) + 1;
+    sectionCounts.set(baseSection.toLowerCase(), seenNum);
+    const topicHint = seenNum > 1
+      ? ` — ${String(p.text || '').split(/\s+/).slice(0, 5).join(' ').replace(/[.,:;!?]+$/, '')}`
+      : '';
+    const cleanSection = `${baseSection}${topicHint}`;
 
     const question = isHebrew
       ? `מה מפרסמת ${brand} בנושא ${cleanSection}?`
@@ -407,8 +415,9 @@ export async function generateMultiEngineQA({
           providerErrors.push(`${engineName}: output did not match requested ${language} script`);
         }
       } catch (err) {
-        console.warn(`[QA SERVICE] ${engineName} batch ${batchIdx + 1} failed:`, err?.message);
-        providerErrors.push(`${engineName}: ${err?.message || 'failed'}`);
+        const errDetail = formatAiError(err);
+        console.warn(`[QA SERVICE] ${engineName} batch ${batchIdx + 1} failed:`, errDetail);
+        providerErrors.push(`${engineName}: ${errDetail}`);
         if (isProviderCreditOrAuthError(err)) {
           disabledProviders.add(engineName);
         }
