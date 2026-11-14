@@ -26,7 +26,7 @@ export default function GenerateQA() {
   const { activeBrand, updateBrandTheme } = useBrandTheme();
   
   const isPremium = user?.is_premium === 1;
-  const maxQuestions = isPremium ? 50 : 10;
+  const maxQuestions = isPremium ? 50 : 30;
 
   const [url, setUrl] = useState('');
   const [targetLogo, setTargetLogo] = useState('');
@@ -41,6 +41,7 @@ export default function GenerateQA() {
   const [qas, setQas] = useState([]);
   const [editingId, setEditingId] = useState(null);
   const [skippedQuestions, setSkippedQuestions] = useState([]);
+  const [shortfallNote, setShortfallNote] = useState('');
   const [editQuestion, setEditQuestion] = useState('');
   const [editAnswer, setEditAnswer] = useState('');
   const [domainFilterOnly, setDomainFilterOnly] = useState(true);
@@ -52,7 +53,7 @@ export default function GenerateQA() {
     "Extracting E-E-A-T entity signals and brand authority markers...",
     "Analyzing semantic keyword hierarchies and user intents...",
     "Simulating query visibility gaps on generative search engines...",
-    "Drafting GEO-targeted questions and citable answers in Gemini...",
+    "Drafting GEO-targeted questions and citable answers across active AI models...",
     "Distributing Q&A counts evenly across selected target languages...",
     "Fact-checking answers & verifying Schema compatibility...",
     "Saving verified Q&A pairs to database ledger..."
@@ -200,6 +201,7 @@ export default function GenerateQA() {
     setLoading(true);
     setQas([]);
     setError('');
+    setShortfallNote('');
     if (url && url.trim()) {
       sessionStorage.setItem('qa_active_url', url.trim());
     }
@@ -270,6 +272,7 @@ export default function GenerateQA() {
       } else {
         setSkippedQuestions([]);
       }
+      setShortfallNote(data.shortfall_reason || '');
 
       if (!data.qa_pairs || data.qa_pairs.length === 0) {
         throw new Error('No new unique Q&A pairs were returned for this configuration. Try different target questions or focus areas.');
@@ -340,7 +343,7 @@ export default function GenerateQA() {
   };
 
   const getVerifiedQas = (list) => (Array.isArray(list) ? list : []).filter(
-    q => q.validated === true || q.validated === 1 || q.grounding_status === 'site_grounded' || q.grounding_status === 'search_cited'
+    q => q.validated === true || q.validated === 1
   );
 
   const handleExportSchema = () => {
@@ -450,7 +453,7 @@ export default function GenerateQA() {
                   onChange={(e) => setNumQuestions(Math.min(maxQuestions, Math.max(1, parseInt(e.target.value) || 1)))}
                   className="w-full bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-white/10 rounded-xl py-2.5 px-4 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-primary"
                 />
-                <span className="text-[9px] text-slate-500 mt-1 block">Limit: {isPremium ? '50 Q&As (Premium Account)' : '10 Q&As (Standard Account)'}</span>
+                <span className="text-[9px] text-slate-500 mt-1 block">Limit: {isPremium ? '50 Q&As (Premium Account)' : '30 Q&As (Standard / Beta Account)'}</span>
               </div>
 
               <div>
@@ -615,7 +618,9 @@ export default function GenerateQA() {
               </button>
               <button
                     onClick={handleExportSchema}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-white/5 text-xs text-slate-600 dark:text-slate-300 hover:text-primary transition-colors"
+                    disabled={getVerifiedQas(qas).length === 0}
+                    title={getVerifiedQas(qas).length === 0 ? 'Requires at least 1 AI-verified Q&A pair before exporting FAQPage JSON-LD' : 'Download Verified FAQPage JSON-LD'}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs transition-colors ${getVerifiedQas(qas).length === 0 ? 'bg-slate-100 dark:bg-slate-900/50 border-slate-200 dark:border-white/5 text-slate-400 cursor-not-allowed opacity-60' : 'bg-slate-100 dark:bg-slate-900 border-slate-200 dark:border-white/5 text-slate-600 dark:text-slate-300 hover:text-primary cursor-pointer'}`}
                   >
                     <FileCode className="w-3.5 h-3.5" />
                     <span>Verified FAQ Schema ({getVerifiedQas(qas).length})</span>
@@ -638,27 +643,46 @@ export default function GenerateQA() {
                 </div>
               </div>
 
-              {/* Next Steps Placement Instructions */}
-              <div className="glass-panel rounded-2xl p-5 border border-primary/20 bg-gradient-to-r from-primary/5 to-transparent space-y-3">
-                <h4 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
-                  <FileCode className="w-4 h-4 text-primary" />
-                  <span>Next Steps: How to Implement your Q&A Schema</span>
-                </h4>
-                <div className="text-xs text-slate-600 dark:text-slate-400 space-y-2 leading-relaxed">
-                  <p>
-                    1. Click the <strong>FAQ Schema</strong> button above to download your custom structured JSON-LD markup file.
-                  </p>
-                  <p>
-                    2. Open the downloaded <code>.json</code> file and copy its contents.
-                  </p>
-                  <p>
-                    3. Paste the code block inside the <strong><code>&lt;head&gt;</code></strong> or at the bottom of the body tag of your website's main page.
-                  </p>
-                  <p>
-                    4. Verify that search engines can read it by pasting your live URL into Google's public <a href="https://search.google.com/test/rich-results" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline font-semibold">Rich Results Test Tool</a>.
+              {shortfallNote && (
+                <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-700 dark:text-amber-300 flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{shortfallNote}</span>
+                </div>
+              )}
+
+              {/* Next Steps Placement Instructions — gated behind verified pairs */}
+              {getVerifiedQas(qas).length > 0 ? (
+                <div className="glass-panel rounded-2xl p-5 border border-primary/20 bg-gradient-to-r from-primary/5 to-transparent space-y-3">
+                  <h4 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
+                    <FileCode className="w-4 h-4 text-primary" />
+                    <span>Next Steps: How to Implement your Q&amp;A Schema ({getVerifiedQas(qas).length} Verified)</span>
+                  </h4>
+                  <div className="text-xs text-slate-600 dark:text-slate-400 space-y-2 leading-relaxed">
+                    <p>
+                      1. Click the <strong>Verified FAQ Schema</strong> button above to download your validated structured JSON-LD markup file.
+                    </p>
+                    <p>
+                      2. Open the downloaded <code>.json</code> file and copy its contents.
+                    </p>
+                    <p>
+                      3. Paste the code block inside the <strong><code>&lt;head&gt;</code></strong> or at the bottom of the body tag of your website's main page.
+                    </p>
+                    <p>
+                      4. Verify that search engines can read it by pasting your live URL into Google's public <a href="https://search.google.com/test/rich-results" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline font-semibold">Rich Results Test Tool</a>.
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="glass-panel rounded-2xl p-5 border border-amber-500/30 bg-amber-500/5 space-y-2">
+                  <h4 className="text-xs font-bold text-amber-700 dark:text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>Schema Deployment Gated: 0 AI-Verified Pairs</span>
+                  </h4>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    Unverified drafts are intentionally excluded from publishable <code>FAQPage</code> JSON-LD so unconfirmed claims are not injected into production markup. Review drafts or rerun when AI verification is online before exporting schema.
                   </p>
                 </div>
-              </div>
+              )}
             </div>
           )}
 
@@ -729,11 +753,11 @@ export default function GenerateQA() {
                       <div className="flex items-center gap-2">
                         {(qa.validated === true || qa.validated === 1) ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[10px] font-bold">
-                            <CheckCircle2 className="w-3 h-3" /> {qa.source_quote || qa.grounding_status === 'site_grounded' ? 'Grounded & Cited' : 'AI Verified'}
+                            <CheckCircle2 className="w-3 h-3" /> {qa.source_quote || qa.grounding_status === 'site_grounded' || qa.grounding_status === 'search_cited' ? 'AI Verified & Source Grounded' : 'AI Verified'}
                           </span>
-                        ) : qa.grounding_status === 'extractive_draft' ? (
+                        ) : (qa.source_quote || qa.grounding_status === 'site_grounded' || qa.grounding_status === 'search_cited') ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-600 dark:text-indigo-400 text-[10px] font-bold">
-                            <AlertCircle className="w-3 h-3" /> Extractive Draft (Unverified)
+                            <AlertCircle className="w-3 h-3" /> Source Grounded (Unverified Draft)
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 text-[10px] font-bold">

@@ -803,7 +803,7 @@ export function normalizeGoogleAuditResult(rawAudit, url, companyName, liveSigna
       return null;
     };
 
-    const gScore = matchEngineScore(engineBreakdowns.gemini || rawAudit) ?? primaryScore;
+    const gScore = matchEngineScore(engineBreakdowns.gemini);
     const oScore = matchEngineScore(engineBreakdowns.openai);
     const cScore = matchEngineScore(engineBreakdowns.claude);
     const copScore = matchEngineScore(engineBreakdowns.copilot);
@@ -867,12 +867,20 @@ export function normalizeGoogleAuditResult(rawAudit, url, companyName, liveSigna
     Number(rawAudit?.information_gain_score) || ((infoGainParam ? infoGainParam.score * 10 : calculatedOverallGoogle) * 0.65 + calculatedOverallGoogle * 0.35)
   )));
 
+  const liveModelCount = ['gemini', 'openai', 'claude'].filter((k) => Boolean(engineBreakdowns?.[k])).length;
+  const honestSummaryInsight = rawAudit?.summary_insight || (
+    liveModelCount >= 2
+      ? `Cross-validated evaluation across ${liveModelCount} live AI models and DOM signals yielded a Google Strength Rating of ${calculatedOverallGoogle}/100 (AIO Extractability: ${aioReadinessScore}%, Information Gain: ${infoGainScore}%).`
+      : liveModelCount === 1
+        ? `Evaluated with 1 live AI model and DOM signal inspection, yielding a Google Strength Rating of ${calculatedOverallGoogle}/100 (AIO Extractability: ${aioReadinessScore}%, Information Gain: ${infoGainScore}%).`
+        : `Signal-grounded DOM evaluation across 10 Google & AI Overview (AIO) parameters yielded a strength rating of ${calculatedOverallGoogle}/100 (AIO Extractability: ${aioReadinessScore}%, Information Gain: ${infoGainScore}%). Live external AI endpoints were unavailable for this run.`
+  );
   return {
     overall_google_score: calculatedOverallGoogle,
     aio_readiness_score: aioReadinessScore,
     information_gain_score: infoGainScore,
     parameters: normalizedParameters,
-    summary_insight: rawAudit?.summary_insight || `Multi-engine evaluation across all 10 modern Google & AI Overview (AIO) parameters yielded an overall strength rating of ${calculatedOverallGoogle}/100 (AIO Extractability: ${aioReadinessScore}%, Information Gain: ${infoGainScore}%).`
+    summary_insight: honestSummaryInsight
   };
 }
 
@@ -913,9 +921,11 @@ export const qaResponseSchema = {
           answer: { type: "string" },
           category: { type: "string" },
           search_intent: { type: "string" },
-          keywords: { type: "array", items: { type: "string" } }
+          keywords: { type: "array", items: { type: "string" } },
+          source_url: { type: "string" },
+          source_quote: { type: "string" }
         },
-        required: ["question", "answer", "category", "search_intent", "keywords"]
+        required: ["question", "answer", "category", "search_intent", "keywords", "source_url", "source_quote"]
       }
     }
   },
@@ -923,7 +933,7 @@ export const qaResponseSchema = {
 };
 
 const getGenAI = () => {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY environment variable is not configured');
   }
@@ -1082,10 +1092,10 @@ export async function generateGeminiQA(url, companyName, numQuestions, focusArea
     liveContext?.description ? `Meta Description: ${liveContext.description}` : '',
     liveContext?.live_signals?.aio_signals?.h1_text ? `Main H1: ${liveContext.live_signals.aio_signals.h1_text}` : '',
     passages.length > 0
-      ? `Verified Domain Passages:\n${passages.slice(0, 10).map((p, i) => `[${i + 1}] (${p.url}): ${p.text}`).join('\n')}`
+      ? `Verified Domain Passages:\n${passages.slice(0, 22).map((p, i) => `[${i + 1}] (${p.url}) [${p.section || 'Section'}]: ${p.text}`).join('\n')}`
       : '',
     searchSnippets.length > 0
-      ? `Public Search Snippets:\n${searchSnippets.slice(0, 6).map((s, i) => `[S${i + 1}] (${s.link || url}): ${s.snippet}`).join('\n')}`
+      ? `Public Search Snippets:\n${searchSnippets.slice(0, 10).map((s, i) => `[S${i + 1}] (${s.link || url}): ${s.snippet}`).join('\n')}`
       : '',
     !passages.length && liveContext?.live_signals?.content_snippet
       ? `Page Content Snippet: ${String(liveContext.live_signals.content_snippet).slice(0, 1400)}`
@@ -1112,8 +1122,10 @@ export async function generateGeminiQA(url, companyName, numQuestions, focusArea
   ${evidenceLines || `Domain: ${url} (${companyName})`}
 
   Rules:
+  - Generate EXACTLY ${numQuestions} distinct, high-value Q&A pairs.
   - Answers must be direct, citable, factual, and 2-3 sentences long. Never invent Stripe, SaaS, or unverified pricing boilerplate unless explicitly present in the website evidence above.
-  - CRITICAL LANGUAGE RULE: Both questions AND answers must be generated 100% in ${language}.
+  - CRITICAL TARGET QUERIES RULE: If TARGET QUESTIONS are listed above, you MUST answer EVERY ONE of them explicitly (translating each question naturally into ${language} if ${language} differs from English) BEFORE adding additional unique domain Q&As up to ${numQuestions}.
+  - CRITICAL BILINGUAL RULE: Write "question", "answer", and "category" 100% in natural ${language} (NEVER leave English sentences inside "answer" when ${language} is not English). Copy "source_quote" verbatim in its original language from VERIFIED WEBSITE EVIDENCE alongside its exact "source_url".
   - Return JSON matching the schema.
   `;
 
@@ -1196,7 +1208,7 @@ Your output must be structured JSON matching the schema:
   return safeParseJson(result.response.text());
 }
 
-export async function validateGeminiQAPair(url, companyName, question, answer) {
+export async function validateGeminiQAPair(url, companyName, question, answer, evidence = {}) {
   const genAI = getGenAI();
   const config = {
     generationConfig: {
@@ -1216,10 +1228,14 @@ export async function validateGeminiQAPair(url, companyName, question, answer) {
     }
   };
 
+  const evidenceBlock = evidence?.sourceQuote
+    ? `\n  CRAWLED SITE EVIDENCE (${evidence.sourceUrl || url}): "${evidence.sourceQuote}"\n  (Note: The Q&A may be localized/translated while the crawled passage is in its original language. Validate whether the answer accurately reflects the evidence and brand without fabrication.)`
+    : (evidence?.evidenceDigest ? `\n  CRAWLED SITE CONTEXT:\n  ${String(evidence.evidenceDigest).slice(0, 1200)}` : '');
+
   const prompt = `Validate this Q&A about the company "${companyName}" at website ${url}.
-  Evaluate whether the question is clear and the answer is factual, specific, and verifiable under this brand name.
+  Evaluate whether the question is clear and the answer is factual, specific, and grounded in this brand and domain.
   Question: ${question}
-  Answer: ${answer}
+  Answer: ${answer}${evidenceBlock}
   `;
 
   const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-2.5-pro']);

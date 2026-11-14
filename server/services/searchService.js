@@ -4,7 +4,7 @@ dotenv.config();
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import OpenAI from 'openai';
 
-const getSerperKey = () => process.env.SERPER_API_KEY;
+const getSerperKey = () => String(process.env.SERPER_API_KEY || '').trim();
 
 export async function fetchSearchSnippet(query, tbsParam = null) {
   const apiKey = getSerperKey();
@@ -49,7 +49,9 @@ export async function fetchSearchSnippet(query, tbsParam = null) {
 }
 
 export async function simulateEngineSearch(engineName, query, snippets, targetUrl, competitorUrls = []) {
-  const apiKey = process.env.GEMINI_API_KEY || process.env.OPENAI_API_KEY;
+  const geminiKey = String(process.env.GEMINI_API_KEY || '').trim();
+  const openaiKey = String(process.env.OPENAI_API_KEY || '').trim();
+  const apiKey = geminiKey || openaiKey;
   if (!apiKey) {
     throw new Error('Neither GEMINI_API_KEY nor OPENAI_API_KEY is configured.');
   }
@@ -98,8 +100,8 @@ export async function simulateEngineSearch(engineName, query, snippets, targetUr
   }
   `;
 
-  if (process.env.GEMINI_API_KEY) {
-    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+  if (geminiKey) {
+    const genAI = new GoogleGenerativeAI(geminiKey);
     const candidateModels = ['gemini-2.5-flash', 'gemini-2.5-pro'];
 
     for (const modelName of candidateModels) {
@@ -166,8 +168,8 @@ export async function simulateEngineSearch(engineName, query, snippets, targetUr
   }
 
   // Fallback to OpenAI if Gemini was unavailable or threw 503
-  if (process.env.OPENAI_API_KEY) {
-    const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+  if (openaiKey) {
+    const openai = new OpenAI({ apiKey: openaiKey });
     const completion = await openai.chat.completions.create({
       model: 'gpt-4o-mini',
       messages: [

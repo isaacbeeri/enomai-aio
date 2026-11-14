@@ -5,14 +5,14 @@ dotenv.config();
 import { geoResponseSchema, normalizeGoogleAuditResult } from './geminiService.js';
 
 const getClaude = () => {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
+  const apiKey = String(process.env.ANTHROPIC_API_KEY || '').trim();
   if (!apiKey) {
     throw new Error('ANTHROPIC_API_KEY environment variable is not configured');
   }
   return new Anthropic({ apiKey });
 };
 
-const CLAUDE_FALLBACK_MODELS = ['claude-sonnet-5-5', 'claude-sonnet-4-6', 'claude-haiku-5-5'];
+const CLAUDE_FALLBACK_MODELS = ['claude-sonnet-4-20250514', 'claude-3-7-sonnet-20250219', 'claude-3-5-sonnet-20241022', 'claude-3-5-haiku-20241022'];
 
 function withClaudeFallback(client) {
   return {
@@ -150,37 +150,40 @@ export async function generateClaudeQA(url, companyName, numQuestions, focusArea
   const anthropic = getClaude();
   const language = languages[0] || 'english';
   const hasExample = exampleQuestions.length > 0;
+  const searchSnippets = Array.isArray(liveContext?.search_snippets) ? liveContext.search_snippets : [];
 
   const targetQuestionsBlock = hasExample ? `
-  TARGET QUESTIONS:
-  The user wants AI engines to cite their site when users ask these questions:
+  MANDATORY TARGET QUESTIONS:
   ${exampleQuestions.map((q, i) => `  ${i + 1}. "${q}"`).join('\n')}
-  
-  Every Q&A generated must be a direct semantic variant or sub-question of these target queries, and the answers must contain specific factual details from ${url} that directly satisfy the query.
-  ` : `Focus Areas: ${focusAreas.join(', ') || 'general'}`;
+  You MUST include explicit Q&A pairs directly answering each target query above (translated naturally to ${language} if non-English), plus additional unique Q&As up to ${numQuestions} total.
+  ` : '';
 
   const contextLines = [
     liveContext.title ? `Page Title: ${liveContext.title}` : '',
     liveContext.description ? `Meta Description: ${liveContext.description}` : '',
     liveContext.live_signals?.aio_signals?.h1_text ? `Main H1: ${liveContext.live_signals.aio_signals.h1_text}` : '',
-    liveContext.live_signals?.content_snippet ? `Page Content Snippet: ${String(liveContext.live_signals.content_snippet).slice(0, 1600)}` : '',
     Array.isArray(liveContext.live_signals?.passages) && liveContext.live_signals.passages.length > 0
-      ? `Verified Domain Passages:\n${liveContext.live_signals.passages.slice(0, 12).map((p, i) => `[${i + 1}] (${p.url}): ${p.text}`).join('\n')}`
-      : ''
+      ? `Verified Domain Passages:\n${liveContext.live_signals.passages.slice(0, 22).map((p, i) => `[${i + 1}] (${p.url}) [${p.section || 'Section'}]: ${p.text}`).join('\n')}`
+      : '',
+    searchSnippets.length > 0
+      ? `Public Search Snippets:\n${searchSnippets.slice(0, 10).map((sn, i) => `[S${i + 1}] (${sn.link || url}): ${sn.snippet}`).join('\n')}`
+      : '',
+    liveContext.live_signals?.content_snippet ? `Page Content Snippet: ${String(liveContext.live_signals.content_snippet).slice(0, 1600)}` : ''
   ].filter(Boolean).join('\n  ');
 
-  const prompt = `Generate ${numQuestions} high-quality, GEO-optimized Q&A pairs for the company "${companyName}" at website ${url} in ${language}.
+  const prompt = `Generate EXACTLY ${numQuestions} unique, GEO-optimized Q&A pairs for "${companyName}" (${url}) in target language "${language}".
   ${targetQuestionsBlock}
-  ${contextLines ? `\n  LIVE WEBSITE CONTEXT:\n  ${contextLines}` : ''}
+  Focus Areas & Grounding: ${focusAreas.join(' | ') || 'general'}
+  ${contextLines ? `\n  VERIFIED WEBSITE EVIDENCE:\n  ${contextLines}` : ''}
 
   Rules:
-  - Answers must be direct, citable, and 2-3 sentences long.
-  - Ground answers in the target brand "${companyName}" and domain ${url}.`;
+  - Answers must be direct, factual, and 2-3 sentences grounded in the evidence above.
+  - CRITICAL LANGUAGE RULE: Write "question", "answer", and "category" 100% in natural ${language}, while copying "source_quote" verbatim in its original language + matching "source_url".`;
 
   const completion = await withClaudeFallback(anthropic).create({
     model: CLAUDE_FALLBACK_MODELS[0],
-    max_tokens: 4000,
-    system: `You are an expert GEO strategist generating citable Q&A pairs. Return ONLY a raw JSON object (no markdown formatting) with key "qa_pairs" containing an array of objects with keys: question (string), answer (string), category (string), search_intent (string), keywords (array of strings).`,
+    max_tokens: 4500,
+    system: `You are an expert GEO strategist generating citable Q&A pairs. Return ONLY a raw JSON object (no markdown formatting) with key "qa_pairs" containing an array of objects with keys: question (string), answer (string), category (string), search_intent (string), keywords (array of strings), source_url (string), source_quote (string).`,
     messages: [{ role: 'user', content: prompt }],
     temperature: 0.7
   });

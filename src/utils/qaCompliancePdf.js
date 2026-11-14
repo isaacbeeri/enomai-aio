@@ -129,7 +129,7 @@ export const generateQaCompliancePdf = async ({
       value: targetLang,
       valueSize: targetLang.length > 12 ? 12 : 14,
       sub: unverifiedChecks > 0 ? `${unverifiedChecks} awaiting engine check` : 'All probes executed',
-      color: builder.brandRgb,
+      color: builder.brandInkRgb,
     },
   ]);
 

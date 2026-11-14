@@ -114,7 +114,7 @@ export default function HistoryPage() {
     setDownloadingPdf(true);
     try {
       await generateGeoJourneyPdf({
-        result: audit,
+        result: normalizeAudit(audit),
         url: audit.website_url,
         user
       });
@@ -487,7 +487,7 @@ export default function HistoryPage() {
                     <div className="flex justify-between items-center">
                       <h4 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">10 Google Strength & AIO Parameters</h4>
                       <span className="text-[10px] font-bold text-primary bg-primary/10 px-2 py-0.5 rounded-full border border-primary/20">
-                        Google Score: {activeAudit.google_overall_score || 84}/100
+                        Google Score: {activeAudit.google_overall_score ?? '—'}/100
                       </span>
                     </div>
                     <div className="grid sm:grid-cols-2 gap-2.5 text-xs">
@@ -575,7 +575,7 @@ export default function HistoryPage() {
                         { name: 'Gemini', scores: extractReal(cv.gemini), telemetry: telem.gemini },
                         { name: 'GPT-4o', scores: extractReal(cv.openai), telemetry: telem.openai },
                         { name: 'Claude Sonnet', scores: extractReal(cv.claude), telemetry: telem.claude },
-                        { name: 'Copilot', scores: extractReal(cv.bing_copilot || cv.copilot), telemetry: telem.copilot },
+                        { name: 'Signal Benchmark', scores: extractReal(cv.bing_copilot || cv.copilot), telemetry: telem.copilot },
                       ];
 
                       return (
