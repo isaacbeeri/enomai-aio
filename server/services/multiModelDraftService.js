@@ -1,5 +1,5 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
-import OpenAI from 'openai';
+import { cleanApiKey, createOpenAIClient } from './aiClients.js';
 import dotenv from 'dotenv';
 dotenv.config();
 
@@ -142,9 +142,9 @@ Your task:
   ];
 
   const attempts = [];
-  const geminiKey = String(process.env.GEMINI_API_KEY || '').trim();
-  const openaiKey = String(process.env.OPENAI_API_KEY || '').trim();
-  const anthropicKey = String(process.env.ANTHROPIC_API_KEY || '').trim();
+  const geminiKey = cleanApiKey(process.env.GEMINI_API_KEY);
+  const openaiKey = cleanApiKey(process.env.OPENAI_API_KEY);
+  const anthropicKey = cleanApiKey(process.env.ANTHROPIC_API_KEY);
 
   let genAI = null;
   if (geminiKey) {
@@ -153,7 +153,7 @@ Your task:
 
   let openai = null;
   if (openaiKey) {
-    try { openai = new OpenAI({ apiKey: openaiKey }); } catch (e) { /* ignore */ }
+    try { openai = createOpenAIClient(openaiKey); } catch (e) { /* ignore */ }
   }
 
   let anthropic = null;

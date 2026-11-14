@@ -2,13 +2,13 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 import { GoogleGenerativeAI } from '@google/generative-ai';
-import OpenAI from 'openai';
+import { cleanApiKey, createOpenAIClient } from './aiClients.js';
 import { dbRun, dbAll } from '../db.js';
 
-const getSerperKey = () => String(process.env.SERPER_API_KEY || '').trim();
-const getGeminiKey = () => String(process.env.GEMINI_API_KEY || '').trim();
-const getOpenAIKey = () => String(process.env.OPENAI_API_KEY || '').trim();
-const getAnthropicKey = () => String(process.env.ANTHROPIC_API_KEY || '').trim();
+const getSerperKey = () => cleanApiKey(process.env.SERPER_API_KEY);
+const getGeminiKey = () => cleanApiKey(process.env.GEMINI_API_KEY);
+const getOpenAIKey = () => cleanApiKey(process.env.OPENAI_API_KEY);
+const getAnthropicKey = () => cleanApiKey(process.env.ANTHROPIC_API_KEY);
 
 // Diverse search query pool for rotation
 const SEARCH_QUERY_POOL = [
@@ -304,7 +304,7 @@ Return a strict JSON output matching this schema:
   // 2. Failover to OpenAI (gpt-4o-mini -> gpt-4o)
   if (!parsedData && openaiKey) {
     try {
-      const openai = new OpenAI({ apiKey: openaiKey });
+      const openai = createOpenAIClient(openaiKey);
       const openaiModels = ['gpt-4o-mini', 'gpt-4o'];
       for (const modelName of openaiModels) {
         try {

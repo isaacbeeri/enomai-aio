@@ -2,9 +2,9 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 import { GoogleGenerativeAI } from '@google/generative-ai';
-import OpenAI from 'openai';
+import { cleanApiKey, createOpenAIClient } from './aiClients.js';
 
-const getSerperKey = () => String(process.env.SERPER_API_KEY || '').trim();
+const getSerperKey = () => cleanApiKey(process.env.SERPER_API_KEY);
 
 export async function fetchSearchSnippet(query, tbsParam = null) {
   const apiKey = getSerperKey();
@@ -49,8 +49,8 @@ export async function fetchSearchSnippet(query, tbsParam = null) {
 }
 
 export async function simulateEngineSearch(engineName, query, snippets, targetUrl, competitorUrls = []) {
-  const geminiKey = String(process.env.GEMINI_API_KEY || '').trim();
-  const openaiKey = String(process.env.OPENAI_API_KEY || '').trim();
+  const geminiKey = cleanApiKey(process.env.GEMINI_API_KEY);
+  const openaiKey = cleanApiKey(process.env.OPENAI_API_KEY);
   const apiKey = geminiKey || openaiKey;
   if (!apiKey) {
     throw new Error('Neither GEMINI_API_KEY nor OPENAI_API_KEY is configured.');
@@ -169,7 +169,7 @@ export async function simulateEngineSearch(engineName, query, snippets, targetUr
 
   // Fallback to OpenAI if Gemini was unavailable or threw 503
   if (openaiKey) {
-    const openai = new OpenAI({ apiKey: openaiKey });
+    const openai = createOpenAIClient(openaiKey);
     const completion = await openai.chat.completions.create({
       model: 'gpt-4o-mini',
       messages: [

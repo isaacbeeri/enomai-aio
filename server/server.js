@@ -1,6 +1,8 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import dns from 'node:dns';
+dns.setDefaultResultOrder?.('ipv4first');
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
