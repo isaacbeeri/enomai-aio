@@ -58,9 +58,11 @@ export function formatAiError(err) {
   const parts = [];
   let cur = err;
   for (let i = 0; i < 4 && cur; i++) {
-    const piece = cur.code || cur.message;
-    if (piece && !parts.includes(String(piece))) {
-      parts.push(String(piece));
+    const msg = cur.message ? String(cur.message) : '';
+    const code = cur.code ? String(cur.code) : '';
+    const piece = msg && code && !msg.includes(code) ? `${msg} (${code})` : (msg || code);
+    if (piece && !parts.includes(piece)) {
+      parts.push(piece);
     }
     cur = cur.cause;
   }
