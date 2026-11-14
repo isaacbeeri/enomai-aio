@@ -5,10 +5,10 @@ import { GoogleGenerativeAI } from '@google/generative-ai';
 import OpenAI from 'openai';
 import { dbRun, dbAll } from '../db.js';
 
-const getSerperKey = () => process.env.SERPER_API_KEY;
-const getGeminiKey = () => process.env.GEMINI_API_KEY;
-const getOpenAIKey = () => process.env.OPENAI_API_KEY;
-const getAnthropicKey = () => process.env.ANTHROPIC_API_KEY;
+const getSerperKey = () => String(process.env.SERPER_API_KEY || '').trim();
+const getGeminiKey = () => String(process.env.GEMINI_API_KEY || '').trim();
+const getOpenAIKey = () => String(process.env.OPENAI_API_KEY || '').trim();
+const getAnthropicKey = () => String(process.env.ANTHROPIC_API_KEY || '').trim();
 
 // Diverse search query pool for rotation
 const SEARCH_QUERY_POOL = [
@@ -346,7 +346,7 @@ Return a strict JSON output matching this schema:
       const anthropicModule = await import('@anthropic-ai/sdk');
       const Anthropic = anthropicModule.default || anthropicModule.Anthropic || anthropicModule;
       const anthropic = new Anthropic({ apiKey: anthropicKey });
-      const claudeModels = ['claude-sonnet-5-5', 'claude-sonnet-4-6', 'claude-haiku-5-5'];
+      const claudeModels = ['claude-sonnet-4-20250514', 'claude-3-7-sonnet-20250219', 'claude-3-5-sonnet-20241022', 'claude-3-5-haiku-20241022'];
       for (const modelName of claudeModels) {
         try {
           console.log(`[RESEARCH AGENT] Trying Anthropic model ${modelName}...`);

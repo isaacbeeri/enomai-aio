@@ -209,65 +209,165 @@ async function fetchGoogleSerpInfo(query) {
   }
 }
 
-async function lookupWikidataEntity(searchTerms = [], candidateHosts = []) {
+const SHARED_PLATFORM_HOSTS = new Set([
+  'github.com', 'gitlab.com', 'wordpress.com', 'blogspot.com', 'medium.com', 'substack.com',
+  'twitter.com', 'x.com', 'facebook.com', 'linkedin.com', 'instagram.com', 'youtube.com',
+  'wikipedia.org', 'wikidata.org', 'wixsite.com', 'squarespace.com', 'shopify.com'
+]);
+
+const WIKIDATA_CONCEPT_DISQUALIFIERS = /\b(rail|railway|railroad|locomotive|coupling|buffer stop|train|rolling stock|station|chemistry|chemical|solution|reagent|compound|mineral|genus|species|theorem|concept|abstract|disambiguation|wikimedia|mechanical|computing buffer|data buffer|memory buffer)\b/i;
+const WIKIDATA_DISQUALIFIED_P31 = new Set([
+  'Q35120',   // entity
+  'Q151885',  // concept
+  'Q4167410', // Wikimedia disambiguation page
+  'Q13406463',// Wikimedia list article
+  'Q11266439',// Wikimedia template
+  'Q101352'   // family name
+]);
+
+function normalizeHostValue(raw) {
+  return String(raw || '').trim().replace(/^https?:\/\//i, '').split(/[/?#]/)[0].replace(/^www\./i, '').toLowerCase();
+}
+
+function hostsMatchStrict(a, b) {
+  if (!a || !b || !a.includes('.') || !b.includes('.')) return false;
+  if (SHARED_PLATFORM_HOSTS.has(a) || SHARED_PLATFORM_HOSTS.has(b)) return false;
+  return a === b || a.endsWith('.' + b) || b.endsWith('.' + a);
+}
+
+function extractSocialHandles(urls = []) {
+  const handles = { x: new Set(), github: new Set(), instagram: new Set(), linkedin: new Set(), facebook: new Set() };
+  for (const raw of urls) {
+    try {
+      const u = new URL(String(raw));
+      const host = u.hostname.replace(/^www\./i, '').toLowerCase();
+      const parts = u.pathname.split('/').filter(Boolean);
+      if (parts.length === 0) continue;
+      if (host === 'twitter.com' || host === 'x.com') handles.x.add(parts[0].replace(/^@/, '').toLowerCase());
+      else if (host === 'github.com') handles.github.add(parts[0].toLowerCase());
+      else if (host === 'instagram.com') handles.instagram.add(parts[0].replace(/^@/, '').toLowerCase());
+      else if (host === 'facebook.com') handles.facebook.add(parts[0].toLowerCase());
+      else if (host === 'linkedin.com' && (parts[0] === 'company' || parts[0] === 'school') && parts[1]) {
+        handles.linkedin.add(parts[1].toLowerCase());
+      }
+    } catch {}
+  }
+  return handles;
+}
+
+function getClaimStrings(claims, prop) {
+  return (claims?.[prop] || [])
+    .map(c => c?.mainsnak?.datavalue?.value)
+    .filter(v => typeof v === 'string' && v.trim().length > 0)
+    .map(v => v.trim());
+}
+
+function getClaimQids(claims, prop) {
+  return (claims?.[prop] || [])
+    .map(c => c?.mainsnak?.datavalue?.value?.id)
+    .filter(Boolean)
+    .map(id => String(id).toUpperCase());
+}
+
+function canonicalizeSameAsUrl(raw) {
   try {
-    const cleanHosts = candidateHosts.map(h => String(h || '').replace(/^www\./i, '').toLowerCase()).filter(Boolean);
-    const validTerms = [...new Set(searchTerms.filter(t => t && String(t).trim().length >= 2))];
+    const u = new URL(String(raw).trim());
+    if (!/^https?:$/i.test(u.protocol)) return null;
+    u.hash = '';
+    u.search = '';
+    u.protocol = 'https:';
+    const host = u.hostname.replace(/^www\./i, '').toLowerCase();
+    if (host === 'twitter.com' || host === 'mobile.twitter.com' || host === 'x.com' || host === 'mobile.x.com') {
+      u.hostname = 'x.com';
+    } else {
+      u.hostname = u.hostname.toLowerCase();
+    }
+    return u.href.replace(/\/+$/, '');
+  } catch {
+    return null;
+  }
+}
+
+function dedupeSameAsLinks(urls = [], allowWikidata = false) {
+  const seen = new Map();
+  for (const raw of urls) {
+    const canon = canonicalizeSameAsUrl(raw);
+    if (!canon) continue;
+    const key = canon.replace(/^https:\/\/www\./i, 'https://').toLowerCase();
+    if (!allowWikidata && key.includes('wikidata.org')) continue;
+    if (!seen.has(key)) {
+      seen.set(key, canon);
+    }
+  }
+  return Array.from(seen.values());
+}
+
+async function lookupWikidataEntity(searchTerms = [], candidateHosts = [], knownSameAs = []) {
+  try {
+    const cleanHosts = [...new Set(candidateHosts.map(normalizeHostValue).filter(Boolean))];
+    const baseTerms = searchTerms.map(t => String(t || '').trim()).filter(t => t.length >= 2);
+    const validTerms = [...new Set([...baseTerms, ...cleanHosts.slice(0, 1)])];
+    const siteHandles = extractSocialHandles(knownSameAs);
 
     for (const term of validTerms) {
-      const searchUrl = `https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(term)}&language=en&format=json&limit=5`;
-      const wdRes = await fetch(searchUrl, {
-        headers: { 'User-Agent': 'Enomai-GEO-Audit/1.0 (https://enomai.com)' },
-        signal: AbortSignal.timeout(3500)
-      });
-      if (!wdRes.ok) continue;
-      const wdData = await wdRes.json();
-      const hits = (wdData?.search || []);
+      const searchUrl = `https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(term)}&language=en&format=json&limit=10`;
+      const res = await fetch(searchUrl, { headers: { 'User-Agent': 'Enomai-GEO-Audit/1.0 (https://enomai.com)' }, signal: AbortSignal.timeout(3500) });
+      if (!res.ok) continue;
+      const data = await res.json();
+      const hits = data?.search || [];
       if (hits.length === 0) continue;
 
-      const ids = hits.map(item => item.id).filter(Boolean);
-      const entUrl = `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${ids.join('|')}&props=claims|labels|descriptions|sitelinks&languages=en&format=json`;
-      const entRes = await fetch(entUrl, {
-        headers: { 'User-Agent': 'Enomai-GEO-Audit/1.0 (https://enomai.com)' },
-        signal: AbortSignal.timeout(3500)
-      });
+      const ids = hits.map(h => h.id).slice(0, 10).join('|');
+      const entUrl = `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${ids}&props=labels|descriptions|claims|sitelinks&languages=en&format=json`;
+      const entRes = await fetch(entUrl, { headers: { 'User-Agent': 'Enomai-GEO-Audit/1.0 (https://enomai.com)' }, signal: AbortSignal.timeout(3500) });
       if (!entRes.ok) continue;
       const entData = await entRes.json();
       const entities = entData?.entities || {};
 
-      for (const id of ids) {
+      for (const id of hits.map(h => h.id)) {
         const ent = entities[id];
         if (!ent) continue;
-        const p856 = ent?.claims?.P856 || [];
-        const officialUrls = p856
-          .map(c => c?.mainsnak?.datavalue?.value)
-          .filter(Boolean)
-          .map(u => {
-            try { return new URL(u).hostname.replace(/^www\./i, '').toLowerCase(); } catch { return String(u).toLowerCase(); }
-          });
+        const claims = ent.claims || {};
+        const officialUrls = getClaimStrings(claims, 'P856').map(normalizeHostValue).filter(Boolean);
+        const label = ent.labels?.en?.value || '';
+        const description = (ent.descriptions?.en?.value || '').toLowerCase();
+        const p31Qids = getClaimQids(claims, 'P31');
+        const enwiki = ent.sitelinks?.enwiki?.title;
+        const wikipediaUrl = enwiki ? `https://en.wikipedia.org/wiki/${encodeURIComponent(enwiki.replace(/ /g, '_'))}` : null;
 
-        const label = ent.labels?.en?.value || hits.find(h => h.id === id)?.label;
-        const description = ent.descriptions?.en?.value || hits.find(h => h.id === id)?.description;
-        const enwikiTitle = ent.sitelinks?.enwiki?.title;
-        const wikipediaUrl = enwikiTitle ? `https://en.wikipedia.org/wiki/${encodeURIComponent(enwikiTitle.replace(/ /g, '_'))}` : null;
+        // Require hard website domain match (P856) or corroborated official social handle from schema/site sameAs
+        const hostMatches = officialUrls.some(u => cleanHosts.some(ch => hostsMatchStrict(u, ch)));
+        const xMatch = getClaimStrings(claims, 'P2002').some(h => siteHandles.x.has(h.toLowerCase()));
+        const ghMatch = getClaimStrings(claims, 'P2037').some(h => siteHandles.github.has(h.toLowerCase()));
+        const igMatch = getClaimStrings(claims, 'P2003').some(h => siteHandles.instagram.has(h.toLowerCase()));
+        const liMatch = getClaimStrings(claims, 'P4264').some(h => siteHandles.linkedin.has(h.toLowerCase()));
+        const fbMatch = getClaimStrings(claims, 'P2013').some(h => siteHandles.facebook.has(h.toLowerCase()));
+        const socialMatches = xMatch || ghMatch || igMatch || liMatch || fbMatch;
 
-        const hostMatches = officialUrls.some(u => cleanHosts.includes(u) || cleanHosts.some(ch => ch.endsWith('.' + u) || u.endsWith('.' + ch)));
-        const termMatchesLabel = label && term.toLowerCase() === label.toLowerCase();
+        // Disqualify generic concepts, disambiguations, or non-org artifacts unless official P856 domain explicitly matches
+        const hasDisqualifiedClass = p31Qids.some(q => WIKIDATA_DISQUALIFIED_P31.has(q));
+        const hasDisqualifiedDesc = WIKIDATA_CONCEPT_DISQUALIFIERS.test(description);
+        if (!hostMatches && (hasDisqualifiedClass || hasDisqualifiedDesc)) {
+          continue;
+        }
 
-        if (hostMatches || termMatchesLabel || (hits[0].id === id && hits[0].match?.type === 'label' && hits[0].description && !hits[0].description.includes('flight') && !hits[0].description.includes('arena'))) {
+        // Reject if Wikidata item lists an unrelated P856 website that contradicts cleanHosts when only weak social match exists
+        const conflictingOfficialSite = officialUrls.length > 0 && !hostMatches;
+        if (hostMatches || (socialMatches && !conflictingOfficialSite)) {
           return {
             qid: id.toUpperCase(),
             wikidataUrl: `https://www.wikidata.org/wiki/${id.toUpperCase()}`,
             label,
             description,
             wikipediaUrl,
-            officialUrls
+            officialUrls,
+            matchMethod: hostMatches ? 'official_website_p856' : 'sameas_social_identifier'
           };
         }
       }
     }
   } catch (err) {
-    console.warn('[SCRAPER] Live Wikidata lookup failed:', err.message);
+    // Graceful non-blocking failure on Wikidata API timeouts
   }
   return null;
 }
@@ -339,10 +439,25 @@ const CHROME_STRIP_SELECTOR = [
   '[class*="skip-link" i]', '[class*="skip-to-" i]', '[id*="skip-link" i]', '[id*="skip-to-" i]',
   '.sr-only', '.visually-hidden', '.screen-reader-text', '[aria-hidden="true"]',
   '[role="dialog"]', '[role="alertdialog"]', '[id*="cookie" i]', '[class*="cookie" i]',
-  '[id*="onetrust" i]', '[class*="onetrust" i]'
+  '[id*="consent" i]', '[class*="consent" i]', '[aria-label*="cookie" i]', '[aria-label*="consent" i]',
+  '[id*="CybotCookiebot" i]', '[class*="CybotCookiebot" i]', '[class*="gdpr" i]', '[id*="gdpr" i]',
+  '[id*="onetrust" i]', '[class*="onetrust" i]', '.ot-sdk-container'
 ].join(', ');
 
-export function extractStructuredPassages($, pageUrl, companyName = '', maxPassages = 16) {
+const BOILERPLATE_PASSAGE_RE = /(?:accept all cookies|reject all cookies|manage cookie(?:s| preferences| settings)?|we use cookies to|this (?:website|site) uses cookies|your privacy choices|strictly necessary cookies|targeting cookies|cookie consent|save & accept|sign in to continue|log in to continue|already have an account\?|create a free account|forgot your password|enable javascript to run|browser is no longer supported)/i;
+
+export function isBoilerplateText(text) {
+  const s = String(text || '').trim();
+  if (!s) return true;
+  if (BOILERPLATE_PASSAGE_RE.test(s)) return true;
+  // Reject login / nav stub phrases masquerading as content
+  if (s.length < 45 && /^(?:sign in|log in|get started|learn more|read more|contact us|privacy policy|terms of service|cookie policy)$/i.test(s)) {
+    return true;
+  }
+  return false;
+}
+
+export function extractStructuredPassages($, pageUrl, companyName = '', maxPassages = 20) {
   const clone = $('body').length ? $('body').clone() : $.root().clone();
   clone.find(CHROME_STRIP_SELECTOR).remove();
 
@@ -355,6 +470,7 @@ export function extractStructuredPassages($, pageUrl, companyName = '', maxPassa
     const raw = $(el).text();
     const text = cleanExtractedText(raw);
     if (!text || text.length < 25 || text.length > 650) return;
+    if (isBoilerplateText(text)) return;
 
     if (/^h[1-4]$/.test(tag)) {
       currentSection = text.substring(0, 120);
@@ -379,7 +495,10 @@ export function extractStructuredPassages($, pageUrl, companyName = '', maxPassa
 
 function collectHighValueSubpageUrls($, baseUrl, allowedHost) {
   const baseBare = String(allowedHost || '').replace(/^www\./i, '').toLowerCase();
-  const priorityPattern = /\/(?:about|company|mission|pricing|plans|faq|help|services|products|solutions|platform|security|trust|contact|donate|israel|he|אודות|תרומות|צור-קשר)/i;
+  const tier4Pattern = /\/(?:pricing|plans|packages|tariffs)(?:\/|$)/i;
+  const tier3Pattern = /\/(?:about|company|mission|features|product|products|solutions|platform|faq|help|what-is)(?:\/|$)/i;
+  const tier2Pattern = /\/(?:security|trust|docs|guide|services|contact|donate|israel|he|אודות|תרומות|צור-קשר)(?:\/|$)/i;
+  const skipPathPattern = /\/(?:login|signin|sign-in|signup|register|cart|checkout|wp-login|privacy|cookies|terms)/i;
   const skipExtPattern = /\.(?:pdf|png|jpe?g|webp|gif|svg|css|js|xml|json|zip|mp4|mp3)$/i;
   const scored = [];
   const seen = new Set([baseUrl.replace(/\/+$/, '')]);
@@ -392,19 +511,22 @@ function collectHighValueSubpageUrls($, baseUrl, allowedHost) {
       if (!/^https?:$/i.test(resolved.protocol)) return;
       const targetBare = resolved.hostname.replace(/^www\./i, '').toLowerCase();
       if (targetBare !== baseBare) return;
-      if (skipExtPattern.test(resolved.pathname)) return;
+      if (skipExtPattern.test(resolved.pathname) || skipPathPattern.test(resolved.pathname)) return;
       resolved.hash = '';
       resolved.search = '';
       const canonical = resolved.href.replace(/\/+$/, '');
       if (seen.has(canonical) || resolved.pathname === '/' || resolved.pathname === '') return;
       seen.add(canonical);
-      const priority = priorityPattern.test(resolved.pathname) ? 2 : 1;
+      let priority = 1;
+      if (tier4Pattern.test(resolved.pathname)) priority = 4;
+      else if (tier3Pattern.test(resolved.pathname)) priority = 3;
+      else if (tier2Pattern.test(resolved.pathname)) priority = 2;
       scored.push({ url: resolved.href, priority });
     } catch (_) {}
   });
 
   scored.sort((a, b) => b.priority - a.priority);
-  return scored.slice(0, 3).map(s => s.url);
+  return scored.slice(0, 6).map(s => s.url);
 }
 
 async function fetchSubpagePassages(urls, companyName, originHost) {
@@ -416,7 +538,7 @@ async function fetchSubpagePassages(urls, companyName, originHost) {
   await Promise.all(urls.map(async (subUrl) => {
     try {
       const controller = new AbortController();
-      const t = setTimeout(() => controller.abort(), 3500);
+      const t = setTimeout(() => controller.abort(), 4500);
       const res = await fetch(subUrl, {
         signal: controller.signal,
         headers: {
@@ -432,7 +554,7 @@ async function fetchSubpagePassages(urls, companyName, originHost) {
       const html = await res.text();
       if (!html || html.length < 200) return;
       const sub$ = cheerioLoad(html);
-      const extracted = extractStructuredPassages(sub$, res.url || subUrl, companyName, 8);
+      const extracted = extractStructuredPassages(sub$, res.url || subUrl, companyName, 10);
       if (extracted.length > 0) {
         crawledPages.push({ url: res.url || subUrl, passage_count: extracted.length });
         subPassages.push(...extracted);
@@ -509,7 +631,16 @@ export async function scrapeWebsiteMeta(url) {
         originHost
       );
       if (subPassages.length > 0) {
-        combinedPassages = [...basePassages, ...subPassages].slice(0, 28);
+        const seenText = new Set();
+        const deduped = [];
+        for (const p of [...basePassages, ...subPassages]) {
+          const k = String(p?.text || '').toLowerCase().slice(0, 140);
+          if (!k || seenText.has(k)) continue;
+          seenText.add(k);
+          deduped.push(p);
+          if (deduped.length >= 36) break;
+        }
+        combinedPassages = deduped;
         crawledPages = [...crawledPages, ...subPages];
       }
     }
@@ -1046,7 +1177,8 @@ async function _scrapeWebsiteMetaCore(url) {
       .map(s => s.trim())
       .filter(s => s.length > 2 && s.length < 60);
 
-    const combinedSameAs = [...new Set([...allSchemaSameAs, ...htmlSameAs])].slice(0, 15);
+    const schemaLinks = [...allSchemaSameAs];
+    let combinedSameAs = dedupeSameAsLinks([...schemaLinks, ...htmlSameAs], false).slice(0, 15);
     const combinedKnowsAbout = [...allKnowsAbout];
 
     const primaryEntity = detectedOrgEntity || detectedWebSiteEntity;
@@ -1054,23 +1186,32 @@ async function _scrapeWebsiteMetaCore(url) {
       ? (Array.isArray(detectedOrgEntity['@type']) ? detectedOrgEntity['@type'].join(', ') : detectedOrgEntity['@type'])
       : (detectedSchemas.length > 0 ? [...new Set(detectedSchemas)].slice(0, 2).join(', ') : 'Standard Entity');
 
-    const schemaWikidataUrl = combinedSameAs.find(l => l.toLowerCase().includes('wikidata.org')) || null;
+    const schemaWikidataUrl = schemaLinks.find(l => l.toLowerCase().includes('wikidata.org/wiki/q') || l.toLowerCase().includes('wikidata.org/entity/q')) || null;
     let wikidataUrl = schemaWikidataUrl;
     let wikidataQid = wikidataUrl ? (wikidataUrl.match(/Q\d+/i)?.[0]?.toUpperCase() || null) : null;
-    const wikipediaUrl = combinedSameAs.find(l => l.toLowerCase().includes('wikipedia.org')) || null;
+    let wikidataStatus = schemaWikidataUrl ? 'declared_in_schema' : 'unconfirmed';
+    let wikidataMatchMethod = schemaWikidataUrl ? 'jsonld_sameas' : null;
+    let wikipediaUrl = combinedSameAs.find(l => l.toLowerCase().includes('wikipedia.org')) || null;
 
-    // Live Wikidata API lookup if not explicitly linked in HTML/JSON-LD sameAs
+    // Live Wikidata API lookup if not explicitly linked in JSON-LD sameAs
     if (!wikidataUrl) {
       const bareHost = (destinationHost || hostname).replace(/^www\./i, '');
       const brandCandidate = (primaryEntity?.legalName || primaryEntity?.name || ogSiteName || bareHost.split('.')[0] || '').trim();
-      const wd = await lookupWikidataEntity([brandCandidate, bareHost.split('.')[0]], candidateHosts);
+      const wd = await lookupWikidataEntity([brandCandidate, bareHost, bareHost.split('.')[0]], candidateHosts, combinedSameAs);
       if (wd) {
         wikidataQid = wd.qid;
         wikidataUrl = wd.wikidataUrl;
+        wikidataStatus = 'verified';
+        wikidataMatchMethod = wd.matchMethod || 'official_website_p856';
         if (!wikipediaUrl && wd.wikipediaUrl) {
-          combinedSameAs.push(wd.wikipediaUrl);
+          wikipediaUrl = wd.wikipediaUrl;
+          combinedSameAs = dedupeSameAsLinks([...combinedSameAs, wd.wikipediaUrl], true).slice(0, 15);
         }
       }
+    }
+
+    if (wikidataUrl && wikidataStatus !== 'unconfirmed') {
+      combinedSameAs = dedupeSameAsLinks([...combinedSameAs, wikidataUrl], true).slice(0, 15);
     }
 
     // Deep entity grounding analysis
@@ -1087,6 +1228,8 @@ async function _scrapeWebsiteMetaCore(url) {
         .filter(Boolean),
       wikidata_url: wikidataUrl,
       wikidata_qid: wikidataQid,
+      wikidata_status: wikidataStatus,
+      wikidata_match_method: wikidataMatchMethod,
       wikidata_in_schema: !!schemaWikidataUrl,
       wikipedia_url: wikipediaUrl,
       same_as_links: combinedSameAs,
@@ -1156,7 +1299,7 @@ async function _scrapeWebsiteMetaCore(url) {
       }
     });
 
-    result._homePassages = extractStructuredPassages($, result.canonical_url || normalizedUrl, result.company_name, 16);
+    result._homePassages = extractStructuredPassages($, result.canonical_url || normalizedUrl, result.company_name, 20);
     result._subpageCandidates = collectHighValueSubpageUrls($, result.canonical_url || normalizedUrl, destinationHost || hostname);
 
     const bodyClone = $('body').clone();
@@ -1282,19 +1425,35 @@ async function _scrapeWebsiteMetaCore(url) {
     const logoCandidates = [jsonLdLogo, iconHref].filter(Boolean).map(resolveUrl);
     result.logo_url = logoCandidates.find(Boolean) || result.logo_url;
 
-    // --- BRAND COLOR EXTRACTION ---
-    const themeColor = $('meta[name="theme-color"]').attr('content');
-    if (themeColor && themeColor.trim().startsWith('#')) {
-      result.primary_color = themeColor.trim();
+    // --- BRAND COLOR EXTRACTION (WCAG luminance-guarded against white/pale UI chrome) ---
+    const normalizeHex6 = (rawHex) => {
+      const s = String(rawHex || '').trim().toLowerCase();
+      if (/^#[0-9a-f]{3}$/.test(s)) return '#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3];
+      if (/^#[0-9a-f]{6}$/.test(s)) return s;
+      return null;
+    };
+    const isUsableBrandHex = (hex6) => {
+      if (!hex6) return false;
+      const r = parseInt(hex6.slice(1, 3), 16) / 255;
+      const g = parseInt(hex6.slice(3, 5), 16) / 255;
+      const b = parseInt(hex6.slice(5, 7), 16) / 255;
+      const lin = c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+      const lum = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+      return lum <= 0.65 && lum >= 0.008;
+    };
+
+    const themeColorHex = normalizeHex6($('meta[name="theme-color"]').attr('content'));
+    if (themeColorHex && isUsableBrandHex(themeColorHex)) {
+      result.primary_color = themeColorHex;
     } else {
       const colorCounts = {};
       $('style').each((_, style) => {
         const cssText = $(style).html() || '';
         const matches = cssText.match(HEX_COLOR_REGEX) || [];
         matches.forEach(color => {
-          const c = color.toLowerCase();
-          if (c !== '#ffffff' && c !== '#fff' && c !== '#000000' && c !== '#000') {
-            colorCounts[c] = (colorCounts[c] || 0) + 1;
+          const hex6 = normalizeHex6(color);
+          if (hex6 && isUsableBrandHex(hex6)) {
+            colorCounts[hex6] = (colorCounts[hex6] || 0) + 1;
           }
         });
       });
@@ -1307,13 +1466,9 @@ async function _scrapeWebsiteMetaCore(url) {
           topColor = color;
         }
       }
-      
+
       if (topColor) {
-        if (topColor.length === 4) {
-          result.primary_color = '#' + topColor[1] + topColor[1] + topColor[2] + topColor[2] + topColor[3] + topColor[3];
-        } else {
-          result.primary_color = topColor;
-        }
+        result.primary_color = topColor;
       }
     }
 

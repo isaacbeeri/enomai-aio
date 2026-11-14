@@ -37,7 +37,7 @@ const ENGINE_META = [
   { key: 'gemini', label: 'Google Gemini', role: 'Knowledge Graph & Entities' },
   { key: 'openai', label: 'OpenAI GPT', role: 'Snippability & Retrieval' },
   { key: 'claude', label: 'Anthropic Claude', role: 'Semantic Hierarchy' },
-  { key: 'copilot', label: 'Copilot / Benchmark', role: 'Search Index Signal' },
+  { key: 'copilot', label: 'Signal Benchmark', role: 'DOM Signal Heuristic' },
 ];
 
 export const generateGeoJourneyPdf = async ({
@@ -149,17 +149,24 @@ export const generateGeoJourneyPdf = async ({
   }
 
   // Authoritative score parity with UI (never recalculate a mismatched integer)
-  const geoScore = Math.round(Number(result.geo_overall_score));
-  const googleScore = result.google_score !== undefined && result.google_score !== null
-    ? Math.round(Number(result.google_score))
-    : Math.round(Number(result.scorecard?.google_overall ?? 0));
+  const rawGeo = result.geo_overall_score ?? result.scorecard?.geo_overall;
+  const geoScore = rawGeo !== undefined && rawGeo !== null && Number.isFinite(Number(rawGeo))
+    ? Math.round(Number(rawGeo))
+    : null;
+  const rawGoogle = result.google_score ?? result.google_overall_score ?? result.scorecard?.google_overall;
+  const googleScore = rawGoogle !== undefined && rawGoogle !== null && Number.isFinite(Number(rawGoogle))
+    ? Math.round(Number(rawGoogle))
+    : null;
 
   const sc = result.scorecard || {};
-  const traits = result.traits || {};
+  const traits = result.traits || result.geo_traits || {};
   const telemetry = result.engine_telemetry || result.meta?.engine_telemetry || {};
   const cv = result.cross_validation || {};
 
   let groundingScore = grounding.grounding_health_score;
+  if (groundingScore === undefined || groundingScore === null) {
+    groundingScore = grounding.entity_grounding_score ?? result.entity_grounding_score ?? result.meta?.entity_grounding_score;
+  }
   if (groundingScore === undefined || groundingScore === null) {
     let gs = 0;
     if (grounding.organization_type && grounding.organization_type !== 'Website') gs += 25;
@@ -169,8 +176,14 @@ export const generateGeoJourneyPdf = async ({
     groundingScore = gs;
   }
 
-  const aioScore = result.meta?.aio_readiness_score ?? sc.google_aio_readiness ?? 0;
-  const infoGainScore = result.meta?.information_gain_score ?? sc.google_information_gain ?? 0;
+  const aioRaw = result.meta?.aio_readiness_score ?? result.aio_readiness_score ?? sc.google_aio_readiness;
+  const aioScore = aioRaw !== undefined && aioRaw !== null && Number.isFinite(Number(aioRaw))
+    ? Math.round(Number(aioRaw))
+    : null;
+  const infoGainRaw = result.meta?.information_gain_score ?? result.information_gain_score ?? sc.google_information_gain;
+  const infoGainScore = infoGainRaw !== undefined && infoGainRaw !== null && Number.isFinite(Number(infoGainRaw))
+    ? Math.round(Number(infoGainRaw))
+    : null;
   const certsList = formatCertificationsList(grounding.has_certifications);
 
   const liveEngineCount = ENGINE_META.filter((e) => telemetry?.[e.key]?.status === 'live_api').length;
@@ -182,11 +195,11 @@ export const generateGeoJourneyPdf = async ({
     rightKicker: `Audit Date: ${timestamp}`,
     metaLines: [
       `Analyst: ${analyst}  |  Telemetry: ${liveEngineCount > 0 ? `${liveEngineCount} Live AI APIs Executed` : 'Signal-Grounded Engine Evaluation'}`,
-      `Authoritative Screen-Matched Scores: GEO ${geoScore}/100  |  Google Tech ${googleScore}/100`,
+      `Authoritative Screen-Matched Scores: GEO ${geoScore !== null ? `${geoScore}/100` : 'N/A'}  |  Google Tech ${googleScore !== null ? `${googleScore}/100` : 'N/A'}`,
     ],
     badges: [
-      { label: `GEO Overall: ${geoScore}/100`, bg: builder.brandRgb, color: [255, 255, 255] },
-      { label: `Google Tech: ${googleScore}/100`, bg: [30, 41, 59], color: [226, 232, 240] },
+      { label: `GEO Overall: ${geoScore !== null ? `${geoScore}/100` : 'N/A'}`, bg: builder.brandDarkBgRgb, color: [255, 255, 255] },
+      { label: `Google Tech: ${googleScore !== null ? `${googleScore}/100` : 'N/A'}`, bg: [30, 41, 59], color: [226, 232, 240] },
       {
         label: result.meta?.verified_dom_extracted ? 'DOM: 200 OK Verified' : 'DOM: Partial Signal Extraction',
         bg: result.meta?.verified_dom_extracted ? [22, 101, 52] : [180, 83, 9],
@@ -198,13 +211,13 @@ export const generateGeoJourneyPdf = async ({
   builder.drawKpiGrid([
     {
       label: 'GEO Overall Score',
-      value: `${geoScore}/100`,
+      value: `${geoScore !== null ? `${geoScore}/100` : 'N/A'}`,
       sub: 'Matches live dashboard',
-      color: builder.brandRgb,
+      color: builder.brandInkRgb,
     },
     {
       label: 'Google Tech Rating',
-      value: `${googleScore}/100`,
+      value: `${googleScore !== null ? `${googleScore}/100` : 'N/A'}`,
       sub: '10 SEO & AIO signals',
       color: [15, 23, 42],
     },
@@ -216,7 +229,7 @@ export const generateGeoJourneyPdf = async ({
     },
     {
       label: 'AIO / Info Gain',
-      value: `${aioScore}% / ${infoGainScore}%`,
+      value: `${aioScore !== null ? `${aioScore}%` : 'N/A'} / ${infoGainScore !== null ? `${infoGainScore}%` : 'N/A'}`,
       sub: 'Overviews & depth readiness',
       color: [37, 99, 235],
     },
@@ -238,7 +251,7 @@ export const generateGeoJourneyPdf = async ({
       const val = Number(traits[k] ?? 0);
       return [
         { text: TRAIT_LABELS[k], bold: true },
-        { text: `${val}/100`, bold: true, color: builder.brandRgb },
+        { text: `${val}/100`, bold: true, color: builder.brandInkRgb },
         {
           text: val >= 75 ? 'Strong' : (val >= 55 ? 'Moderate' : 'Needs Optimization'),
           color: val >= 75 ? [22, 163, 74] : (val >= 55 ? [217, 119, 6] : [185, 28, 28]),
@@ -298,21 +311,26 @@ export const generateGeoJourneyPdf = async ({
       label: 'Topics & SameAs',
       value: `${grounding.knows_about?.length || 0} / ${grounding.same_as_links?.length || 0}`,
       sub: 'knowsAbout / sameAs',
-      color: builder.brandRgb,
+      color: builder.brandInkRgb,
     },
   ]);
 
   const headings = liveSignals.headings || {};
+  const h1Count = headings.h1_count ?? headings.h1;
+  const h2Count = headings.h2_count ?? headings.h2;
   const headingSummary = Array.isArray(headings.h1_texts) && headings.h1_texts.length > 0
-    ? `H1 (${headings.h1_count || headings.h1_texts.length}): ${headings.h1_texts.slice(0, 2).join(' | ')}  |  H2: ${headings.h2_count ?? 0}`
-    : `H1 Count: ${headings.h1_count ?? 'N/A'}  |  H2 Count: ${headings.h2_count ?? 'N/A'}`;
+    ? `H1 (${h1Count ?? headings.h1_texts.length}): ${headings.h1_texts.slice(0, 2).join(' | ')}  |  H2: ${h2Count ?? 0}`
+    : `H1 Count: ${h1Count ?? 'N/A'}  |  H2 Count: ${h2Count ?? 'N/A'}`;
+  const detectedSchemas = liveSignals.schema_types || liveSignals.schemas || result.meta?.schema_types || [];
+  const hasCanonical = liveSignals.has_canonical ?? liveSignals.aio_signals?.has_canonical;
+  const hasViewport = liveSignals.has_viewport ?? liveSignals.aio_signals?.has_viewport;
 
   builder.drawParagraph(
     `Discovered Title: ${liveSignals.title || result.meta?.title || domain}\n` +
     `Meta Description: ${liveSignals.description || result.meta?.description || 'None discovered in DOM'}\n` +
     `Heading Structure: ${headingSummary}\n` +
-    `Detected Schemas: ${(liveSignals.schema_types || result.meta?.schema_types || []).join(', ') || 'None'}\n` +
-    `Canonical & Viewport: canonical=${liveSignals.has_canonical === true ? 'Yes' : (liveSignals.has_canonical === false ? 'No' : 'Unknown')}, viewport=${liveSignals.has_viewport === true ? 'Yes' : (liveSignals.has_viewport === false ? 'No' : 'Unknown')}`,
+    `Detected Schemas: ${(Array.isArray(detectedSchemas) ? detectedSchemas : []).join(', ') || 'None'}\n` +
+    `Canonical & Viewport: canonical=${hasCanonical === true ? 'Yes' : (hasCanonical === false ? 'No' : 'Unknown')}, viewport=${hasViewport === true ? 'Yes' : (hasViewport === false ? 'No' : 'Unknown')}`,
     { fontSize: 9, lineHeight: 13.5, gapAfter: 10 }
   );
 
@@ -364,7 +382,7 @@ export const generateGeoJourneyPdf = async ({
   );
 
   const overallRecs = result.overall_recommendations ||
-    `Audit for ${companyName} measured a GEO Overall Score of ${geoScore}/100 and Google Technical Rating of ${googleScore}/100. Focus on missing schema markup, concise 45-word answer capsules under H1/H2 headers, and verifiable entity citations.`;
+    `Audit for ${companyName} measured a GEO Overall Score of ${geoScore !== null ? `${geoScore}/100` : 'N/A'} and Google Technical Rating of ${googleScore !== null ? `${googleScore}/100` : 'N/A'}. Focus on missing schema markup, concise 45-word answer capsules under H1/H2 headers, and verifiable entity citations.`;
   builder.drawParagraph(overallRecs, { fontSize: 9.4, lineHeight: 14, gapAfter: 10 });
 
   const resolvedActions = Array.isArray(passedActionItems) && passedActionItems.length > 0

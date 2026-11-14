@@ -77,11 +77,23 @@ export async function ensurePdfFonts() {
   return fontCache.promise;
 }
 
+export function setDocFontSafe(doc, font = 'Arimo', style = 'normal') {
+  if (font === 'Cousine') {
+    doc.setFont('Cousine', 'normal');
+    return;
+  }
+  if (style === 'bold') {
+    doc.setFont('Arimo-Bold', 'normal');
+    return;
+  }
+  doc.setFont('Arimo', style === 'italic' ? 'normal' : style);
+}
+
 export function registerFontsOnDoc(doc, fonts) {
   doc.addFileToVFS('Arimo-Regular.ttf', fonts.arimoRegular);
   doc.addFont('Arimo-Regular.ttf', 'Arimo', 'normal');
   doc.addFileToVFS('Arimo-Bold.ttf', fonts.arimoBold);
-  doc.addFont('Arimo-Bold.ttf', 'Arimo', 'bold');
+  doc.addFont('Arimo-Bold.ttf', 'Arimo-Bold', 'normal');
   doc.addFileToVFS('Cousine-Regular.ttf', fonts.cousineRegular);
   doc.addFont('Cousine-Regular.ttf', 'Cousine', 'normal');
   doc.setFont('Arimo', 'normal');
@@ -103,6 +115,63 @@ export function hexToRgb(hex, fallback = [124, 58, 237]) {
 
 export function tintRgb(rgb, ratioToWhite = 0.9) {
   return rgb.map((c) => Math.round(c + (255 - c) * ratioToWhite));
+}
+
+export function mixRgb(rgbA, rgbB, ratio = 0.5) {
+  return [
+    Math.round(rgbA[0] * (1 - ratio) + rgbB[0] * ratio),
+    Math.round(rgbA[1] * (1 - ratio) + rgbB[1] * ratio),
+    Math.round(rgbA[2] * (1 - ratio) + rgbB[2] * ratio),
+  ];
+}
+
+export function rgbLuminance(rgb) {
+  const toLin = (c) => {
+    const v = Math.max(0, Math.min(255, Number(c) || 0)) / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * toLin(rgb[0]) + 0.7152 * toLin(rgb[1]) + 0.0722 * toLin(rgb[2]);
+}
+
+export function contrastRatio(rgbA, rgbB) {
+  const l1 = rgbLuminance(rgbA);
+  const l2 = rgbLuminance(rgbB);
+  const hi = Math.max(l1, l2);
+  const lo = Math.min(l1, l2);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+export function ensureInkContrast(rgb, bgRgb = [255, 255, 255], minRatio = 5.0) {
+  const base = Array.isArray(rgb) && rgb.length === 3 ? rgb : [79, 70, 229];
+  const lum = rgbLuminance(base);
+  const maxC = Math.max(...base);
+  const minC = Math.min(...base);
+  if (lum > 0.72 && (maxC - minC) < 28) {
+    return [67, 56, 202];
+  }
+  if (contrastRatio(base, bgRgb) >= minRatio) {
+    return base;
+  }
+  const darkAnchor = [15, 23, 42];
+  for (let step = 1; step <= 19; step++) {
+    const candidate = mixRgb(base, darkAnchor, step / 20);
+    if (contrastRatio(candidate, bgRgb) >= minRatio) {
+      return candidate;
+    }
+  }
+  return [67, 56, 202];
+}
+
+export function ensureBannerBadgeFill(rgb) {
+  return ensureInkContrast(rgb, [255, 255, 255], 5.0);
+}
+
+export function ensureContrastAgainst(fgRgb, bgRgb = [255, 255, 255], minRatio = 4.5) {
+  const fg = Array.isArray(fgRgb) && fgRgb.length === 3 ? fgRgb : [30, 41, 59];
+  if (contrastRatio(fg, bgRgb) >= minRatio) return fg;
+  return rgbLuminance(bgRgb) < 0.35
+    ? [255, 255, 255]
+    : ensureInkContrast(fg, bgRgb, minRatio);
 }
 
 export function containsHebrew(text) {
@@ -153,33 +222,59 @@ const MIRROR_OPEN = { '(': ')', '[': ']', '{': '}', '<': '>' };
 const MIRROR_CLOSE = { ')': '(', ']': '[', '}': '{', '>': '<' };
 
 const RTL_TOKEN_REGEX = /((?:[$€£₪]?\d[\d.,]*%?(?=\s|$|[),.;:?!])|[A-Za-z0-9](?:[A-Za-z0-9_.:/@#%+\-&]*[A-Za-z0-9%])?)(?:\s+(?:[A-Za-z0-9](?:[A-Za-z0-9_.:/@#%+\-&]*[A-Za-z0-9%])?))*|[\u0590-\u05FF]+|[^\S\r\n]+|.)/g;
+const DIRECTIONAL_RUN_REGEX = /(\([A-Za-z0-9][^()\u0590-\u05FF]*\)|[\u0590-\u05FF][\u0590-\u05FF\s"'()\-.,?!;:/]*[\u0590-\u05FF?!;:,."')\]]|[\u0590-\u05FF]+|[^\u0590-\u05FF]+)/g;
+
+function toUtf16BeHex(str) {
+  let hex = 'FEFF';
+  for (let i = 0; i < str.length; i++) {
+    hex += str.charCodeAt(i).toString(16).toUpperCase().padStart(4, '0');
+  }
+  return hex;
+}
+
+function toVisualBidiString(str) {
+  const tokens = str.match(RTL_TOKEN_REGEX) || [];
+  return [...tokens]
+    .reverse()
+    .map((tok) => {
+      if (/^[\u0590-\u05FF]+$/.test(tok)) return [...tok].reverse().join('');
+      if (MIRROR_OPEN[tok]) return MIRROR_OPEN[tok];
+      if (MIRROR_CLOSE[tok]) return MIRROR_CLOSE[tok];
+      return tok;
+    })
+    .join('');
+}
+
+function drawWithActualText(doc, logicalStr, drawFn) {
+  if (!logicalStr || !doc?.internal?.out) {
+    drawFn();
+    return;
+  }
+  doc.internal.out(`/Span << /ActualText <${toUtf16BeHex(logicalStr)}> >> BDC`);
+  try {
+    drawFn();
+  } finally {
+    doc.internal.out('EMC');
+  }
+}
+
+function splitRtlLineIntoRuns(line) {
+  const raw = line.match(DIRECTIONAL_RUN_REGEX) || [line];
+  return raw.filter(Boolean);
+}
 
 function drawRtlLineLogical(doc, line, rightX, y) {
-  const tokens = line.match(RTL_TOKEN_REGEX) || [];
-  let cursorX = rightX;
-  for (const tok of tokens) {
-    if (/^[\u0590-\u05FF]+$/.test(tok)) {
-      for (const ch of tok) {
-        const w = doc.getTextWidth(ch);
-        cursorX -= w;
-        doc.text(ch, cursorX, y);
-      }
-    } else if (MIRROR_OPEN[tok]) {
-      const swapped = MIRROR_OPEN[tok];
-      const w = doc.getTextWidth(swapped);
+  if (!line) return;
+  const runs = splitRtlLineIntoRuns(line);
+  drawWithActualText(doc, line, () => {
+    let cursorX = rightX;
+    for (const run of runs) {
+      const out = containsHebrew(run) ? toVisualBidiString(run) : run;
+      const w = doc.getTextWidth(out);
       cursorX -= w;
-      doc.text(swapped, cursorX, y);
-    } else if (MIRROR_CLOSE[tok]) {
-      const swapped = MIRROR_CLOSE[tok];
-      const w = doc.getTextWidth(swapped);
-      cursorX -= w;
-      doc.text(swapped, cursorX, y);
-    } else {
-      const w = doc.getTextWidth(tok);
-      cursorX -= w;
-      doc.text(tok, cursorX, y);
+      doc.text(out, cursorX, y);
     }
-  }
+  });
 }
 
 function drawLtrLineWithInlineRtl(doc, line, leftX, y) {
@@ -187,18 +282,28 @@ function drawLtrLineWithInlineRtl(doc, line, leftX, y) {
     doc.text(line, leftX, y);
     return;
   }
-  // Group contiguous RTL runs including inner spaces, digits, Hebrew quotes/parens/hyphens
-  const segments = line.match(/([\u0590-\u05FF](?:[\u0590-\u05FF\\0-9\s"'()\-.,/:]*[\u0590-\u05FF)])?|[^\u0590-\u05FF]+)/g) || [line];
-  let cursorX = leftX;
-  for (const seg of segments) {
-    const w = doc.getTextWidth(seg);
-    if (containsHebrew(seg)) {
-      drawRtlLineLogical(doc, seg, cursorX + w, y);
-    } else {
-      doc.text(seg, cursorX, y);
+  const segments = line.match(/([\u0590-\u05FF](?:[\u0590-\u05FF0-9\s"'()\-.,/:]*[\u0590-\u05FF)])?|[^\u0590-\u05FF]+)/g) || [line];
+  drawWithActualText(doc, line, () => {
+    let cursorX = leftX;
+    for (const seg of segments) {
+      if (containsHebrew(seg)) {
+        const segRuns = splitRtlLineIntoRuns(seg);
+        const segW = doc.getTextWidth(seg);
+        let rtlCursor = cursorX + segW;
+        for (const run of segRuns) {
+          const out = containsHebrew(run) ? toVisualBidiString(run) : run;
+          const w = doc.getTextWidth(out);
+          rtlCursor -= w;
+          doc.text(out, rtlCursor, y);
+        }
+        cursorX += segW;
+      } else {
+        const w = doc.getTextWidth(seg);
+        doc.text(seg, cursorX, y);
+        cursorX += w;
+      }
     }
-    cursorX += w;
-  }
+  });
 }
 
 export function wrapSingleParagraph(doc, text, maxWidth) {
@@ -273,9 +378,12 @@ export class PdfReportBuilder {
     this.doc = new jsPDF({ unit: 'pt', format: 'a4', compress: true });
     registerFontsOnDoc(this.doc, fonts);
 
-    this.brandRgb = hexToRgb(options.brandColor, [124, 58, 237]);
-    this.brandLightRgb = tintRgb(this.brandRgb, 0.92);
-    this.brandMutedRgb = tintRgb(this.brandRgb, 0.82);
+    this.rawBrandRgb = hexToRgb(options.brandColor, [79, 70, 229]);
+    this.brandInkRgb = ensureInkContrast(this.rawBrandRgb, [255, 255, 255], 5.0);
+    this.brandDarkBgRgb = ensureBannerBadgeFill(this.rawBrandRgb);
+    this.brandRgb = this.brandInkRgb;
+    this.brandLightRgb = tintRgb(this.brandInkRgb, 0.92);
+    this.brandMutedRgb = tintRgb(this.brandInkRgb, 0.82);
 
     this.headerTitle = sanitizePdfText(options.headerTitle || 'Enomai GEO Intelligence Report');
     this.headerSubtitle = sanitizePdfText(options.headerSubtitle || '');
@@ -287,7 +395,7 @@ export class PdfReportBuilder {
   }
 
   applyFont(font = 'Arimo', style = 'normal', size = 10, color = [30, 41, 59]) {
-    this.doc.setFont(font, style);
+    setDocFontSafe(this.doc, font, style);
     this.doc.setFontSize(size);
     this.doc.setTextColor(color[0], color[1], color[2]);
   }
@@ -531,7 +639,10 @@ export class PdfReportBuilder {
         const x = this.marginX + idx * (cardW + gap);
         const bg = item.card.bg || [248, 250, 252];
         const border = item.card.border || [226, 232, 240];
-        const accent = item.card.color || this.brandRgb;
+        const isDarkCard = rgbLuminance(bg) < 0.35;
+        const accent = ensureContrastAgainst(item.card.color || this.brandInkRgb, bg, 4.5);
+        const labelColor = isDarkCard ? [226, 232, 240] : [71, 85, 105];
+        const subColor = isDarkCard ? [226, 232, 240] : [51, 65, 85];
 
         this.doc.setFillColor(bg[0], bg[1], bg[2]);
         this.doc.setDrawColor(border[0], border[1], border[2]);
@@ -540,7 +651,7 @@ export class PdfReportBuilder {
 
         let cy = rowY + 15;
         for (const ll of item.labelLines) {
-          this.drawLine(ll, { x: x + 9, width: cardW - 18, y: cy, font: 'Arimo', style: 'bold', size: 7.2, color: [100, 116, 139] });
+          this.drawLine(ll, { x: x + 9, width: cardW - 18, y: cy, font: 'Arimo', style: 'bold', size: 7.2, color: labelColor });
           cy += 10;
         }
         cy += 4;
@@ -549,7 +660,7 @@ export class PdfReportBuilder {
           cy += 18;
         }
         for (const sl of item.subLines) {
-          this.drawLine(sl, { x: x + 9, width: cardW - 18, y: cy, font: 'Arimo', style: 'normal', size: 7.8, color: [71, 85, 105] });
+          this.drawLine(sl, { x: x + 9, width: cardW - 18, y: cy, font: 'Arimo', style: 'normal', size: 7.8, color: subColor });
           cy += 10;
         }
       });
@@ -719,15 +830,15 @@ export class PdfReportBuilder {
     const pal = toneColors[badgeTone] || toneColors.neutral;
     const innerW = this.contentWidth - 26;
 
-    let estH = 30;
+    let estH = 34;
     const preparedBlocks = [];
     for (const blk of blocks) {
       if (blk.type === 'code') {
         this.applyFont('Cousine', 'normal', blk.fontSize || 7.5);
         const lines = wrapMultilineText(this.doc, blk.text || '', innerW - 14);
-        const lh = (blk.fontSize || 7.5) + 3;
+        const lh = (blk.fontSize || 7.5) + 3.2;
         preparedBlocks.push({ ...blk, lines, lh });
-        estH += lines.length * lh + 18;
+        estH += lines.length * lh + 22;
       } else {
         const size = blk.size || 9.2;
         const lh = blk.lineHeight || size + 3.5;
@@ -738,7 +849,7 @@ export class PdfReportBuilder {
       }
     }
 
-    const usableHeight = BOTTOM_LIMIT_Y - TOP_START_Y - 12;
+    const usableHeight = BOTTOM_LIMIT_Y - TOP_START_Y - 24;
     if (estH <= usableHeight) {
       this.ensureSpace(estH + 8);
       const startY = this.y;

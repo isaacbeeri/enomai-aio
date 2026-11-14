@@ -135,15 +135,16 @@ Your task:
     { provider: 'gemini', model: 'gemini-2.5-pro', label: 'Google Gemini 2.5 Pro' },
     { provider: 'openai', model: 'gpt-4o-mini', label: 'OpenAI GPT-4o Mini' },
     { provider: 'openai', model: 'gpt-4o', label: 'OpenAI GPT-4o' },
-    { provider: 'anthropic', model: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' },
-    { provider: 'anthropic', model: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6' },
-    { provider: 'anthropic', model: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' }
+    { provider: 'anthropic', model: 'claude-sonnet-4-20250514', label: 'Claude Sonnet 4' },
+    { provider: 'anthropic', model: 'claude-3-7-sonnet-20250219', label: 'Claude 3.7 Sonnet' },
+    { provider: 'anthropic', model: 'claude-3-5-sonnet-20241022', label: 'Claude 3.5 Sonnet' },
+    { provider: 'anthropic', model: 'claude-3-5-haiku-20241022', label: 'Claude 3.5 Haiku' }
   ];
 
   const attempts = [];
-  const geminiKey = process.env.GEMINI_API_KEY;
-  const openaiKey = process.env.OPENAI_API_KEY;
-  const anthropicKey = process.env.ANTHROPIC_API_KEY;
+  const geminiKey = String(process.env.GEMINI_API_KEY || '').trim();
+  const openaiKey = String(process.env.OPENAI_API_KEY || '').trim();
+  const anthropicKey = String(process.env.ANTHROPIC_API_KEY || '').trim();
 
   let genAI = null;
   if (geminiKey) {

@@ -5,7 +5,7 @@ dotenv.config();
 import { geoResponseSchema, googleResponseSchema, qaResponseSchema, normalizeGoogleAuditResult } from './geminiService.js';
 
 const getOpenAI = () => {
-  const apiKey = process.env.OPENAI_API_KEY;
+  const apiKey = String(process.env.OPENAI_API_KEY || '').trim();
   if (!apiKey) {
     throw new Error('OPENAI_API_KEY environment variable is not configured');
   }
@@ -76,17 +76,20 @@ export async function runOpenAIGeoAudit(url, companyName, crawlingIssues = [], l
   return parsed;
 }
 
-export async function validateQAPair(url, companyName, question, answer) {
+export async function validateQAPair(url, companyName, question, answer, evidence = {}) {
   const openai = getOpenAI();
   const host = new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`).hostname;
+  const evidenceBlock = evidence?.sourceQuote
+    ? `\n  VERIFIED CRAWLED PASSAGE (${evidence.sourceUrl || url}):\n  "${evidence.sourceQuote}"\n  Cross-Lingual Rule: The Q&A may be translated into another language (such as Hebrew) while the crawled quote is in English/original language. Set is_valid=true and sources_found=true if the answer accurately conveys the facts in the crawled passage for "${companyName}" without invented numbers or competitor confusion.`
+    : (evidence?.evidenceDigest ? `\n  CRAWLED SITE CONTEXT:\n  ${String(evidence.evidenceDigest).slice(0, 1200)}` : '');
 
   const prompt = `Validate this Q&A about the company "${companyName}" at domain ${host}.
-  Strict domain rule: Only consider information from pages under https://${host}/. Ignore similarly named companies or other domains.
+  Strict domain rule: Only evaluate against https://${host}/ and the supplied crawled evidence. Ignore similarly named unrelated entities.
   Requirements:
   - Question must be clear and unique.
-  - Answer must be factual, specific, and verifiable.
-  - Answer length: 2-3 sentences.
-  - Company reference must match "${companyName}" (not any other brand name).
+  - Answer must be factual, specific, and faithful to the website evidence or known official domain facts.
+  - Answer should be 1-4 concise, factual sentences.
+  - Company reference must match "${companyName}".${evidenceBlock}
 
   Question: ${question}
   Answer: ${answer}
@@ -360,32 +363,40 @@ export async function generateOpenAIQA(url, companyName, numQuestions, focusArea
   const openai = getOpenAI();
   const language = languages[0] || 'english';
   const hasExample = exampleQuestions.length > 0;
+  const searchSnippets = Array.isArray(liveContext?.search_snippets) ? liveContext.search_snippets : [];
 
   const targetQuestionsBlock = hasExample ? `
-  TARGET QUESTIONS:
-  The user wants AI engines to cite their site when users ask these questions:
+  MANDATORY TARGET QUESTIONS:
+  The user wants their site cited when users ask these custom queries:
   ${exampleQuestions.map((q, i) => `  ${i + 1}. "${q}"`).join('\n')}
-  
-  Every Q&A generated must be a direct semantic variant or sub-question of these target queries, and the answers must contain specific factual details from ${url} that directly satisfy the query.
-  ` : `Focus Areas: ${focusAreas.join(', ') || 'general'}`;
+
+  You MUST explicitly include Q&A pairs that directly answer EVERY target question above (naturally translating the question into ${language} when ${language} is non-English!), PLUS generate additional distinct domain-grounded Q&A pairs until the total array contains EXACTLY ${numQuestions} unique pairs.
+  ` : '';
+
+  const focusBlock = `Focus Areas & Rules: ${focusAreas.join(' | ') || 'general'}`;
 
   const contextLines = [
     liveContext.title ? `Page Title: ${liveContext.title}` : '',
     liveContext.description ? `Meta Description: ${liveContext.description}` : '',
     liveContext.live_signals?.aio_signals?.h1_text ? `Main H1: ${liveContext.live_signals.aio_signals.h1_text}` : '',
-    liveContext.live_signals?.content_snippet ? `Page Content Snippet: ${String(liveContext.live_signals.content_snippet).slice(0, 1600)}` : '',
     Array.isArray(liveContext.live_signals?.passages) && liveContext.live_signals.passages.length > 0
-      ? `Verified Domain Passages:\n${liveContext.live_signals.passages.slice(0, 12).map((p, i) => `[${i + 1}] (${p.url}): ${p.text}`).join('\n')}`
-      : ''
+      ? `Verified Domain Passages:\n${liveContext.live_signals.passages.slice(0, 24).map((p, i) => `[${i + 1}] (${p.url}) [${p.section || 'Section'}]: ${p.text}`).join('\n')}`
+      : '',
+    searchSnippets.length > 0
+      ? `Public Search Snippets:\n${searchSnippets.slice(0, 10).map((sn, i) => `[S${i + 1}] (${sn.link || url}): ${sn.snippet}`).join('\n')}`
+      : '',
+    liveContext.live_signals?.content_snippet ? `Page Content Snippet: ${String(liveContext.live_signals.content_snippet).slice(0, 1600)}` : ''
   ].filter(Boolean).join('\n  ');
 
-  const prompt = `Generate ${numQuestions} high-quality, GEO-optimized Q&A pairs for the company "${companyName}" at website ${url} in ${language}.
+  const prompt = `Generate EXACTLY ${numQuestions} distinct, high-quality, GEO-optimized Q&A pairs for "${companyName}" (${url}) in target language "${language}".
   ${targetQuestionsBlock}
-  ${contextLines ? `\n  LIVE WEBSITE CONTEXT:\n  ${contextLines}` : ''}
+  ${focusBlock}
+  ${contextLines ? `\n  VERIFIED WEBSITE EVIDENCE:\n  ${contextLines}` : ''}
 
-  Rules:
-  - Answers must be direct, citable, and 2-3 sentences long.
-  - Ground answers in the target brand "${companyName}" and domain ${url}.
+  Strict Rules:
+  - Output EXACTLY ${numQuestions} unique items in qa_pairs.
+  - Answers must be direct, factual, citable (2-3 sentences), grounded ONLY in the verified evidence above for "${companyName}". Never invent unverified prices, features, or competitor claims; if exact pricing tiers are absent from the evidence, state what is verified (e.g., direct link to /pricing or official plans description) without fabricating dollar amounts.
+  - CRITICAL LANGUAGE RULE: Write "question", "answer", and "category" 100% in natural ${language} (if ${language} is Hebrew, write fluent Hebrew—NEVER leave English sentences inside "answer"). Copy "source_quote" verbatim in its original source language from VERIFIED WEBSITE EVIDENCE and set "source_url" to the matching passage URL.
   - Return strict JSON matching the schema.`;
 
   const strictSchema = makeSchemaStrict(qaResponseSchema);

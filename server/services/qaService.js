@@ -182,24 +182,103 @@ function findBestSupportingPassage(answerText, llmSourceQuote, evidencePassages,
   return null;
 }
 
-function buildExtractiveDrafts({ url, companyName, count, language, evidencePassages }) {
-  if (!evidencePassages.length) return [];
-  const isHebrew = /he|עבר/i.test(String(language || ''));
-  const brand = companyName || url;
+const SCRIPT_CHECKERS = {
+  hebrew: /[֐-׿]/,
+  arabic: /[؀-ۿ]/,
+  japanese: /[぀-ヿ一-龯]/,
+  mandarin: /[一-龯]/
+};
 
-  return evidencePassages.slice(0, count).map((p, idx) => {
+function matchesRequestedScript(text, language) {
+  const checker = SCRIPT_CHECKERS[String(language || '').toLowerCase()];
+  if (!checker) return true;
+  return checker.test(String(text || ''));
+}
+
+function findPassageForQuestion(targetQ, evidencePassages, usedIndices) {
+  const qTokens = new Set(tokenizeKeywords(targetQ));
+  let bestIdx = -1;
+  let bestScore = -1;
+  for (let i = 0; i < evidencePassages.length; i++) {
+    const p = evidencePassages[i];
+    const pTokens = tokenizeKeywords(`${p.section || ''} ${p.url || ''} ${p.text || ''}`);
+    let score = 0;
+    for (const t of pTokens) {
+      if (qTokens.has(t)) score += 1;
+    }
+    if (!usedIndices.has(i)) score += 0.25;
+    if (score > bestScore) {
+      bestScore = score;
+      bestIdx = i;
+    }
+  }
+  if (bestIdx >= 0) return { passage: evidencePassages[bestIdx], idx: bestIdx, matched: bestScore >= 1 };
+  return null;
+}
+
+function buildExtractiveDrafts({ url, companyName, count, language, evidencePassages, targetQuestions = [] }) {
+  if (!evidencePassages.length) return [];
+  const isHebrew = /^(?:he|hebrew|עברית)$/i.test(String(language || '').trim());
+  const brand = companyName || url;
+  const drafts = [];
+  const usedIndices = new Set();
+  const seenQuestions = new Set();
+
+  const formatExtractiveAnswer = (p, targetMatched = true) => {
+    if (isHebrew && !matchesRequestedScript(p.text, 'hebrew')) {
+      return `טיוטת מקור באנגלית מאתר ${brand} (${p.url || url}) — נדרש תרגום ואישור אנושי לפני פרסום: "${p.text}"`;
+    }
+    if (!targetMatched) {
+      return `Excerpt from ${brand} (${p.url || url}): ${p.text}`;
+    }
+    return p.text;
+  };
+
+  // 1. Honor custom targetQuestions first so user queries are never silently dropped
+  for (const rawTargetQ of (Array.isArray(targetQuestions) ? targetQuestions : [])) {
+    if (drafts.length >= count) break;
+    const tq = String(rawTargetQ || '').trim();
+    if (!tq || seenQuestions.has(tq.toLowerCase())) continue;
+    const best = findPassageForQuestion(tq, evidencePassages, usedIndices);
+    const p = best ? best.passage : evidencePassages[0];
+    if (best) usedIndices.add(best.idx);
+    seenQuestions.add(tq.toLowerCase());
+    drafts.push({
+      question: tq,
+      answer: formatExtractiveAnswer(p, best?.matched ?? false),
+      category: 'Custom Query Draft (Unverified)',
+      search_intent: 'informational',
+      keywords: tokenizeKeywords(`${tq} ${p.text}`).slice(0, 4).join(', ') || brand,
+      language: language || 'english',
+      ai_provider: p.sourceType === 'search' ? 'search_extractive_draft' : 'extractive_dom_draft',
+      source_url: p.url || url,
+      source_quote: p.text,
+      grounding_status: p.sourceType === 'search' ? 'search_cited' : 'extractive_draft',
+      validated: 0,
+      validation_note: `Extractive source excerpt from ${p.url || url} (AI synthesis/verification unavailable — review before publishing).`,
+    });
+  }
+
+  // 2. Fill remaining slots across unique crawled passages
+  for (let idx = 0; idx < evidencePassages.length && drafts.length < count; idx++) {
+    if (usedIndices.has(idx)) continue;
+    const p = evidencePassages[idx];
+    usedIndices.add(idx);
     const cleanSection = p.section && p.section !== 'Domain Content' && p.section !== 'Page Body Excerpt'
       ? p.section
-      : (isHebrew ? `פעילות ומידע רשמי (${idx + 1})` : `${brand} Overview`);
+      : (isHebrew ? `מידע רשמי (${idx + 1})` : `${brand} Overview (${idx + 1})`);
 
     const question = isHebrew
-      ? `מה מציג האתר הרשמי של ${brand} בנושא ${cleanSection}?`
+      ? `מה מפרסמת ${brand} בנושא ${cleanSection}?`
       : `What does ${brand} state regarding ${cleanSection}?`;
 
-    return {
+    if (seenQuestions.has(question.toLowerCase())) continue;
+    seenQuestions.add(question.toLowerCase());
+
+    drafts.push({
       question,
-      answer: p.text,
-      category: 'Verified Entity Information',
+      answer: formatExtractiveAnswer(p, true),
+      category: p.sourceType === 'search' ? 'Search Citation Draft' : 'Site Evidence Draft',
       search_intent: 'informational',
       keywords: tokenizeKeywords(p.text).slice(0, 4).join(', ') || brand,
       language: language || 'english',
@@ -208,9 +287,11 @@ function buildExtractiveDrafts({ url, companyName, count, language, evidencePass
       source_quote: p.text,
       grounding_status: p.sourceType === 'search' ? 'search_cited' : 'extractive_draft',
       validated: 0,
-      validation_note: 'Extractive DOM draft — review and approve before deploying FAQPage JSON-LD',
-    };
-  });
+      validation_note: `Extractive DOM draft referencing ${p.url || url} — AI verification unavailable; review before deploying FAQPage JSON-LD.`,
+    });
+  }
+
+  return drafts;
 }
 
 function enrichLiveContextWithPassages(liveContext = {}, passages = []) {
@@ -232,6 +313,12 @@ function enrichLiveContextWithPassages(liveContext = {}, passages = []) {
   };
 }
 
+function rotatePassagesForBatch(passages, batchIdx) {
+  if (!passages.length || batchIdx === 0) return passages;
+  const shift = (batchIdx * 8) % passages.length;
+  return [...passages.slice(shift), ...passages.slice(0, shift)];
+}
+
 export async function generateMultiEngineQA({
   url,
   companyName,
@@ -244,118 +331,146 @@ export async function generateMultiEngineQA({
   liveContext = {},
 }) {
   const evidencePassages = cleanEvidencePassages(liveContext, url);
-  const enrichedContext = enrichLiveContextWithPassages(liveContext, evidencePassages);
   const fullCorpusText = evidencePassages.map((p) => p.text).join(' ') + ' ' + String(liveContext?.description || '');
-
   const groundedInstruction = evidencePassages.length > 0
-    ? `STRICT GROUNDING: Answer ONLY using verified facts from crawled passages for ${companyName || url}. Never invent SaaS boilerplate, Stripe references, or unverified pricing.`
+    ? `STRICT GROUNDING: Answer ONLY using verified facts from crawled passages and search snippets for ${companyName || url}. Never invent SaaS boilerplate, Stripe references, or unverified pricing.`
     : `STRICT HONESTY: Do not fabricate unverified product claims for ${companyName || url}.`;
 
-  const passagesDigest = evidencePassages
-    .slice(0, 10)
-    .map((p, idx) => `[${idx + 1}] (${p.url}): ${p.text}`)
-    .join(' | ');
-
-  const effectiveFocusAreas = [
-    ...(Array.isArray(focusAreas) ? focusAreas : []),
-    groundedInstruction,
-    passagesDigest ? `SITE EVIDENCE EXCERPTS: ${passagesDigest.slice(0, 2200)}` : '',
-  ].filter(Boolean);
   const exampleList = Array.isArray(targetQuestions) && targetQuestions.length > 0
     ? targetQuestions
     : (targetQuestion ? [targetQuestion] : []);
 
-  const attempts = [
-    {
-      name: 'gemini',
-      run: async () => {
-        const res = await generateGeminiQA(url, companyName, count, effectiveFocusAreas, [language], exampleList, enrichedContext);
+  const existingSet = new Set((existingQuestions || []).map((q) => String(q).toLowerCase().trim()));
+  const cleanGrounded = [];
+  const chosenProviders = new Set();
+  const providerErrors = [];
+  const disabledProviders = new Set();
+
+  const BATCH_SIZE = 10;
+  const maxBatches = Math.min(5, Math.ceil(count / BATCH_SIZE) + 1);
+
+  for (let batchIdx = 0; batchIdx < maxBatches && cleanGrounded.length < count; batchIdx++) {
+    const remaining = count - cleanGrounded.length;
+    const batchAskCount = remaining > 4 ? Math.min(12, remaining + 2) : remaining;
+    const rotatedPassages = rotatePassagesForBatch(evidencePassages, batchIdx);
+    const enrichedBatchContext = enrichLiveContextWithPassages(liveContext, rotatedPassages);
+
+    const avoidSample = [...existingSet].slice(-28);
+    const avoidClause = avoidSample.length > 0
+      ? `AVOID REPEATING THESE ALREADY COVERED QUESTIONS: ${avoidSample.join(' || ')}`
+      : '';
+
+    const passagesDigest = rotatedPassages
+      .slice(0, 18)
+      .map((p, idx) => `[${idx + 1}] (${p.url}) [${p.section || 'Section'}]: ${p.text}`)
+      .join(' | ');
+
+    const effectiveFocusAreas = [
+      ...(Array.isArray(focusAreas) ? focusAreas : []),
+      groundedInstruction,
+      avoidClause,
+      passagesDigest ? `SITE EVIDENCE EXCERPTS: ${passagesDigest.slice(0, 3600)}` : '',
+    ].filter(Boolean);
+
+    const batchTargets = batchIdx === 0 ? exampleList : [];
+
+    const runEngineAttempt = async (engineName) => {
+      if (engineName === 'gemini') {
+        const res = await generateGeminiQA(url, companyName, batchAskCount, effectiveFocusAreas, [language], batchTargets, enrichedBatchContext);
         const rawList = Array.isArray(res) ? res : (Array.isArray(res?.qa_pairs) ? res.qa_pairs : []);
-        const enrichedList = rawList.map((pair) => (typeof pair === 'object' && pair ? pair : null)).filter(Boolean);
-        return { pairs: enrichedList, modelLabel: res?.__modelUsed || 'gemini-2.5-flash' };
-      },
-    },
-    {
-      name: 'openai',
-      run: async () => {
-        const res = await generateOpenAIQA(url, companyName, count, effectiveFocusAreas, [language], exampleList, enrichedContext);
+        return { pairs: rawList.filter(p => p && typeof p === 'object'), modelLabel: res?.__modelUsed || 'gemini-2.5-flash' };
+      }
+      if (engineName === 'openai') {
+        const res = await generateOpenAIQA(url, companyName, batchAskCount, effectiveFocusAreas, [language], batchTargets, enrichedBatchContext);
         const rawList = Array.isArray(res) ? res : (Array.isArray(res?.qa_pairs) ? res.qa_pairs : []);
         return { pairs: rawList, modelLabel: res?.__modelUsed || 'gpt-4o-mini' };
-      },
-    },
-    {
-      name: 'claude',
-      run: async () => {
-        const res = await generateClaudeQA(url, companyName, count, effectiveFocusAreas, [language], exampleList, enrichedContext);
-        const rawList = Array.isArray(res) ? res : (Array.isArray(res?.qa_pairs) ? res.qa_pairs : []);
-        return { pairs: rawList, modelLabel: res?.__modelUsed || 'claude-sonnet-5-5' };
-      },
-    },
-  ];
-
-  const existingSet = new Set((existingQuestions || []).map((q) => String(q).toLowerCase().trim()));
-  let rawPairs = [];
-  let chosenProvider = null;
-  const providerErrors = [];
-
-  for (const engine of attempts) {
-    try {
-      const { pairs, modelLabel } = await engine.run();
-      if (Array.isArray(pairs) && pairs.length > 0) {
-        rawPairs = pairs;
-        chosenProvider = modelLabel;
-        break;
       }
-    } catch (err) {
-      console.warn(`[QA SERVICE] ${engine.name} failed:`, err?.message);
-      providerErrors.push(`${engine.name}: ${err?.message || 'failed'}`);
+      const res = await generateClaudeQA(url, companyName, batchAskCount, effectiveFocusAreas, [language], batchTargets, enrichedBatchContext);
+      const rawList = Array.isArray(res) ? res : (Array.isArray(res?.qa_pairs) ? res.qa_pairs : []);
+      return { pairs: rawList, modelLabel: res?.__modelUsed || 'claude-sonnet-4-20250514' };
+    };
+
+    let batchPairs = [];
+    let batchModel = null;
+    for (const engineName of ['gemini', 'openai', 'claude']) {
+      if (disabledProviders.has(engineName)) continue;
+      try {
+        const { pairs, modelLabel } = await runEngineAttempt(engineName);
+        if (Array.isArray(pairs) && pairs.length > 0) {
+          // Enforce script language compliance (reject English answers to Hebrew/Arabic/CJK requests)
+          const localizedPairs = pairs.filter(p => matchesRequestedScript(p?.question, language) && matchesRequestedScript(p?.answer, language));
+          if (localizedPairs.length > 0) {
+            batchPairs = localizedPairs;
+            batchModel = modelLabel;
+            break;
+          }
+          providerErrors.push(`${engineName}: output did not match requested ${language} script`);
+        }
+      } catch (err) {
+        console.warn(`[QA SERVICE] ${engineName} batch ${batchIdx + 1} failed:`, err?.message);
+        providerErrors.push(`${engineName}: ${err?.message || 'failed'}`);
+        if (isProviderCreditOrAuthError(err)) {
+          disabledProviders.add(engineName);
+        }
+      }
     }
-  }
 
-  // Filter hallucinations/boilerplate & ground every pair against retrieved evidence
-  const cleanGrounded = [];
-  for (const p of rawPairs) {
-    const q = String(p?.question || '').trim();
-    const a = String(p?.answer || '').trim();
-    if (!q || !a) continue;
-    if (existingSet.has(q.toLowerCase())) continue;
-    if (isMenuBoilerplate(a) || isGenericSaaSHallucination(a, fullCorpusText) || isGenericSaaSHallucination(q, fullCorpusText)) {
-      continue;
+    if (batchPairs.length === 0) break;
+
+    chosenProviders.add(batchModel);
+    let addedInBatch = 0;
+
+    for (const p of batchPairs) {
+      if (cleanGrounded.length >= count) break;
+      const q = String(p?.question || '').trim();
+      const a = String(p?.answer || '').trim();
+      if (!q || !a) continue;
+      const qKey = q.toLowerCase();
+      if (existingSet.has(qKey)) continue;
+      if (isMenuBoilerplate(a) || isGenericSaaSHallucination(a, fullCorpusText) || isGenericSaaSHallucination(q, fullCorpusText)) {
+        continue;
+      }
+
+      const match = findBestSupportingPassage(`${a} ${p.source_quote || ''}`, p.source_quote, evidencePassages, p.source_url);
+      const groundingStatus = match
+        ? (match.passage.sourceType === 'search' ? 'search_cited' : 'site_grounded')
+        : 'unverified_draft';
+
+      existingSet.add(qKey);
+      addedInBatch++;
+      cleanGrounded.push({
+        ...p,
+        question: q,
+        answer: a,
+        language: p.language || language,
+        ai_provider: p.ai_provider || batchModel || 'ai_engine',
+        source_url: match ? match.passage.url : (p.source_url || null),
+        source_quote: match ? match.passage.text : (p.source_quote || null),
+        grounding_status: groundingStatus,
+        _overlap_score: match ? match.overlap : 0,
+      });
     }
 
-    const match = findBestSupportingPassage(a, p.source_quote, evidencePassages, p.source_url);
-    const groundingStatus = match
-      ? (match.passage.sourceType === 'search' ? 'search_cited' : 'site_grounded')
-      : 'unverified_draft';
-
-    cleanGrounded.push({
-      ...p,
-      question: q,
-      answer: a,
-      language: p.language || language,
-      ai_provider: p.ai_provider || chosenProvider || 'ai_engine',
-      source_url: match ? match.passage.url : (p.source_url || null),
-      source_quote: match ? match.passage.text : null,
-      grounding_status: groundingStatus,
-      _overlap_score: match ? match.overlap : 0,
-    });
+    if (addedInBatch === 0) break;
   }
 
   if (cleanGrounded.length > 0) {
     return {
       pairs: cleanGrounded,
-      provider: chosenProvider,
+      provider: Array.from(chosenProviders).join(', ') || 'ai_engine',
       passages_used: evidencePassages.length,
+      errors: providerErrors.length ? providerErrors : undefined,
     };
   }
 
-  // Fallback ONLY to strictly extractive DOM/search quotes — NEVER invent Stripe/SaaS prose
+  // Fallback ONLY to strictly extractive DOM/search quotes (honoring custom targetQuestions first)
   const extractive = buildExtractiveDrafts({
     url,
     companyName,
     count,
     language,
     evidencePassages,
+    targetQuestions: exampleList,
   });
 
   if (extractive.length > 0) {

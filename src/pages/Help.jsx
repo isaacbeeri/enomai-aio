@@ -467,7 +467,7 @@ const DETAILED_FAQS = [
   {
     category: "Scoring & Methodology",
     q: "How does the Enomai Consensus Scorer work?",
-    a: "Rather than testing a single AI model, Enomai AIO queries multiple independent model endpoints (Google Gemini, OpenAI GPT-4o-mini, Anthropic Claude Sonnet, and Microsoft Copilot) across randomized prompt variations and temperatures (0.2–0.7). The Consensus Scorer normalizes their evaluations to eliminate vendor-specific biases and output an objective GEO Visibility Score (0–100)."
+    a: "Enomai AIO queries configured live foundation AI endpoints (Google Gemini, OpenAI GPT-4o, and Anthropic Claude) alongside a deterministic DOM Signal Benchmark. Engine telemetry reports which live APIs succeeded for each run so unavailable engines never skew or pad your GEO Visibility Score (0–100)."
   },
   {
     category: "Scoring & Methodology",
@@ -635,8 +635,8 @@ export default function HelpPage() {
       {/* ========================================================================= */}
       <div className="grid lg:grid-cols-12 gap-8 items-start">
         
-        {/* Sticky Table of Contents Sidebar */}
-        <div className="lg:col-span-3 min-w-0 space-y-4 lg:sticky lg:top-8 order-2 lg:order-1">
+        {/* Sticky Table of Contents Sidebar (order-1 puts TOC right below search on mobile too) */}
+        <div className="lg:col-span-3 min-w-0 space-y-4 lg:sticky lg:top-8 order-1 lg:order-1">
           <div className="glass-panel rounded-2xl p-5 space-y-4 border border-slate-200 dark:border-white/10 shadow-sm">
             <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
               <BookOpen className="w-4 h-4 text-primary" />
@@ -647,6 +647,7 @@ export default function HelpPage() {
                 { id: 'section-paradigm', label: t.sections.platform.title, icon: Sparkles },
                 { id: 'section-traits', label: t.sections.traits.title, icon: Compass },
                 { id: 'section-journey', label: t.sections.journey.title, icon: Cpu },
+                { id: 'section-brand-safety', label: t.sections.brandSafety.title, icon: ShieldAlert },
                 { id: 'section-qa', label: t.sections.qaWorkspace.title, icon: BrainCircuit },
                 { id: 'section-competitive', label: t.sections.competitive.title, icon: Layers },
                 { id: 'section-reports', label: t.sections.reports.title, icon: FileText },
@@ -675,13 +676,13 @@ export default function HelpPage() {
               <span>Share of Voice Metric</span>
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              Every query answered by AI without citing your brand is lost customer acquisition. Enomai AIO protects your citable presence inside Google AI Overviews, SearchGPT, and Microsoft Copilot.
+              Every query answered by AI without citing your brand is lost customer acquisition. Enomai AIO audits structured entities and verified passages to strengthen your citable presence across AI answer engines.
             </p>
           </div>
         </div>
 
         {/* Content Area */}
-        <div className="lg:col-span-9 min-w-0 space-y-10 order-1 lg:order-2">
+        <div className="lg:col-span-9 min-w-0 space-y-10 order-2 lg:order-2">
 
           {/* --------------------------------------------------------------------- */}
           {/* SECTION 1: THE PARADIGM */}

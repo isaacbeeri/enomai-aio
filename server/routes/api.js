@@ -41,6 +41,8 @@ function getJaccardSimilarity(str1, str2) {
 }
 
 // Helper to simulate/fallback scores for cross-validation when API key fails or lacks credit
+const cleanEnvKey = (name) => String(process.env[name] || '').trim();
+
 async function runSimulatedEngineAudit(engineName, url, companyName, crawlingIssues = [], liveSignals = {}) {
   // Compute deterministic baseline derived from live crawled DOM signals
   const crawlPen = Array.isArray(crawlingIssues) && crawlingIssues.length > 0 ? 1.4 : 0;
@@ -843,11 +845,16 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
       copilot: { status: 'heuristic_benchmark', model: 'dom-signal-benchmark', latency_ms: 0 }
     };
 
+    const geminiKey = cleanEnvKey('GEMINI_API_KEY');
+    const openaiKey = cleanEnvKey('OPENAI_API_KEY');
+    const anthropicKey = cleanEnvKey('ANTHROPIC_API_KEY');
+
     // 2. Execute multi-engine audits concurrently with truthful telemetry tracking
+    let googleAuditSource = 'dom_heuristic';
     const [geminiAudit, rawGoogleAudit, openaiAudit, claudeAudit, copilotAudit] = await Promise.all([
       (async () => {
         const t0 = Date.now();
-        if (!process.env.GEMINI_API_KEY) {
+        if (!geminiKey) {
           engineTelemetry.gemini = { status: 'unavailable', model: 'gemini-2.5-flash', error: 'GEMINI_API_KEY missing', latency_ms: 0 };
           return null;
         }
@@ -862,30 +869,39 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
         }
       })(),
       (async () => {
-        try {
-          return await runGeminiGoogleAudit(url, meta.company_name, meta.live_signals, meta.crawling_issues);
-        } catch (geminiGoogleErr) {
-          console.warn('Gemini Google 10-parameter audit failed, failing over:', geminiGoogleErr.message);
-          if (process.env.OPENAI_API_KEY) {
-            try {
-              return await runOpenAIGoogleAudit(url, meta.company_name, meta.live_signals, meta.crawling_issues);
-            } catch (openAiGoogleErr) {
-              console.warn('OpenAI Google 10-parameter audit failed:', openAiGoogleErr.message);
-            }
+        if (geminiKey) {
+          try {
+            const gRes = await runGeminiGoogleAudit(url, meta.company_name, meta.live_signals, meta.crawling_issues);
+            googleAuditSource = 'gemini';
+            return gRes;
+          } catch (geminiGoogleErr) {
+            console.warn('Gemini Google 10-parameter audit failed, failing over:', geminiGoogleErr.message);
           }
-          if (process.env.ANTHROPIC_API_KEY) {
-            try {
-              return await runClaudeGoogleAudit(url, meta.company_name, meta.live_signals, meta.crawling_issues);
-            } catch (claudeGoogleErr) {
-              console.warn('Claude Google 10-parameter audit failed:', claudeGoogleErr.message);
-            }
-          }
-          return normalizeGoogleAuditResult(null, url, meta.company_name, meta.live_signals, meta.crawling_issues);
         }
+        if (openaiKey) {
+          try {
+            const oRes = await runOpenAIGoogleAudit(url, meta.company_name, meta.live_signals, meta.crawling_issues);
+            googleAuditSource = 'openai';
+            return oRes;
+          } catch (openAiGoogleErr) {
+            console.warn('OpenAI Google 10-parameter audit failed:', openAiGoogleErr.message);
+          }
+        }
+        if (anthropicKey) {
+          try {
+            const cRes = await runClaudeGoogleAudit(url, meta.company_name, meta.live_signals, meta.crawling_issues);
+            googleAuditSource = 'claude';
+            return cRes;
+          } catch (claudeGoogleErr) {
+            console.warn('Claude Google 10-parameter audit failed:', claudeGoogleErr.message);
+          }
+        }
+        googleAuditSource = 'dom_heuristic';
+        return normalizeGoogleAuditResult(null, url, meta.company_name, meta.live_signals, meta.crawling_issues);
       })(),
       (async () => {
         const t0 = Date.now();
-        if (!process.env.OPENAI_API_KEY) {
+        if (!openaiKey) {
           engineTelemetry.openai = { status: 'unavailable', model: 'gpt-4o', error: 'OPENAI_API_KEY missing', latency_ms: 0 };
           return null;
         }
@@ -901,29 +917,29 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
       })(),
       (async () => {
         const t0 = Date.now();
-        if (!process.env.ANTHROPIC_API_KEY) {
-          engineTelemetry.claude = { status: 'unavailable', model: 'claude-sonnet-5-5', error: 'ANTHROPIC_API_KEY missing', latency_ms: 0 };
+        if (!anthropicKey) {
+          engineTelemetry.claude = { status: 'unavailable', model: 'claude-sonnet-4-20250514', error: 'ANTHROPIC_API_KEY missing', latency_ms: 0 };
           return null;
         }
         try {
           const out = await runClaudeGeoAudit(url, meta.company_name, meta.crawling_issues, meta.live_signals);
-          engineTelemetry.claude = { status: 'live_api', model: out?.__modelUsed || 'claude-sonnet-5-5', latency_ms: Date.now() - t0 };
+          engineTelemetry.claude = { status: 'live_api', model: out?.__modelUsed || 'claude-sonnet-4-20250514', latency_ms: Date.now() - t0 };
           return out;
         } catch (e) {
           console.warn('Claude cross-audit failed:', e.message);
-          engineTelemetry.claude = { status: 'unavailable', model: 'claude-sonnet-5-5', error: e.message, latency_ms: Date.now() - t0 };
+          engineTelemetry.claude = { status: 'unavailable', model: 'claude-sonnet-4-20250514', error: e.message, latency_ms: Date.now() - t0 };
           return null;
         }
       })(),
       (async () => {
         const t0 = Date.now();
-        const out = await runSimulatedEngineAudit('Microsoft Copilot', url, meta.company_name, meta.crawling_issues, meta.live_signals);
-        engineTelemetry.copilot = { status: 'heuristic_benchmark', model: out?.__modelUsed || 'dom-signal-benchmark', latency_ms: Date.now() - t0 };
+        const out = await runSimulatedEngineAudit('DOM Signal Benchmark', url, meta.company_name, meta.crawling_issues, meta.live_signals);
+        engineTelemetry.copilot = { status: 'heuristic_benchmark', label: 'DOM Signal Benchmark', model: out?.__modelUsed || 'dom-signal-benchmark', latency_ms: Date.now() - t0 };
         return out;
       })()
     ]);
 
-    // 3. Cross-validate Google 10-Parameter Strength across active engines only (no fake offsets)
+    // 3. Cross-validate Google 10-Parameter Strength across genuinely active engines only
     const googleAudit = normalizeGoogleAuditResult(
       rawGoogleAudit,
       url,
@@ -931,9 +947,9 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
       meta.live_signals,
       meta.crawling_issues,
       {
-        gemini: rawGoogleAudit,
-        openai: openaiAudit,
-        claude: claudeAudit,
+        gemini: geminiAudit || (googleAuditSource === 'gemini' ? rawGoogleAudit : null),
+        openai: openaiAudit || (googleAuditSource === 'openai' ? rawGoogleAudit : null),
+        claude: claudeAudit || (googleAuditSource === 'claude' ? rawGoogleAudit : null),
         copilot: copilotAudit
       }
     );
@@ -1044,8 +1060,16 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
     });
 
     const bestSummaryInsight = geminiAudit?.summary_insight || openaiAudit?.summary_insight || claudeAudit?.summary_insight || googleAudit.summary_insight;
-    const bestOverallRecs = geminiAudit?.overall_recommendations || openaiAudit?.overall_recommendations || claudeAudit?.overall_recommendations ||
-      `Multi-model evaluation for ${meta.company_name || url} achieved a GEO Score of ${calculatedOverall}/100 and a Google Strength Rating of ${googleAudit.overall_google_score}/100 across 10 Google & AI Overview (AIO) parameters.`;
+    const liveEngineLabels = [
+      engineTelemetry.gemini.status === 'live_api' ? `Google Gemini (${engineTelemetry.gemini.model})` : null,
+      engineTelemetry.openai.status === 'live_api' ? `OpenAI (${engineTelemetry.openai.model})` : null,
+      engineTelemetry.claude.status === 'live_api' ? `Anthropic Claude (${engineTelemetry.claude.model})` : null
+    ].filter(Boolean);
+    const bestOverallRecs = geminiAudit?.overall_recommendations || openaiAudit?.overall_recommendations || claudeAudit?.overall_recommendations || (
+      liveEngineLabels.length > 0
+        ? `Evaluated via ${liveEngineLabels.join(', ')} with DOM Signal Benchmark for ${meta.company_name || url}: GEO Score ${calculatedOverall}/100 and Google Strength Rating ${googleAudit.overall_google_score}/100.`
+        : `Signal-grounded DOM evaluation for ${meta.company_name || url} yielded a GEO Score of ${calculatedOverall}/100 and a Google Strength Rating of ${googleAudit.overall_google_score}/100 across 10 Google & AI Overview (AIO) parameters (live external AI model APIs were unavailable for this run).`
+    );
     const bestCompetitiveInsights = geminiAudit?.competitive_insights || openaiAudit?.competitive_insights || claudeAudit?.competitive_insights || '';
     const engineActionItems = [
       ...(geminiAudit?.top_action_items || []),
@@ -1116,7 +1140,7 @@ router.post(['/journey/generate-solution', '/journey/solution'], authenticateUse
       solution = await generateActionSolution(actionItem, url, companyName || 'Brand', context);
     } catch (geminiErr) {
       console.warn('Gemini solution generation failed, falling back to OpenAI:', geminiErr.message);
-      if (process.env.OPENAI_API_KEY) {
+      if (cleanEnvKey('OPENAI_API_KEY')) {
         try {
           solution = await generateOpenAIActionSolution(actionItem, url, companyName || 'Brand', context);
         } catch (openaiErr) {
@@ -1600,21 +1624,39 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
       });
     }
 
-    // If WAF blocked live DOM, try verified public Serper snippets; never invent ungrounded Q&As
-    let searchSnippets = [];
     const domain = extractDomain(url);
-    if (meta.crawl_blocked || (meta.is_bot_protected && !meta.verified_dom_extracted)) {
-      if (process.env.SERPER_API_KEY) {
+    const normalizedTargetQuestions = (Array.isArray(target_questions) ? target_questions : [])
+      .map(t => String(t || '').trim())
+      .filter(Boolean);
+
+    // Fetch Serper site snippets when WAF blocked DOM, OR when custom target_questions need deeper subpage evidence (e.g. /pricing)
+    let searchSnippets = [];
+    const serperKey = cleanEnvKey('SERPER_API_KEY');
+    const isBlockedSite = Boolean(meta.crawl_blocked || (meta.is_bot_protected && !meta.verified_dom_extracted));
+    if (isBlockedSite || (serperKey && (normalizedTargetQuestions.length > 0 || (meta.live_signals?.passages?.length || 0) < 12))) {
+      if (serperKey) {
+        const searchQueries = isBlockedSite
+          ? [`site:${domain} OR "${domain}"`]
+          : [
+              ...normalizedTargetQuestions.slice(0, 3).map(q => `site:${domain} ${q}`),
+              ((meta.live_signals?.passages?.length || 0) < 12 ? `site:${domain} pricing features about faq` : null)
+            ].filter(Boolean);
         try {
-          const results = await fetchSearchSnippet(`site:${domain} OR "${domain}"`);
-          searchSnippets = (Array.isArray(results) ? results : []).filter(
-            r => r?.snippet && !String(r.link || '').includes('example.com') && !String(r.link || '').includes('sampleblog.org')
-          );
+          const allResults = await Promise.all(searchQueries.map(q => fetchSearchSnippet(q).catch(() => [])));
+          const merged = allResults.flat();
+          const seenUrls = new Set();
+          searchSnippets = merged.filter(r => {
+            if (!r?.snippet || String(r.link || '').includes('example.com') || String(r.link || '').includes('sampleblog.org')) return false;
+            const k = `${r.link || ''}:${r.snippet.slice(0, 80)}`;
+            if (seenUrls.has(k)) return false;
+            seenUrls.add(k);
+            return true;
+          }).slice(0, 15);
         } catch (serpErr) {
-          console.warn('[QA GENERATOR] Serper snippet fallback failed:', serpErr.message);
+          console.warn('[QA GENERATOR] Serper snippet enrichment failed:', serpErr.message);
         }
       }
-      if (searchSnippets.length === 0) {
+      if (isBlockedSite && searchSnippets.length === 0) {
         return res.status(422).json({
           error: `Live DOM inspection on ${domain} was blocked by WAF/bot mitigation and no verified public search snippets were retrieved. Allowlist Enomai crawlers or supply a staging URL to generate grounded Q&As.`,
           crawl_blocked: true,
@@ -1629,7 +1671,7 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
     };
 
     const isPremium = req.user.is_premium === 1;
-    const maxQuestions = isPremium ? 50 : 10;
+    const maxQuestions = isPremium ? 50 : 30;
     const finalNumQuestions = Math.min(maxQuestions, Math.max(1, parseInt(num_questions) || 3));
 
     const existingQas = await dbAll(
@@ -1637,9 +1679,6 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
       [req.user.id, url]
     );
 
-    const normalizedTargetQuestions = (Array.isArray(target_questions) ? target_questions : [])
-      .map(t => String(t || '').trim())
-      .filter(Boolean);
     const skippedTargetQuestions = [];
     for (const tq of normalizedTargetQuestions) {
       const tqLower = tq.toLowerCase();
@@ -1725,11 +1764,12 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
     }
 
     let replenishmentAttempts = 0;
-    while (deduplicatedPairs.length < finalNumQuestions && replenishmentAttempts < 2) {
+    while (deduplicatedPairs.length < finalNumQuestions && replenishmentAttempts < 3) {
       replenishmentAttempts++;
+      const countBefore = deduplicatedPairs.length;
       for (const lang of normalizedLangs) {
         if (deduplicatedPairs.length >= finalNumQuestions) break;
-        const neededForLang = Math.min(2, finalNumQuestions - deduplicatedPairs.length);
+        const neededForLang = Math.min(10, finalNumQuestions - deduplicatedPairs.length);
         try {
           const extraRes = await generateMultiEngineQA({
             url,
@@ -1753,6 +1793,7 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
           console.warn('[QA GENERATOR] Replenishment error:', repErr.message);
         }
       }
+      if (deduplicatedPairs.length === countBefore) break;
     }
 
     if (deduplicatedPairs.length === 0) {
@@ -1763,53 +1804,97 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
       });
     }
 
-    const validationPromises = deduplicatedPairs.map(async (pair) => {
+    const mapWithConcurrency = async (items, limit, fn) => {
+      const results = new Array(items.length);
+      let cursor = 0;
+      const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+        while (cursor < items.length) {
+          const i = cursor++;
+          results[i] = await fn(items[i], i);
+        }
+      });
+      await Promise.all(workers);
+      return results;
+    };
+
+    const allPassages = Array.isArray(meta.live_signals?.passages) ? meta.live_signals.passages : [];
+    const selectRelevantEvidenceDigest = (pair) => {
+      if (allPassages.length === 0) return '';
+      const qWords = String(`${pair.question || ''} ${pair.answer || ''}`)
+        .toLowerCase()
+        .split(/[^a-z0-9\u0590-\u05ff]+/i)
+        .filter((w) => w.length >= 4);
+      const srcUrl = String(pair.source_url || '').trim().toLowerCase();
+      const ranked = allPassages
+        .map((ps, orderIdx) => {
+          const textLower = `${ps.section || ''} ${ps.text || ''}`.toLowerCase();
+          let score = srcUrl && String(ps.url || '').toLowerCase() === srcUrl ? 6 : 0;
+          for (const w of qWords) {
+            if (textLower.includes(w)) score += 1;
+          }
+          return { ps, score, orderIdx };
+        })
+        .sort((a, b) => (b.score - a.score) || (a.orderIdx - b.orderIdx));
+      return ranked.slice(0, 6).map(({ ps }) => `[${ps.url}]: ${ps.text}`).join(' | ');
+    };
+    const referralStartTime = Date.now();
+
+    const validationResults = await mapWithConcurrency(deduplicatedPairs, 6, async (pair, idx) => {
       let validation = null;
-      if (process.env.OPENAI_API_KEY && !skippedProviders.has('openai')) {
+      const evPayload = {
+        sourceUrl: pair.source_url,
+        sourceQuote: pair.source_quote,
+        evidenceDigest: selectRelevantEvidenceDigest(pair)
+      };
+      if (cleanEnvKey('OPENAI_API_KEY') && !skippedProviders.has('openai')) {
         try {
-          validation = await validateQAPair(url, meta.company_name, pair.question, pair.answer);
+          validation = await validateQAPair(url, meta.company_name, pair.question, pair.answer, evPayload);
         } catch (e) {
           if (isProviderCreditOrAuthError(e)) skippedProviders.add('openai');
         }
       }
-      if (!validation && process.env.GEMINI_API_KEY && !skippedProviders.has('gemini')) {
+      if (!validation && cleanEnvKey('GEMINI_API_KEY') && !skippedProviders.has('gemini')) {
         try {
-          validation = await validateGeminiQAPair(url, meta.company_name, pair.question, pair.answer);
+          validation = await validateGeminiQAPair(url, meta.company_name, pair.question, pair.answer, evPayload);
         } catch (e) {
           if (isProviderCreditOrAuthError(e)) skippedProviders.add('gemini');
         }
       }
 
       const isGroundedEvidence = pair.grounding_status === 'site_grounded' || pair.grounding_status === 'search_cited';
+      const hasSourceQuote = Boolean(pair.source_quote && String(pair.source_quote).trim().length > 0);
+      const isExtractiveDraft = pair.grounding_status === 'extractive_draft' || String(pair.ai_provider || '').includes('extractive');
+
       if (!validation) {
-        validation = isGroundedEvidence && pair.source_quote
+        validation = hasSourceQuote
           ? {
-              is_valid: pair.grounding_status === 'site_grounded' || pair.grounding_status === 'search_cited',
-              reasoning: `Matched retrieved ${pair.grounding_status === 'search_cited' ? 'search' : 'website'} passage from ${pair.source_url || url}`
+              is_valid: false,
+              reasoning: `Source-grounded excerpt from ${pair.source_url || url}; live AI verification was unavailable — review before deploying Schema JSON-LD.`
             }
           : {
               is_valid: false,
-              reasoning: 'Unverified draft — AI verification unavailable and no verbatim passage quote matched'
+              reasoning: 'Unverified draft — live AI verification unavailable and no verbatim passage quote matched.'
             };
       }
 
-      const finalValid = Boolean(validation.is_valid && (isGroundedEvidence || pair.grounding_status !== 'extractive_draft'));
+      const finalValid = Boolean(validation.is_valid && !isExtractiveDraft);
 
       let referral = {
         is_referring_target: null,
         unverified: true,
         referred_entities: [],
-        alert_message: 'Live citation simulation unavailable (provider unavailable or not executed).',
+        alert_message: 'Live citation simulation unavailable (provider unavailable or skipped in batch mode).',
         simulated_response: ''
       };
-      if (process.env.GEMINI_API_KEY && !skippedProviders.has('gemini')) {
+      const withinReferralBudget = idx < 12 && (Date.now() - referralStartTime < 22000);
+      if (withinReferralBudget && cleanEnvKey('GEMINI_API_KEY') && !skippedProviders.has('gemini')) {
         try {
           referral = await checkEngineReferral(url, meta.company_name, pair.question);
         } catch (e) {
           if (isProviderCreditOrAuthError(e)) skippedProviders.add('gemini');
         }
       }
-      if (referral.simulated_response === '' && process.env.OPENAI_API_KEY && !skippedProviders.has('openai')) {
+      if (withinReferralBudget && referral.simulated_response === '' && cleanEnvKey('OPENAI_API_KEY') && !skippedProviders.has('openai')) {
         try {
           referral = await checkOpenAIEngineReferral(url, meta.company_name, pair.question);
         } catch (e2) {
@@ -1817,10 +1902,17 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
         }
       }
 
-      return { pair, validation: { ...validation, is_valid: finalValid }, referral };
+      return {
+        pair,
+        validation: {
+          ...validation,
+          is_valid: finalValid,
+          ai_verified: Boolean(validation?.is_valid && validation?.reasoning),
+          source_grounded: isGroundedEvidence || hasSourceQuote
+        },
+        referral
+      };
     });
-
-    const validationResults = await Promise.all(validationPromises);
 
     const insertPromises = validationResults.map(async (resItem) => {
       const { pair, validation, referral } = resItem;
@@ -1868,11 +1960,20 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
       count: finalPairs.length
     });
 
+    const verifiedCount = finalPairs.filter(fp => fp.validated).length;
+    const shortfallReason = finalPairs.length < finalNumQuestions
+      ? (usedProviders.size === 0 || Array.from(usedProviders).every(pr => String(pr).includes('extractive'))
+          ? `Returned ${finalPairs.length} of ${finalNumQuestions} requested pairs: live AI synthesis failed or hit quota, so only ${finalPairs.length} distinct crawled site passages were available.`
+          : `Returned ${finalPairs.length} of ${finalNumQuestions} requested pairs after deduplicating against existing Q&As and available unique evidence passages.`)
+      : null;
+
     res.json({
       qa_pairs: finalPairs,
       meta,
       requested_count: finalNumQuestions,
       generated_count: finalPairs.length,
+      verified_count: verifiedCount,
+      shortfall_reason: shortfallReason,
       deduplicated_count: droppedCount,
       skipped_target_questions: skippedTargetQuestions,
       providers_used: Array.from(usedProviders).filter(Boolean)
@@ -2518,49 +2619,76 @@ router.get('/research/latest', async (req, res) => {
       }
     };
 
-    if (!latest) {
-      // Create a local database fallback report instantly so the user doesn't wait/timeout
-      console.log('[API] No active research report found. Seeding initial fallback report...');
-      const fallbackTitle = "The State of Generative Engine Optimization (GEO) 2024: A Benchmark Study on LLM Retrieval Mechanics";
-      const fallbackSummary = "This foundational benchmark study analyzes over 15,000 queries across leading generative search engines to map LLM retrieval behaviors.";
+    const isCorruptedFallback = latest && (
+      String(latest.content || '').includes('15,000 generative search queries') ||
+      String(latest.content || '').includes('2311.09738') ||
+      String(latest.content || '').includes('â€”')
+    );
+
+    if (!latest || isCorruptedFallback) {
+      // Seed clean, source-accurate GEO baseline brief without unsubstantiated statistics
+      console.log('[API] Seeding clean GEO research baseline brief...');
+      const fallbackTitle = "Generative Engine Optimization (GEO): Literature & Engineering Reference Brief";
+      const fallbackSummary = "A technical synthesis of peer-reviewed GEO research (Aggarwal et al., arXiv:2311.09735) and documented retrieval signals evaluated across modern AI search systems.";
       const fallbackContent = `## Executive Summary
-As search behavior shifts from traditional keyword queries to conversational, AI-driven synthesis, brands must adapt to the retrieval mechanics of Large Language Models (LLMs). This benchmark study, conducted by **Enomai AIO**, analyzes over 15,000 generative search queries across leading enginesâ€”including OpenAI's SearchGPT, Perplexity AI, Google Gemini, and Microsoft Copilot. 
+As information discovery expands beyond traditional ten-blue-link search results toward conversational answer engines—including OpenAI Search, Google AI Overviews, Anthropic Claude, and Perplexity—source eligibility depends on how clearly pages present verifiable entities, extractable passages, and structured schema markup.
 
-Our findings demonstrate a direct correlation between **"proof density"** (the concentration of verifiable statistics and authoritative external citations) and LLM source attribution.
+This reference brief summarizes published academic findings on Generative Engine Optimization (GEO) alongside the deterministic DOM, schema, and entity-grounding factors measured during Enomai AIO audits.
 
-## Key Research Discoveries
-* **The Citation Premium**: Content containing at least three high-authority external citations experienced a 35.4% increase in LLM retrieval rates.
-* **Statistical Authority**: Paragraphs featuring original, structured numerical data were 2.4x more likely to be synthesized into direct answers.
-* **The Hallucination Buffer**: High proof density reduces LLM hallucination rates regarding brand capabilities, ensuring accurate brand representation.
+## Key Findings from Published Literature
+* **Authoritative Citations & Statistics**: In the foundational GEO benchmark study (*Aggarwal et al., 2023/2024*), adding explicit citations, attributed quotations, and quantitative statistics to source pages substantially improved subjective impression and position-adjusted visibility scores inside generative search evaluations compared with keyword-stuffing alone.
+* **Machine-Readable Entity Grounding**: Disambiguating an organization via Schema.org \`Organization\` subclasses, explicit \`sameAs\` authority profiles, and verified official-website knowledge graph links reduces brand conflation and hallucinated attributes.
+* **Extractable Passage Structure**: Clear heading hierarchy (\`<h1>\`–\`<h3>\`), concise self-contained answer blocks, valid \`FAQPage\` JSON-LD aligned with visible copy, and canonical/viewport metadata improve direct snippet extraction.
 
-## Comparative Engine Mechanics
-| Optimization Variable | Baseline Retrieval Rate | Optimized Retrieval Rate | Net Increase |
-| :--- | :---: | :---: | :---: |
-| Standard Text (No Citations) | 12.4% | - | - |
-| + Original Statistics | 12.4% | 24.8% | +100.0% |
-| + External Citations (Academic/Gov) | 12.4% | 29.1% | +134.6% |
-| **+ Combined Proof Density** | **12.4%** | **43.9%** | **+254.0%** |
+## Retrieval Signal Reference
+| Signal Category | Observable Artifact | Primary Diagnostic Check |
+| :--- | :--- | :--- |
+| Technical Crawlability | Clean HTTP 200 HTML, \`canonical\`, \`viewport\`, semantic landmarks | Verified DOM & bot-challenge probe |
+| Entity Disambiguation | \`Organization\` JSON-LD, verified \`sameAs\`, matching Wikidata \`P856\` | Strict domain & identifier matching |
+| Content Extractability | Self-contained passages, FAQ blocks, clean \`llms.txt\` Markdown | Boilerplate exclusion & passage scoring |
+| Hallucination Defense | Ground-truth fact verification across available model endpoints | Side-by-side factual claim diff |
 
-## Actionable GEO Strategies
-1. **Optimize for Information Density**: Structure your copy around verifiable facts, statistics, and figures.
-2. **Prioritize Authoritative External Links**: Reference external research, government data, and peer-reviewed journals to signal trust to LLM crawlers.
-3. **Deploy Connected Schema Graphs**: Use JSON-LD to link your brand directly to its founders, products, and industry entities.
+## Actionable GEO Engineering Practices
+1. **Back Claims with Verifiable Provenance**: Attribute statistics and factual statements to primary documentation or peer-reviewed studies directly in visible HTML.
+2. **Ground Organization Identity in JSON-LD**: Declare accurate \`url\`, \`logo\`, and official social/knowledge-graph \`sameAs\` URLs—avoid linking unverified external IDs.
+3. **Publish Verified FAQPage Pairs**: Only deploy \`FAQPage\` schema for question-and-answer pairs supported by visible site copy.
 
-## Verified Citations
-1. **Stanford NLP Group.** (2023). *Evaluating Hallucination in Retrieval-Augmented Language Models.* Stanford University. [Stanford NLP](https://arxiv.org/abs/2311.09738)
-2. **Zhu, G., et al.** (2023). *Generative Engine Optimization (GEO): Can Source Content Creators Survive AI-Based Search?* arXiv:2311.09735. [GEO Paper](https://arxiv.org/abs/2311.09735)
-3. **Gartner.** (2024). *Gartner Predicts Search Engine Volume Will Drop 25% by 2026.* Gartner Research.`;
+## Verified References
+1. **Aggarwal, P., Murahari, V., Rajpurohit, T., Kalyan, A., Narasimhan, K., & Deshpande, A.** (2023/2024). *GEO: Generative Engine Optimization.* Proceedings of KDD 2024 / [arXiv:2311.09735](https://arxiv.org/abs/2311.09735).
+2. **Schema.org.** *Getting Started with Structured Data.* [Schema.org Documentation](https://schema.org/docs/gs.html).
+3. **Google Search Central.** *AI Features and Your Website.* [Google Search Documentation](https://developers.google.com/search/docs/appearance/ai-features).`;
 
-      await dbRun(
-        `INSERT INTO research_reports (title, summary, content, source_links, status)
-         VALUES (?, ?, ?, ?, 'active')`,
-        [
-          fallbackTitle,
-          fallbackSummary,
-          fallbackContent,
-          JSON.stringify(["https://arxiv.org/abs/2311.09738", "https://arxiv.org/abs/2311.09735"])
-        ]
-      );
+      if (isCorruptedFallback) {
+        await dbRun(
+          `UPDATE research_reports SET title = ?, summary = ?, content = ?, source_links = ? WHERE id = ?`,
+          [
+            fallbackTitle,
+            fallbackSummary,
+            fallbackContent,
+            JSON.stringify([
+              "https://arxiv.org/abs/2311.09735",
+              "https://schema.org/docs/gs.html",
+              "https://developers.google.com/search/docs/appearance/ai-features"
+            ]),
+            latest.id
+          ]
+        );
+      } else {
+        await dbRun(
+          `INSERT INTO research_reports (title, summary, content, source_links, status)
+           VALUES (?, ?, ?, ?, 'active')`,
+          [
+            fallbackTitle,
+            fallbackSummary,
+            fallbackContent,
+            JSON.stringify([
+              "https://arxiv.org/abs/2311.09735",
+              "https://schema.org/docs/gs.html",
+              "https://developers.google.com/search/docs/appearance/ai-features"
+            ])
+          ]
+        );
+      }
 
       latest = await dbGet("SELECT * FROM research_reports WHERE status = 'active' ORDER BY id DESC LIMIT 1");
       
@@ -3063,8 +3191,9 @@ router.post('/brand-safety/suggest', authenticateUser, async (req, res) => {
       });
     }
 
-    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || '');
-    const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
+    const geminiKey = cleanEnvKey('GEMINI_API_KEY');
+    const genAI = geminiKey ? new GoogleGenerativeAI(geminiKey) : null;
+    const model = genAI ? genAI.getGenerativeModel({ model: "gemini-2.5-flash" }) : null;
 
     const prompt = `You are an expert brand analyst. Based on the following website content for ${url} (${meta.company_name}), generate 3 specific "Ground Truth" facts that a customer might ask about the brand.
 These will be used to test if AI engines hallucinate. Good topics: Core pricing, primary feature, headquarters/location, or main value proposition.
@@ -3082,6 +3211,7 @@ Example Output:
 
     let suggestedFacts = [];
     try {
+      if (!model) throw new Error('GEMINI_API_KEY not configured');
       const result = await model.generateContent(prompt);
       const text = result.response.text().trim().replace(/^```json/i, '').replace(/```$/, '').trim();
       suggestedFacts = JSON.parse(text);
@@ -3125,14 +3255,16 @@ router.post('/brand-safety/run', authenticateUser, async (req, res) => {
       Anthropic = anthropicModule.default || anthropicModule.Anthropic || anthropicModule;
     } catch(e) {}
 
-    const enginesToRun = [
-      { name: 'Gemini 2.5 Flash', type: 'gemini' }
-    ];
-    if (OpenAI && process.env.OPENAI_API_KEY) enginesToRun.push({ name: 'ChatGPT (GPT-4o)', type: 'openai' });
-    if (Anthropic && process.env.ANTHROPIC_API_KEY) enginesToRun.push({ name: 'Claude 3.5', type: 'anthropic' });
+    const bsGeminiKey = cleanEnvKey('GEMINI_API_KEY');
+    const bsOpenaiKey = cleanEnvKey('OPENAI_API_KEY');
+    const bsAnthropicKey = cleanEnvKey('ANTHROPIC_API_KEY');
+    const enginesToRun = [];
+    if (bsGeminiKey) enginesToRun.push({ name: 'Gemini 2.5 Flash', type: 'gemini' });
+    if (OpenAI && bsOpenaiKey) enginesToRun.push({ name: 'ChatGPT (GPT-4o)', type: 'openai' });
+    if (Anthropic && bsAnthropicKey) enginesToRun.push({ name: 'Anthropic Claude', type: 'anthropic' });
 
-    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || '');
-    const geminiModel = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
+    const genAI = bsGeminiKey ? new GoogleGenerativeAI(bsGeminiKey) : null;
+    const geminiModel = genAI ? genAI.getGenerativeModel({ model: "gemini-2.5-flash" }) : null;
 
     // Build probe tasks for parallel execution across all facts and engines
     const probeTasks = [];
@@ -3151,7 +3283,7 @@ router.post('/brand-safety/run', authenticateUser, async (req, res) => {
               engineAnswer = resp.response.text().trim();
             } 
             else if (engine.type === 'openai') {
-              const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+              const openai = new OpenAI({ apiKey: bsOpenaiKey });
               const completion = await openai.chat.completions.create({
                 messages: [{ role: "user", content: enginePrompt }],
                 model: "gpt-4o-mini",
@@ -3159,9 +3291,9 @@ router.post('/brand-safety/run', authenticateUser, async (req, res) => {
               engineAnswer = completion.choices[0].message.content.trim();
             }
             else if (engine.type === 'anthropic') {
-              const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+              const anthropic = new Anthropic({ apiKey: bsAnthropicKey });
               const msg = await anthropic.messages.create({
-                model: "claude-sonnet-5-5",
+                model: "claude-sonnet-4-20250514",
                 max_tokens: 1000,
                 messages: [{ role: "user", content: enginePrompt }]
               });
