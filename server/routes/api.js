@@ -1597,7 +1597,8 @@ router.get('/journey/history', authenticateUser, async (req, res) => {
 
 // Q&A: Generate & Validate Q&A pairs with strict domain/passages grounding
 router.post('/qa/generate', authenticateUser, async (req, res) => {
-  const { url, num_questions = 3, focus_areas = [], languages = ['english'], target_questions = [] } = req.body;
+  const { url, num_questions = 3, focus_areas = [], languages: rawLanguages, language: rawLanguage, target_questions = [] } = req.body;
+  const languages = Array.isArray(rawLanguages) && rawLanguages.length > 0 ? rawLanguages : (rawLanguage ? [rawLanguage] : ['english']);
   if (!url) return res.status(400).json({ error: 'URL is required' });
 
   try {
