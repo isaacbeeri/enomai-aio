@@ -47,6 +47,20 @@ function getEffectiveApprovalStatus(user) {
   if (raw === 'blocked' || raw === 'pending' || raw === 'approved') return raw;
   return 'approved';
 }
+
+function extractEmailDomain(email) {
+  const s = String(email || '').trim().toLowerCase();
+  const atIdx = s.lastIndexOf('@');
+  if (atIdx === -1) return '';
+  return s.slice(atIdx + 1).trim();
+}
+
+async function isEmailDomainBlocked(email) {
+  const domain = extractEmailDomain(email);
+  if (!domain) return null;
+  const row = await dbGet('SELECT id, domain FROM blocked_domains WHERE LOWER(domain) = LOWER(?)', [domain]);
+  return row ? row.domain : null;
+}
 const resetTokens = new Map(); // token -> { email, expires }
 
 // Token Similarity Check helper (Jaccard Similarity)
@@ -138,6 +152,16 @@ const authenticateUser = async (req, res, next) => {
         approval_status: 'blocked'
       });
     }
+    if (!checkIsAdmin(user)) {
+      const blockedDomain = await isEmailDomainBlocked(user.email);
+      if (blockedDomain) {
+        return res.status(403).json({
+          error: `Access for domain @${blockedDomain} has been blocked by an administrator.`,
+          approval_status: 'blocked',
+          domain_blocked: blockedDomain
+        });
+      }
+    }
     if (approvalStatus !== 'approved') {
       return res.status(403).json({
         error: 'Your account is pending administrator approval.',
@@ -207,6 +231,15 @@ router.post('/auth/register', async (req, res) => {
   const cleanUsername = (username && username.trim()) ? username.trim() : cleanEmail.split('@')[0];
 
   try {
+    const blockedDomain = await isEmailDomainBlocked(cleanEmail);
+    if (blockedDomain && cleanEmail !== 'isaac.beeri@gmail.com') {
+      return res.status(403).json({
+        error: `Registrations from the domain @${blockedDomain} have been blocked by an administrator.`,
+        approval_status: 'blocked',
+        domain_blocked: blockedDomain
+      });
+    }
+
     const existingEmail = await dbGet('SELECT * FROM users WHERE LOWER(email) = LOWER(?)', [cleanEmail]);
     if (existingEmail) {
       return res.status(400).json({ error: 'An account with this email already exists. Please Sign In.' });
@@ -268,6 +301,16 @@ router.post('/auth/login', async (req, res) => {
         error: 'Your account has been blocked by an administrator. Please contact support for assistance.',
         approval_status: 'blocked'
       });
+    }
+    if (!checkIsAdmin(user)) {
+      const blockedDomain = await isEmailDomainBlocked(user.email);
+      if (blockedDomain) {
+        return res.status(403).json({
+          error: `Access for domain @${blockedDomain} has been blocked by an administrator.`,
+          approval_status: 'blocked',
+          domain_blocked: blockedDomain
+        });
+      }
     }
     if (approvalStatus !== 'approved') {
       if (user.mfa_enabled === 1) {
@@ -485,6 +528,16 @@ router.post('/auth/login-mfa', async (req, res) => {
         approval_status: 'blocked'
       });
     }
+    if (!checkIsAdmin(user)) {
+      const blockedDomain = await isEmailDomainBlocked(user.email);
+      if (blockedDomain) {
+        return res.status(403).json({
+          error: `Access for domain @${blockedDomain} has been blocked by an administrator.`,
+          approval_status: 'blocked',
+          domain_blocked: blockedDomain
+        });
+      }
+    }
     if (approvalStatus !== 'approved') {
       return res.status(403).json({
         error: 'Your account is pending administrator approval. You will be able to sign in once approved.',
@@ -522,7 +575,17 @@ router.post('/auth/oauth', async (req, res) => {
   }
 
   try {
-    let user = await dbGet('SELECT * FROM users WHERE email = ?', [email]);
+    const cleanOauthEmail = email.trim().toLowerCase();
+    const oauthBlockedDomain = await isEmailDomainBlocked(cleanOauthEmail);
+    if (oauthBlockedDomain && cleanOauthEmail !== 'isaac.beeri@gmail.com') {
+      return res.status(403).json({
+        error: `Access for domain @${oauthBlockedDomain} has been blocked by an administrator.`,
+        approval_status: 'blocked',
+        domain_blocked: oauthBlockedDomain
+      });
+    }
+
+    let user = await dbGet('SELECT * FROM users WHERE LOWER(email) = LOWER(?)', [cleanOauthEmail]);
     if (user) {
       if (user.oauth_provider !== oauth_provider) {
         await dbRun('UPDATE users SET oauth_provider = ?, oauth_id = ? WHERE id = ?', [oauth_provider, oauth_id, user.id]);
@@ -2485,13 +2548,16 @@ router.get('/admin/users', authenticateUser, verifyAdmin, async (req, res) => {
        (SELECT MAX(timestamp) FROM audit_logs WHERE user_id = users.id) as last_activity 
        FROM users ORDER BY id ASC`
     );
+    const blockedDomainsRows = await dbAll('SELECT domain FROM blocked_domains');
+    const blockedDomainSet = new Set(blockedDomainsRows.map(r => String(r.domain || '').toLowerCase()));
     console.log('[ADMIN API] Users count retrieved:', users.length);
     res.json(users.map(u => ({
       ...u,
       is_admin: checkIsAdmin(u) ? 1 : (u.is_admin ?? 0),
       is_premium: checkIsAdmin(u) ? 1 : (u.is_premium ?? 0),
       tokens_remaining: checkIsAdmin(u) ? 999999 : (u.tokens_remaining ?? 5),
-      approval_status: getEffectiveApprovalStatus(u)
+      approval_status: getEffectiveApprovalStatus(u),
+      domain_blocked: checkIsAdmin(u) ? false : blockedDomainSet.has(extractEmailDomain(u.email))
     })));
   } catch (err) {
     console.error('[ADMIN API ERROR] Failed to list users:', err.message);
@@ -2574,10 +2640,50 @@ router.post('/admin/users/reset-auth', authenticateUser, verifyAdmin, async (req
   }
 });
 
-// Admin: Approve / Block User Registration
+// Admin: List Blocked Email Domains
+router.get('/admin/blocked-domains', authenticateUser, verifyAdmin, async (req, res) => {
+  try {
+    const rows = await dbAll('SELECT id, domain, blocked_by_email, created_at FROM blocked_domains ORDER BY id DESC');
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Admin: Unblock Email Domain
+router.post('/admin/blocked-domains/unblock', authenticateUser, verifyAdmin, async (req, res) => {
+  const rawDomain = String(req.body?.domain || '').trim().toLowerCase().replace(/^@+/, '');
+  if (!rawDomain || !rawDomain.includes('.')) {
+    return res.status(400).json({ error: 'Valid domain is required' });
+  }
+
+  try {
+    const existing = await dbGet('SELECT id, domain FROM blocked_domains WHERE LOWER(domain) = LOWER(?)', [rawDomain]);
+    if (!existing) {
+      return res.status(404).json({ error: `Domain @${rawDomain} is not currently blocked.` });
+    }
+
+    await dbRun('DELETE FROM blocked_domains WHERE LOWER(domain) = LOWER(?)', [rawDomain]);
+
+    await logUserAction(req.user.id, req.user.email, 'ADMIN_DOMAIN_UNBLOCK', {
+      domain: rawDomain
+    });
+
+    res.json({
+      success: true,
+      domain: rawDomain,
+      message: `Domain @${rawDomain} unblocked. New registrations are permitted again; individually blocked accounts can now be approved.`
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Admin: Approve / Block User Registration (optionally blocking entire email domain)
 router.post('/admin/users/approval', authenticateUser, verifyAdmin, async (req, res) => {
-  const { userId, status } = req.body;
+  const { userId, status, blockDomain } = req.body || {};
   const cleanStatus = String(status || '').toLowerCase().trim();
+  const shouldBlockDomain = Boolean(blockDomain) && cleanStatus === 'blocked';
   if (!userId || !['approved', 'blocked', 'pending'].includes(cleanStatus)) {
     return res.status(400).json({ error: 'Valid userId and status (approved, blocked, or pending) are required' });
   }
@@ -2590,7 +2696,56 @@ router.post('/admin/users/approval', authenticateUser, verifyAdmin, async (req, 
       return res.status(403).json({ error: 'Super Admin approval status cannot be modified.' });
     }
 
+    const targetDomain = extractEmailDomain(targetUser.email);
     const oldStatus = getEffectiveApprovalStatus(targetUser);
+
+    if (cleanStatus === 'approved') {
+      const domainBlocked = await isEmailDomainBlocked(targetUser.email);
+      if (domainBlocked) {
+        return res.status(400).json({
+          error: `Domain @${domainBlocked} is currently blocked. Unblock @${domainBlocked} in Blocked Domains before approving this user.`,
+          domain_blocked: domainBlocked
+        });
+      }
+    }
+
+    if (shouldBlockDomain) {
+      if (!targetDomain || !targetDomain.includes('.')) {
+        return res.status(400).json({ error: 'Cannot extract a valid email domain for this user.' });
+      }
+      const existingDom = await dbGet('SELECT id FROM blocked_domains WHERE LOWER(domain) = LOWER(?)', [targetDomain]);
+      if (!existingDom) {
+        await dbRun(
+          'INSERT INTO blocked_domains (domain, blocked_by_user_id, blocked_by_email) VALUES (?, ?, ?)',
+          [targetDomain, req.user.id, req.user.email]
+        );
+      }
+      const allUsers = await dbAll('SELECT id, email, is_admin FROM users');
+      const affectedIds = allUsers
+        .filter(u => !checkIsAdmin(u) && extractEmailDomain(u.email) === targetDomain)
+        .map(u => u.id);
+      if (!affectedIds.includes(targetUser.id)) affectedIds.push(targetUser.id);
+      for (const uid of affectedIds) {
+        await dbRun("UPDATE users SET approval_status = 'blocked' WHERE id = ?", [uid]);
+      }
+
+      await logUserAction(req.user.id, req.user.email, 'ADMIN_DOMAIN_BLOCK', {
+        domain: targetDomain,
+        trigger_user_id: userId,
+        trigger_user_email: targetUser.email,
+        affected_user_ids: affectedIds
+      });
+
+      return res.json({
+        success: true,
+        userId,
+        approval_status: 'blocked',
+        blocked_domain: targetDomain,
+        affected_user_ids: affectedIds,
+        message: `Blocked ${targetUser.email} and entire @${targetDomain} domain (${affectedIds.length} account(s) blocked).`
+      });
+    }
+
     await dbRun('UPDATE users SET approval_status = ? WHERE id = ?', [cleanStatus, userId]);
 
     await logUserAction(req.user.id, req.user.email, 'ADMIN_USER_APPROVAL', {
@@ -2685,6 +2840,7 @@ router.get('/admin/stats', authenticateUser, verifyAdmin, async (req, res) => {
     const userCount = await dbGet("SELECT COUNT(*) as count FROM users");
     const pendingCount = await dbGet("SELECT COUNT(*) as count FROM users WHERE approval_status = 'pending'");
     const blockedCount = await dbGet("SELECT COUNT(*) as count FROM users WHERE approval_status = 'blocked'");
+    const blockedDomainsCount = await dbGet("SELECT COUNT(*) as count FROM blocked_domains");
     const premiumCount = await dbGet("SELECT COUNT(*) as count FROM users WHERE is_premium = 1");
     const tokenSum = await dbGet("SELECT SUM(tokens_remaining) as sum FROM users");
     const qaCount = await dbGet("SELECT COUNT(*) as count FROM qa_pairs");
@@ -2694,6 +2850,7 @@ router.get('/admin/stats', authenticateUser, verifyAdmin, async (req, res) => {
       total_users: userCount.count,
       pending_users: pendingCount?.count || 0,
       blocked_users: blockedCount?.count || 0,
+      blocked_domains: blockedDomainsCount?.count || 0,
       premium_users: premiumCount.count,
       total_tokens: tokenSum.sum || 0,
       total_qas: qaCount.count,

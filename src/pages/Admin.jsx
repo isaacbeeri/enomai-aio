@@ -49,6 +49,9 @@ export default function AdminPage() {
   const [userSearch, setUserSearch] = useState('');
   const [approvalFilter, setApprovalFilter] = useState('all'); // 'all' | 'pending' | 'approved' | 'blocked'
   const [approvalMsg, setApprovalMsg] = useState('');
+  const [blockedDomains, setBlockedDomains] = useState([]);
+  const [blockingUser, setBlockingUser] = useState(null);
+  const [blockingSubmitting, setBlockingSubmitting] = useState(false);
   const [logSearch, setLogSearch] = useState('');
   const [logActionFilter, setLogActionFilter] = useState('all');
   const [selectedLog, setSelectedLog] = useState(null);
@@ -229,6 +232,7 @@ export default function AdminPage() {
 
   useEffect(() => {
     fetchUsers();
+    fetchBlockedDomains();
     fetchLogs();
     fetchStats();
     fetchReports();
@@ -463,7 +467,37 @@ export default function AdminPage() {
     }
   };
 
-  const handleUpdateApproval = async (userId, nextStatus) => {
+  const getEmailDomain = (email) => {
+    const str = String(email || '').trim().toLowerCase();
+    const idx = str.lastIndexOf('@');
+    return idx === -1 ? '' : str.slice(idx + 1).trim();
+  };
+
+  const isPublicWebmailDomain = (domain) => {
+    const pub = new Set([
+      'gmail.com', 'googlemail.com', 'outlook.com', 'hotmail.com', 'live.com',
+      'msn.com', 'yahoo.com', 'icloud.com', 'me.com', 'proton.me', 'protonmail.com', 'aol.com'
+    ]);
+    return pub.has(String(domain || '').toLowerCase());
+  };
+
+  const fetchBlockedDomains = async () => {
+    try {
+      const token = localStorage.getItem('geo_token');
+      const res = await fetch('/api/admin/blocked-domains', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      const data = await res.json().catch(() => []);
+      if (res.ok && Array.isArray(data)) {
+        setBlockedDomains(data);
+      }
+    } catch (err) {
+      console.error('Failed to fetch blocked domains:', err.message);
+    }
+  };
+
+  const handleUpdateApproval = async (userId, nextStatus, blockDomain = false) => {
+    if (blockDomain) setBlockingSubmitting(true);
     try {
       const token = localStorage.getItem('geo_token');
       const res = await fetch('/api/admin/users/approval', {
@@ -472,12 +506,22 @@ export default function AdminPage() {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`
         },
-        body: JSON.stringify({ userId, status: nextStatus })
+        body: JSON.stringify({ userId, status: nextStatus, blockDomain })
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        setUsers(prev => prev.map(u => u.id === userId ? { ...u, approval_status: nextStatus } : u));
+        if (data.blocked_domain) {
+          const aff = new Set(Array.isArray(data.affected_user_ids) ? data.affected_user_ids : [userId]);
+          setUsers(prev => prev.map(u => (aff.has(u.id) || getEmailDomain(u.email) === data.blocked_domain)
+            ? { ...u, approval_status: 'blocked', domain_blocked: true }
+            : u
+          ));
+          fetchBlockedDomains();
+        } else {
+          setUsers(prev => prev.map(u => u.id === userId ? { ...u, approval_status: nextStatus } : u));
+        }
         setApprovalMsg(data.message || `Account status updated to ${nextStatus}.`);
+        setBlockingUser(null);
         fetchLogs();
         fetchStats();
       } else {
@@ -486,6 +530,38 @@ export default function AdminPage() {
     } catch (err) {
       console.error('Approval update failed:', err.message);
       alert('Failed to update approval status: ' + err.message);
+    } finally {
+      setBlockingSubmitting(false);
+    }
+  };
+
+  const handleUnblockDomain = async (domain) => {
+    try {
+      const token = localStorage.getItem('geo_token');
+      const res = await fetch('/api/admin/blocked-domains/unblock', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ domain })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setBlockedDomains(prev => prev.filter(d => String(d.domain).toLowerCase() !== String(domain).toLowerCase()));
+        setUsers(prev => prev.map(u => getEmailDomain(u.email) === String(domain).toLowerCase()
+          ? { ...u, domain_blocked: false }
+          : u
+        ));
+        setApprovalMsg(data.message || `Domain @${domain} has been unblocked.`);
+        fetchLogs();
+        fetchStats();
+      } else {
+        alert(data.error || 'Failed to unblock domain');
+      }
+    } catch (err) {
+      console.error('Domain unblock failed:', err.message);
+      alert('Failed to unblock domain: ' + err.message);
     }
   };
 
@@ -779,6 +855,38 @@ export default function AdminPage() {
             </div>
           )}
 
+          {blockedDomains.length > 0 && (
+            <div className="p-3.5 bg-red-500/5 border border-red-500/20 rounded-xl text-xs space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-red-600 dark:text-red-400 font-bold">
+                  <Globe className="w-4 h-4 shrink-0" />
+                  <span>Blocked Email Domains ({blockedDomains.length})</span>
+                </div>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Signups and logins from these domains are automatically blocked.
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {blockedDomains.map((d) => (
+                  <span
+                    key={d.domain}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-red-500/30 text-red-600 dark:text-red-400 font-mono text-[11px] font-bold shadow-sm"
+                  >
+                    <span>@{d.domain}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleUnblockDomain(d.domain)}
+                      className="ml-1 px-1.5 py-0.5 rounded bg-red-500/10 hover:bg-emerald-500 hover:text-white text-red-600 dark:text-red-300 font-sans text-[10px] font-bold uppercase transition-colors"
+                      title={`Unblock @${d.domain}`}
+                    >
+                      Unblock
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Approval Status Filter Pills */}
           <div className="flex flex-wrap items-center gap-2">
             {[
@@ -952,12 +1060,19 @@ export default function AdminPage() {
                                   </span>
                                 );
                               }
-                              if (st === 'blocked') {
+                              if (st === 'blocked' || u.domain_blocked) {
                                 return (
-                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase border bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400">
-                                    <Ban className="w-3 h-3" />
-                                    <span>Blocked</span>
-                                  </span>
+                                  <div className="flex flex-col items-center gap-1">
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase border bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400">
+                                      <Ban className="w-3 h-3" />
+                                      <span>Blocked</span>
+                                    </span>
+                                    {u.domain_blocked && (
+                                      <span className="text-[9px] font-mono text-red-500/80 uppercase tracking-wide">
+                                        Domain Blocked
+                                      </span>
+                                    )}
+                                  </div>
                                 );
                               }
                               return (
@@ -1099,15 +1214,15 @@ export default function AdminPage() {
                                   <span>Approve</span>
                                 </button>
                               )}
-                              {String(u.approval_status || 'approved').toLowerCase() !== 'blocked' && (
+                              {(String(u.approval_status || 'approved').toLowerCase() !== 'blocked' || !u.domain_blocked) && (
                                 <button
                                   type="button"
-                                  onClick={() => handleUpdateApproval(u.id, 'blocked')}
+                                  onClick={() => setBlockingUser(u)}
                                   className="px-2.5 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500 text-red-600 dark:text-red-400 hover:text-white border border-red-500/30 font-bold text-[10px] uppercase tracking-wide flex items-center gap-1 transition-all"
-                                  title="Block user access"
+                                  title={String(u.approval_status || 'approved').toLowerCase() === 'blocked' ? 'Block entire email domain' : 'Block user or entire domain'}
                                 >
                                   <Ban className="w-3.5 h-3.5" />
-                                  <span>Block</span>
+                                  <span>{String(u.approval_status || 'approved').toLowerCase() === 'blocked' ? 'Block Domain' : 'Block'}</span>
                                 </button>
                               )}
                             </>
@@ -2091,6 +2206,107 @@ export default function AdminPage() {
           </div>
         </div>
       )}
+
+      {/* Block User / Entire Domain Modal */}
+      {blockingUser && (() => {
+        const targetDom = getEmailDomain(blockingUser.email);
+        const alreadyUserBlocked = String(blockingUser.approval_status || 'approved').toLowerCase() === 'blocked';
+        const domainPeerCount = targetDom
+          ? users.filter(x => x.email !== 'isaac.beeri@gmail.com' && x.is_admin !== 1 && getEmailDomain(x.email) === targetDom).length
+          : 0;
+        const publicProviderWarn = isPublicWebmailDomain(targetDom);
+        return (
+          <div className="fixed inset-0 bg-slate-950/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-5 text-left relative animate-scale-up">
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Ban className="w-5 h-5 text-red-500" />
+                  <span>Block Access</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setBlockingUser(null)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-950 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5 transition-colors"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-950/40 p-3.5 rounded-xl border border-slate-200/70 dark:border-white/5 space-y-1">
+                <p>
+                  <strong>Target Account:</strong>{' '}
+                  <span className="font-mono font-semibold text-slate-900 dark:text-white">{blockingUser.email}</span>
+                </p>
+                {targetDom && (
+                  <p>
+                    <strong>Email Domain:</strong>{' '}
+                    <span className="font-mono font-semibold text-red-600 dark:text-red-400">@{targetDom}</span>{' '}
+                    ({domainPeerCount} {domainPeerCount === 1 ? 'account' : 'accounts'} in directory)
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-3">
+                {!alreadyUserBlocked && (
+                  <button
+                    type="button"
+                    disabled={blockingSubmitting}
+                    onClick={() => handleUpdateApproval(blockingUser.id, 'blocked', false)}
+                    className="w-full text-left p-3.5 rounded-xl border border-red-500/30 bg-red-500/5 hover:bg-red-500/15 transition-all space-y-1 disabled:opacity-50"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-extrabold text-red-600 dark:text-red-400 uppercase tracking-wide flex items-center gap-1.5">
+                        <Ban className="w-3.5 h-3.5" />
+                        <span>Block This User Only</span>
+                      </span>
+                      <span className="text-[10px] font-mono text-slate-400">Single Account</span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                      Blocks only <span className="font-mono">{blockingUser.email}</span>. Other users from <span className="font-mono">@{targetDom || 'this domain'}</span> are not affected.
+                    </p>
+                  </button>
+                )}
+
+                {targetDom && (
+                  <button
+                    type="button"
+                    disabled={blockingSubmitting}
+                    onClick={() => handleUpdateApproval(blockingUser.id, 'blocked', true)}
+                    className="w-full text-left p-3.5 rounded-xl border border-red-600/50 bg-red-600/10 hover:bg-red-600/20 transition-all space-y-1.5 disabled:opacity-50"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-extrabold text-red-700 dark:text-red-300 uppercase tracking-wide flex items-center gap-1.5">
+                        <Globe className="w-3.5 h-3.5" />
+                        <span>Block Entire Domain (@{targetDom})</span>
+                      </span>
+                      <span className="text-[10px] font-bold uppercase text-red-500">Domain-Wide</span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                      Blocks this user, all {domainPeerCount} existing <span className="font-mono">@{targetDom}</span> {domainPeerCount === 1 ? 'account' : 'accounts'}, and all future registrations from <span className="font-mono">@{targetDom}</span>.
+                    </p>
+                    {publicProviderWarn && (
+                      <p className="text-[10px] font-bold text-amber-600 dark:text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-2.5 py-1.5">
+                        Warning: @{targetDom} is a public webmail provider. Blocking this domain will block ALL users with @{targetDom} emails.
+                      </p>
+                    )}
+                  </button>
+                )}
+              </div>
+
+              <div className="flex justify-end pt-1">
+                <button
+                  type="button"
+                  disabled={blockingSubmitting}
+                  onClick={() => setBlockingUser(null)}
+                  className="px-4 py-2 border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl text-xs text-slate-600 dark:text-slate-300 font-bold transition-all"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Password & 2FA Reset Modal */}
       {resettingUser && (

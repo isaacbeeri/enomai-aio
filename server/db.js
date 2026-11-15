@@ -429,6 +429,17 @@ export const initDb = async () => {
     )
   `);
 
+  // 10. Blocked Email Domains table
+  await dbRun(`
+    CREATE TABLE IF NOT EXISTS blocked_domains (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      domain TEXT UNIQUE NOT NULL,
+      blocked_by_user_id INTEGER,
+      blocked_by_email TEXT,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
   // Enforce Super Admin status for isaac.beeri@gmail.com
     try {
       await dbRun("UPDATE users SET is_premium = 1, is_admin = 1, approval_status = 'approved' WHERE LOWER(email) = 'isaac.beeri@gmail.com'");
