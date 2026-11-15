@@ -91,6 +91,8 @@ export default function GEOJourney() {
   const [solutions, setSolutions] = useState({});
   const [expandedFullDetails, setExpandedFullDetails] = useState({});
   const [generatingId, setGeneratingId] = useState(null);
+  const [preparingSolutions, setPreparingSolutions] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [selectedParamRemedy, setSelectedParamRemedy] = useState(null);
   const [visionMode, setVisionMode] = useState('human');
   const [copiedId, setCopiedId] = useState(null);
@@ -98,7 +100,8 @@ export default function GEOJourney() {
   const { user, setUser, logout } = useAuth();
 
   const handleDownloadFullReport = async () => {
-    if (!result) return;
+    if (!result || downloadingPdf) return;
+    setDownloadingPdf(true);
     try {
       await generateGeoJourneyPdf({
         result,
@@ -113,6 +116,8 @@ export default function GEOJourney() {
     } catch (err) {
       console.error('Error generating PDF report:', err);
       alert('Error generating PDF: ' + err.message);
+    } finally {
+      setDownloadingPdf(false);
     }
   };
 
@@ -142,7 +147,86 @@ export default function GEOJourney() {
       if (cleaned.length <= maxLen) return cleaned;
       const cut = cleaned.slice(0, maxLen);
       const lastPeriod = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '));
-      return (lastPeriod > maxLen * 0.45 ? cut.slice(0, lastPeriod + 1) : cut.replace(/\s+\S*$/, ''));
+    
+  useEffect(() => {
+    if (!preparingSolutions || !result || result.crawl_blocked || result.crawl_status === 'blocked') {
+      return;
+    }
+    let cancelled = false;
+    const runAllSolutions = async () => {
+      const total = actionItems.length;
+      if (total === 0) {
+        if (!cancelled) {
+          setPreparingSolutions(false);
+          setCrawlingStage('');
+          setActiveEngine('');
+        }
+        return;
+      }
+
+      const token = localStorage.getItem('geo_token');
+      const targetUrl = result.meta?.canonical_url || result.meta?.company_url || url;
+      const targetCompany = result.company_name || result.meta?.company_name || 'Brand';
+      const targetLogo = logoUrl || result.meta?.logo_url || activeBrand?.logo_url || '';
+      let done = 0;
+
+      setCrawlingStage(`Preparing Code & Schema Fixes (0/${total})...`);
+      setActiveEngine('Code & Schema Fix Generator');
+
+      let cursor = 0;
+      const concurrency = Math.min(3, total);
+      const worker = async () => {
+        while (!cancelled) {
+          const idx = cursor++;
+          if (idx >= total) break;
+          const item = actionItems[idx];
+          const itemKey = (item && item.id) ? item.id : idx;
+          const paramKey = item?.paramId ? `aio-param-${item.paramId}` : itemKey;
+          const actionText = typeof item === 'string' ? item : (item.action || item.recommendation || item.title || '');
+          try {
+            const res = await fetch('/api/journey/generate-solution', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+              signal: AbortSignal.timeout(25000),
+              body: JSON.stringify({
+                actionItem: actionText,
+                url: targetUrl,
+                companyName: targetCompany,
+                canonicalUrl: targetUrl,
+                logoUrl: targetLogo,
+                entityGrounding: result.meta?.live_signals?.entity_grounding,
+                detectedEntities: result.meta?.live_signals?.detected_entities,
+              }),
+            });
+            const data = await res.json();
+            if (res.ok && !cancelled) {
+              setSolutions(prev => ({ ...prev, [itemKey]: data, [idx]: data }));
+              setExpandedFullDetails(prev => ({ ...prev, [itemKey]: true, [paramKey]: true, [idx]: true }));
+            }
+          } catch (err) {
+            console.warn('Auto-solution generation skipped for item', itemKey, err?.message || err);
+          } finally {
+            done += 1;
+            if (!cancelled) {
+              setCrawlingStage(`Preparing Code & Schema Fixes (${done}/${total})...`);
+            }
+          }
+        }
+      };
+
+      await Promise.all(Array.from({ length: concurrency }, () => worker()));
+      if (!cancelled) {
+        setPreparingSolutions(false);
+        setCrawlingStage('');
+        setActiveEngine('');
+      }
+    };
+
+    runAllSolutions();
+    return () => { cancelled = true; };
+  }, [preparingSolutions, result]);
+
+  return (lastPeriod > maxLen * 0.45 ? cut.slice(0, lastPeriod + 1) : cut.replace(/\s+\S*$/, ''));
     };
 
     const isBoilerplateExcerpt = (txt) => /(?:accept all cookies|manage cookie|necessary cookies|targeting cookies|we use cookies|your privacy choices|sign in to continue|log in to continue)/i.test(String(txt || ''));
@@ -247,6 +331,7 @@ export default function GEOJourney() {
     setResult(null);
     setSolutions({});
     setExpandedFullDetails({});
+    setPreparingSolutions(false);
 
     const domain = extractCleanDomain(url);
     const initialLogo = `https://www.google.com/s2/favicons?domain=${domain}&sz=128`;
@@ -311,6 +396,12 @@ export default function GEOJourney() {
         throw new Error(auditData.error || 'Audit analysis failed');
       }
 
+      const isBlocked = Boolean(auditData.crawl_blocked || auditData.crawl_status === 'blocked');
+      if (!isBlocked) {
+        setPreparingSolutions(true);
+        setCrawlingStage('Preparing Code & Schema Fixes...');
+        setActiveEngine('Code & Schema Fix Generator');
+      }
       setResult(auditData);
       if (auditData.tokens_remaining !== undefined && typeof setUser === 'function') {
         setUser(prev => prev ? ({ ...prev, tokens_remaining: auditData.tokens_remaining }) : prev);
@@ -326,10 +417,11 @@ export default function GEOJourney() {
 
     } catch (err) {
       setError(err.message);
-    } finally {
-      setLoading(false);
+      setPreparingSolutions(false);
       setCrawlingStage('');
       setActiveEngine('');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -338,6 +430,9 @@ export default function GEOJourney() {
     setUrl('');
     setResult(null);
     setLogoUrl('');
+    setPreparingSolutions(false);
+    setCrawlingStage('');
+    setActiveEngine('');
   };
 
   const toggleFullDetailSelection = (item, index) => {
@@ -1302,7 +1397,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
         )}
       </div>
 
-      {loading && (
+      {(loading || preparingSolutions) && (
         <div className="glass-panel rounded-2xl p-8 sm:p-10 flex flex-col items-center justify-center space-y-6 animate-fade-in shadow-xl border border-primary/20">
           <OrbitalAnalysisLogo
             url={url}
@@ -1327,7 +1422,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
         </div>
       )}
 
-      {result && !loading && (result.crawl_blocked || result.crawl_status === 'blocked') && (
+      {result && !loading && !preparingSolutions && (result.crawl_blocked || result.crawl_status === 'blocked') && (
         <div className="space-y-6 animate-fade-in">
           <div className="glass-panel rounded-2xl p-6 border border-red-500/30 bg-red-50/70 dark:bg-red-950/20 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-red-500/20 pb-4">
@@ -1352,10 +1447,11 @@ ${JSON.stringify(unifiedGraph, null, 2)}
               </div>
               <button
                 onClick={handleDownloadFullReport}
-                className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-900 text-white font-bold text-xs flex items-center gap-2 shrink-0 cursor-pointer"
+                disabled={downloadingPdf}
+                className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-75 disabled:cursor-wait dark:bg-white dark:text-slate-900 text-white font-bold text-xs flex items-center gap-2 shrink-0 cursor-pointer"
               >
-                <Download className="w-4 h-4" />
-                <span>Download Blocked Diagnostic PDF</span>
+                {downloadingPdf ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+                <span>{downloadingPdf ? 'Generating Diagnostic PDF...' : 'Download Blocked Diagnostic PDF'}</span>
               </button>
             </div>
 
@@ -1374,7 +1470,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
           </div>
         </div>
       )}
-      {result && !loading && !(result.crawl_blocked || result.crawl_status === 'blocked') && (
+      {result && !loading && !preparingSolutions && !(result.crawl_blocked || result.crawl_status === 'blocked') && (
         <>
           {/* Executive Company Banner Card */}
           <div className="glass-panel rounded-2xl p-6 border-l-4 border-l-primary flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-lg mb-6">
@@ -1621,10 +1717,11 @@ ${JSON.stringify(unifiedGraph, null, 2)}
               </div>
               <button
                 onClick={handleDownloadFullReport}
-                className="w-full bg-primary hover:bg-primary/95 text-white font-bold text-xs py-2.5 rounded-xl shadow-md shadow-primary/15 transition-all flex items-center justify-center gap-1.5"
+                disabled={downloadingPdf}
+                className="w-full bg-primary hover:bg-primary/95 disabled:opacity-75 disabled:cursor-wait text-white font-bold text-xs py-2.5 rounded-xl shadow-md shadow-primary/15 transition-all flex items-center justify-center gap-1.5"
               >
-                <Download className="w-4 h-4" />
-                <span>Download Executive Report</span>
+                {downloadingPdf ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+                <span>{downloadingPdf ? 'Generating Executive Report...' : 'Download Executive Report'}</span>
               </button>
               <button
                 onClick={handleGenerateLlmsTxt}
