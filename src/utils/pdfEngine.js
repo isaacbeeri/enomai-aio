@@ -459,6 +459,24 @@ export async function fetchLogoPairForPdf({ domain, brandLogoUrl = '' } = {}) {
   return { leftLogo, rightLogo };
 }
 
+export function buildDownloadTimestamp(date = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}_${pad(date.getHours())}-${pad(date.getMinutes())}-${pad(date.getSeconds())}`;
+}
+
+export function appendDownloadTimestamp(filename, date = new Date()) {
+  const raw = String(filename || 'download');
+  if (/_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(?:\.[^.]+)?$/i.test(raw)) {
+    return raw;
+  }
+  const ts = buildDownloadTimestamp(date);
+  const dotIdx = raw.lastIndexOf('.');
+  if (dotIdx > 0) {
+    return `${raw.slice(0, dotIdx)}_${ts}${raw.slice(dotIdx)}`;
+  }
+  return `${raw}_${ts}`;
+}
+
 export class PdfReportBuilder {
   constructor(fonts, options = {}) {
     this.doc = new jsPDF({ unit: 'pt', format: 'a4', compress: true });
@@ -1174,14 +1192,15 @@ export class PdfReportBuilder {
   }
 
   save(filename, { download = true } = {}) {
+    const stampedFilename = appendDownloadTimestamp(filename);
     const pageCount = this.finalizeFooters();
     const buffer = this.doc.output('arraybuffer');
     if (download) {
-      this.doc.save(filename);
+      this.doc.save(stampedFilename);
     }
     return {
       doc: this.doc,
-      filename,
+      filename: stampedFilename,
       pageCount,
       buffer,
     };

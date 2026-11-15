@@ -26,6 +26,7 @@ function hasTemplatePlaceholders(text) {
 }
 
 const GENERIC_KNOWS_ABOUT_RE = /\b(?:core products & services|customer solutions & support|official .{1,30} documentation & policies|industry standards & operations)\b/i;
+const GENERIC_FAQ_BOILERPLATE_RE = /\b(?:official solutions,\s*verified customer resources|complete specifications,\s*pricing,\s*and support documentation|verified frequently asked questions for .{1,40} are published directly|canonical product specifications,\s*service tiers,\s*and verified answers)\b/i;
 const AIRLINE_TEMPLATE_RE = /\/mileageplus|\/baggage|\bfrequent flyer\b/i;
 const UTILITY_BREADCRUMB_RE = /\bsection\s+\d+\b|ptrt=|returnurl=|redirect_uri=|\/login\b|\/signin\b|account\.[^/]+\/|accessibility help/i;
 const CAUSAL_CLAIM_REPLACEMENTS = [
@@ -54,6 +55,9 @@ export function validateRemedySnippetProvenance(code, paramName = '', { domain =
   }
   if (GENERIC_KNOWS_ABOUT_RE.test(src) || /<h2>[^<]*Customer Solutions & Support<\/h2>/i.test(src)) {
     reasons.push('Contains generic unverified knowsAbout/heading phrases not sourced from page content');
+  }
+  if (GENERIC_FAQ_BOILERPLATE_RE.test(src)) {
+    reasons.push('Contains generic unverified FAQPage boilerplate ("pricing, specifications, support") not sourced from page content');
   }
   const isAirlineDomain = /united|airline|airways|flight|aviation|delta|lufthansa|elal/i.test(domain);
   if (!isAirlineDomain && AIRLINE_TEMPLATE_RE.test(src)) {
@@ -333,15 +337,26 @@ export const generateGeoJourneyPdf = async ({
     'What was measured, what was NOT tested, and immediate leadership decisions'
   );
 
-  const missingAlts = liveSignals.images_missing_alt ?? liveSignals.missing_alt_count ?? 'N/A';
-  const genericLinks = liveSignals.generic_anchor_count ?? 'N/A';
+  const googleParams = Array.isArray(result.google_parameters) ? result.google_parameters : [];
+  const paramsText = googleParams.map((p) => `${p.parameter || ''} ${p.explanation || p.finding || ''}`).join(' ');
+  const altMatch = paramsText.match(/(\d+)\s+image\(s\)\s+missing\s+alt/i);
+  const genericLinkMatch = paramsText.match(/(\d+)\s+generic\/empty/i);
+  const missingAlts = liveSignals.images_missing_alt ?? liveSignals.missing_alt_count ?? liveSignals.aio_signals?.images_missing_alt ?? liveSignals.images?.missing_alt ?? (altMatch ? Number(altMatch[1]) : 'N/A');
+  const genericLinks = liveSignals.generic_anchor_count ?? liveSignals.aio_signals?.generic_anchor_count ?? (genericLinkMatch ? Number(genericLinkMatch[1]) : 'N/A');
+
+  const traitKeys = Object.keys(TRAIT_LABELS);
+  const traitVals = traitKeys.map((k) => Number(traits[k] ?? 0));
+  const traitMean = traitVals.length > 0 ? Math.round(traitVals.reduce((a, b) => a + b, 0) / traitVals.length) : null;
+  const scoreCalcNote = traitMean !== null && geoScore !== null
+    ? `Score calculation: 5-dimension mean (${traitVals.join(' + ')}) / 5 = ${traitMean}/100${traitMean !== geoScore ? ` (dashboard overall ${geoScore}/100)` : ''}.`
+    : '';
 
   builder.drawAlertBox({
     tone: promptCount > 0 && isTrueMultiModel ? 'info' : 'warning',
     badge: 'METHOD & SCOPE DISCLOSURE',
-    title: `Scope: ${scopeLabel} | Crawl: Static HTML (Cheerio) | Prompts Tested: ${promptCount}`,
+    title: `Scope: ${scopeLabel} | Static HTML | ${promptCount} Prompts`,
     body:
-      `How scores were produced: ${engineScopeSummary}. Trait scores reflect ${liveEngineCount > 0 ? 'model judgment blended with DOM heuristics' : 'DOM heuristics only'} on ${sampledPages.map((p) => p.url).join(', ')}.\n` +
+      `How scores were produced: ${engineScopeSummary}. ${scoreCalcNote} Trait scores reflect ${liveEngineCount > 0 ? 'model judgment blended with DOM heuristics' : 'DOM heuristics only'} on ${sampledPages.map((p) => p.url).join(', ')}.\n` +
       `NOT TESTED in this run: ${promptCount === 0 ? 'Consumer AI prompts & live citation share (0 prompts run here — use Q&A Workspace / Brand Safety Scanner), ' : ''}${sampledPages.length === 1 ? 'inner category/article/support pages (homepage only), ' : ''}live CrUX Core Web Vitals (INP/CLS), and rendered JS-only DOM.`,
   });
 
@@ -393,8 +408,11 @@ export const generateGeoJourneyPdf = async ({
     ],
     rows: Object.keys(TRAIT_LABELS).map((k) => {
       const val = Number(traits[k] ?? 0);
+      const label = (k === 'brand_mentions' && promptCount === 0)
+        ? 'Brand Mentions (HTML/Entity Heuristic — 0 prompts tested)'
+        : TRAIT_LABELS[k];
       return [
-        { text: TRAIT_LABELS[k], bold: true },
+        { text: label, bold: true },
         { text: `${val}/100`, bold: true, color: builder.brandInkRgb },
         {
           text: val >= 75 ? 'High Heuristic' : (val >= 55 ? 'Moderate' : 'Low / Review'),
@@ -405,7 +423,6 @@ export const generateGeoJourneyPdf = async ({
   });
 
   // --- 3. TECHNICAL SIGNALS (HONEST STATIC-HTML LABELS) ---
-  const googleParams = Array.isArray(result.google_parameters) ? result.google_parameters : [];
   if (googleParams.length > 0) {
     builder.drawSectionHeader(
       '3. Technical & Structural Signals (Static HTML)',
@@ -596,10 +613,10 @@ export const generateGeoJourneyPdf = async ({
   builder.drawTable({
     columns: [
       { label: 'ID', width: 0.45 },
-      { label: 'URL', width: 1.25 },
+      { label: 'URL', width: 1.12 },
       { label: 'Observed Finding', width: 1.55 },
       { label: 'Action & Owner', width: 1.75 },
-      { label: 'Priority', width: 0.65 },
+      { label: 'Priority', width: 0.78 },
       { label: 'Verify With', width: 1.05 },
       { label: 'Basis', width: 0.9 },
     ],
