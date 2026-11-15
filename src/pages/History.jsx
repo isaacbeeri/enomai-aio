@@ -136,6 +136,7 @@ export default function HistoryPage() {
       await generateQaCompliancePdf({
         url: audit.website_url,
         companyName: extractCleanDomain(audit.website_url),
+        brandLogoUrl: audit.logo_url || '',
         qas: [audit],
         user,
         brandColor: '#7c3aed'

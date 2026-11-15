@@ -1272,3 +1272,101 @@ export async function checkEngineReferral(url, companyName, question) {
   const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-2.5-pro']);
   return safeParseJson(result.response.text());
 }
+
+export async function probeRealEngineReferral(url, companyName, question, fetchSearchSnippetFn) {
+  const host = url.replace(/^(https?:\/\/)?(www\.)?/, '').split('/')[0].toLowerCase();
+  const snippets = typeof fetchSearchSnippetFn === 'function'
+    ? await fetchSearchSnippetFn(question).catch(() => [])
+    : [];
+  const liveSnippets = (Array.isArray(snippets) ? snippets : []).filter(
+    (s) => s?.link && !String(s.link).includes('example.com') && !String(s.link).includes('sampleblog.org')
+  );
+
+  if (liveSnippets.length > 0) {
+    const citedUrls = liveSnippets.slice(0, 8).map((s) => s.link).filter(Boolean);
+    const domainCited = citedUrls.some((u) => {
+      try {
+        const h = new URL(u).hostname.replace(/^www\./i, '').toLowerCase();
+        return h === host || h.endsWith('.' + host);
+      } catch {
+        return String(u).toLowerCase().includes(host);
+      }
+    });
+
+    const referredDomains = [];
+    for (const u of citedUrls) {
+      try {
+        const h = new URL(u).hostname.replace(/^www\./i, '').toLowerCase();
+        if (h !== host && !h.endsWith('.' + host) && !referredDomains.includes(h)) {
+          referredDomains.push(h);
+        }
+      } catch {}
+    }
+
+    let responseExcerpt = liveSnippets[0]?.snippet || '';
+    let brandNamed = false;
+    try {
+      const genAI = getGenAI();
+      const digest = liveSnippets.slice(0, 6).map((s, i) => `[${i + 1}] ${s.title} (${s.link}): ${s.snippet}`).join('\n');
+      const prompt = `Answer the user query strictly using ONLY the live Google Search results below. Do not invent facts.\nQuery: "${question}"\nLive Search Results:\n${digest}\n\nReturn JSON: {"response_excerpt": "concise 1-3 sentence grounded summary", "brand_named": boolean (true if "${companyName}" or "${host}" is named in the answer or results), "alert_message": "brief GEO observation if competitors appear above ${host}"}`;
+      const result = await generateContentWithGeminiFallback(genAI, {
+        generationConfig: { temperature: 0.1, responseMimeType: 'application/json' }
+      }, prompt, ['gemini-2.5-flash', 'gemini-2.5-pro']);
+      const parsed = safeParseJson(result.response.text());
+      if (parsed?.response_excerpt) responseExcerpt = parsed.response_excerpt;
+      brandNamed = Boolean(parsed?.brand_named);
+      const brandLower = String(companyName || '').toLowerCase();
+      if (!brandNamed && brandLower && (responseExcerpt.toLowerCase().includes(brandLower) || liveSnippets.some((s) => `${s.title} ${s.snippet}`.toLowerCase().includes(brandLower)))) {
+        brandNamed = true;
+      }
+      return {
+        probe_mode: 'live_search_grounded',
+        is_simulated: false,
+        engine: 'Google Search (Serper) + Gemini',
+        probed_at: new Date().toISOString(),
+        prompt_used: question,
+        response_excerpt: responseExcerpt,
+        simulated_response: responseExcerpt,
+        cited_urls: citedUrls,
+        domain_cited: domainCited,
+        brand_named: brandNamed,
+        is_referring_target: domainCited || brandNamed,
+        referred_entities: referredDomains.slice(0, 6),
+        alert_message: parsed?.alert_message || (domainCited ? '' : `Live search results cite ${referredDomains.slice(0, 3).join(', ') || 'third-party sites'} without linking ${host}.`),
+      };
+    } catch {
+      const brandLower = String(companyName || '').toLowerCase();
+      brandNamed = Boolean(brandLower && liveSnippets.some((s) => `${s.title} ${s.snippet}`.toLowerCase().includes(brandLower)));
+      return {
+        probe_mode: 'live_search_grounded',
+        is_simulated: false,
+        engine: 'Google Search (Serper)',
+        probed_at: new Date().toISOString(),
+        prompt_used: question,
+        response_excerpt: responseExcerpt,
+        simulated_response: responseExcerpt,
+        cited_urls: citedUrls,
+        domain_cited: domainCited,
+        brand_named: brandNamed,
+        is_referring_target: domainCited || brandNamed,
+        referred_entities: referredDomains.slice(0, 6),
+        alert_message: domainCited ? '' : `Live search results cite ${referredDomains.slice(0, 3).join(', ') || 'third-party sites'} without linking ${host}.`,
+      };
+    }
+  }
+
+  // Fallback to LLM simulation ONLY when live search is unavailable — clearly marked as simulated
+  const sim = await checkEngineReferral(url, companyName, question);
+  return {
+    ...sim,
+    probe_mode: 'simulated',
+    is_simulated: true,
+    engine: 'Gemini (Simulated - Not Live)',
+    probed_at: new Date().toISOString(),
+    prompt_used: question,
+    response_excerpt: sim?.simulated_response || '',
+    cited_urls: [],
+    domain_cited: false,
+    brand_named: Boolean(sim?.is_referring_target),
+  };
+}
