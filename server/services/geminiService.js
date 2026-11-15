@@ -1304,21 +1304,46 @@ export async function probeRealEngineReferral(url, companyName, question, fetchS
     }
 
     let responseExcerpt = liveSnippets[0]?.snippet || '';
-    let brandNamed = false;
     try {
       const genAI = getGenAI();
       const digest = liveSnippets.slice(0, 6).map((s, i) => `[${i + 1}] ${s.title} (${s.link}): ${s.snippet}`).join('\n');
-      const prompt = `Answer the user query strictly using ONLY the live Google Search results below. Do not invent facts.\nQuery: "${question}"\nLive Search Results:\n${digest}\n\nReturn JSON: {"response_excerpt": "concise 1-3 sentence grounded summary", "brand_named": boolean (true if "${companyName}" or "${host}" is named in the answer or results), "alert_message": "brief GEO observation if competitors appear above ${host}"}`;
+      const prompt = `Answer the user query strictly using ONLY the live Google Search results below. Do not invent facts.
+Query: "${question}"
+Target Company: "${companyName}" (Target Domain: ${host})
+Live Search Results:
+${digest}
+
+Evaluate 4 separate facts and return strict JSON:
+{
+  "response_excerpt": "concise 1-3 sentence grounded summary of what the search results say",
+  "correct_company": boolean (true ONLY if the results are about the target company "${companyName}" at ${host}; false if they are about a different namesake company like a kids app, or unrelated generic pages),
+  "useful_answer": boolean (true ONLY if the search results actually answer the query; false if results do not contain information),
+  "brand_named": boolean (true ONLY if correct_company is true AND useful_answer is true AND "${companyName}" or "${host}" is named as an answer),
+  "alert_type": "none" | "wrong_company" | "competitor_alert" | "information_gap",
+  "alert_message": "brief factual observation"
+}`;
       const result = await generateContentWithGeminiFallback(genAI, {
         generationConfig: { temperature: 0.1, responseMimeType: 'application/json' }
       }, prompt, ['gemini-2.5-flash', 'gemini-2.5-pro']);
       const parsed = safeParseJson(result.response.text());
       if (parsed?.response_excerpt) responseExcerpt = parsed.response_excerpt;
-      brandNamed = Boolean(parsed?.brand_named);
-      const brandLower = String(companyName || '').toLowerCase();
-      if (!brandNamed && brandLower && (responseExcerpt.toLowerCase().includes(brandLower) || liveSnippets.some((s) => `${s.title} ${s.snippet}`.toLowerCase().includes(brandLower)))) {
-        brandNamed = true;
-      }
+
+      const noInfoRe = /\b(?:do not contain information|do not indicate|no information (?:about|available)|not mentioned)\b/i;
+      const wrongCoRe = /\b(?:studio-pango\.com|pango\.ai|family sharing.*children|interactive stories.*children)\b/i;
+
+      const usefulAnswer = typeof parsed?.useful_answer === 'boolean'
+        ? (parsed.useful_answer && !noInfoRe.test(responseExcerpt))
+        : !noInfoRe.test(responseExcerpt);
+      const correctCompany = typeof parsed?.correct_company === 'boolean'
+        ? (parsed.correct_company && !wrongCoRe.test(`${responseExcerpt} ${citedUrls.join(' ')}`))
+        : !wrongCoRe.test(`${responseExcerpt} ${citedUrls.join(' ')}`);
+      const brandNamed = Boolean(correctCompany && usefulAnswer && (parsed?.brand_named || domainCited));
+
+      let alertType = parsed?.alert_type || 'none';
+      if (!correctCompany) alertType = 'wrong_company';
+      else if (!usefulAnswer && !domainCited) alertType = 'information_gap';
+      else if (!domainCited && !brandNamed && referredDomains.length > 0) alertType = 'competitor_alert';
+
       return {
         probe_mode: 'live_search_grounded',
         is_simulated: false,
@@ -1328,15 +1353,18 @@ export async function probeRealEngineReferral(url, companyName, question, fetchS
         response_excerpt: responseExcerpt,
         simulated_response: responseExcerpt,
         cited_urls: citedUrls,
+        correct_company: correctCompany,
+        useful_answer: usefulAnswer,
         domain_cited: domainCited,
         brand_named: brandNamed,
+        alert_type: alertType,
         is_referring_target: domainCited || brandNamed,
         referred_entities: referredDomains.slice(0, 6),
         alert_message: parsed?.alert_message || (domainCited ? '' : `Live search results cite ${referredDomains.slice(0, 3).join(', ') || 'third-party sites'} without linking ${host}.`),
       };
     } catch {
       const brandLower = String(companyName || '').toLowerCase();
-      brandNamed = Boolean(brandLower && liveSnippets.some((s) => `${s.title} ${s.snippet}`.toLowerCase().includes(brandLower)));
+      const brandHit = Boolean(brandLower && liveSnippets.some((s) => `${s.title} ${s.snippet}`.toLowerCase().includes(brandLower)));
       return {
         probe_mode: 'live_search_grounded',
         is_simulated: false,
@@ -1346,16 +1374,18 @@ export async function probeRealEngineReferral(url, companyName, question, fetchS
         response_excerpt: responseExcerpt,
         simulated_response: responseExcerpt,
         cited_urls: citedUrls,
+        correct_company: true,
+        useful_answer: Boolean(responseExcerpt),
         domain_cited: domainCited,
-        brand_named: brandNamed,
-        is_referring_target: domainCited || brandNamed,
+        brand_named: domainCited || brandHit,
+        alert_type: domainCited ? 'none' : 'information_gap',
+        is_referring_target: domainCited || brandHit,
         referred_entities: referredDomains.slice(0, 6),
         alert_message: domainCited ? '' : `Live search results cite ${referredDomains.slice(0, 3).join(', ') || 'third-party sites'} without linking ${host}.`,
       };
     }
   }
 
-  // Fallback to LLM simulation ONLY when live search is unavailable — clearly marked as simulated
   const sim = await checkEngineReferral(url, companyName, question);
   return {
     ...sim,
@@ -1366,7 +1396,10 @@ export async function probeRealEngineReferral(url, companyName, question, fetchS
     prompt_used: question,
     response_excerpt: sim?.simulated_response || '',
     cited_urls: [],
+    correct_company: Boolean(sim?.is_referring_target),
+    useful_answer: Boolean(sim?.simulated_response),
     domain_cited: false,
     brand_named: Boolean(sim?.is_referring_target),
+    alert_type: sim?.is_referring_target ? 'none' : 'information_gap',
   };
 }

@@ -142,6 +142,7 @@ function findBestSupportingPassage(answerText, llmSourceQuote, evidencePassages,
   if (llmSourceQuote && llmSourceQuote.length >= 20) {
     const normQuote = llmSourceQuote.toLowerCase().replace(/\s+/g, ' ');
     const exactMatch = evidencePassages.find((p) => {
+      if (/\?\s*$/.test(String(p.text || '').trim())) return false;
       const np = p.text.toLowerCase().replace(/\s+/g, ' ');
       return np.includes(normQuote.slice(0, 45)) || normQuote.includes(np.slice(0, 45));
     });
@@ -171,6 +172,10 @@ function findBestSupportingPassage(answerText, llmSourceQuote, evidencePassages,
     }
     if (llmSourceUrl && p.url === llmSourceUrl) {
       hits += 0.5;
+    }
+    const isQuestionHeading = /\?\s*$/.test(String(p.text || '').trim());
+    if (isQuestionHeading) {
+      hits -= 1.5;
     }
     if (hits > bestScore) {
       bestScore = hits;
