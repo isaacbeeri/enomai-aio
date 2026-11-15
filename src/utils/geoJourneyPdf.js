@@ -42,6 +42,10 @@ export function sanitizeCausalLanguage(text) {
   for (const [re, rep] of CAUSAL_CLAIM_REPLACEMENTS) {
     out = out.replace(re, rep);
   }
+  out = out.replace(/\bVerified\s+(?:on\s+[^\s.,;]+|Live\s+DOM\s+Audit)\b/gi, 'Observed in Static HTML');
+  out = out.replace(/keeps?\s+INP\s*<\s*200\s*ms\s+and\s+CLS\s*<\s*0\.1\s+optimal/gi, 'supports basic HTML media hygiene (INP/CLS not measured in static HTML)');
+  out = out.replace(/\bacross Google Knowledge Graph,\s*ChatGPT Search,\s*Claude,\s*and Perplexity\b/gi, 'for machine-readable page metadata (citation impact is unverified)');
+  out = out.replace(/(^|[.!?]\s+)ensures\b/gi, (_, p1) => `${p1}Supports`);
   return out.replace(/\bensures\b/gi, 'supports');
 }
 
@@ -275,8 +279,11 @@ export const generateGeoJourneyPdf = async ({
       ? `1 Live AI Engine (${liveAiEngines[0].label}) + DOM Heuristic`
       : 'Static HTML Heuristic Only (0 Live AI APIs)');
 
-  const evidenceProbes = Array.isArray(result.evidence_probes) ? result.evidence_probes : [];
+  const evidenceProbes = Array.isArray(result.evidence_probes) && result.evidence_probes.length > 0
+    ? result.evidence_probes
+    : (Array.isArray(result.meta?.evidence_probes) ? result.meta.evidence_probes : []);
   const promptCount = evidenceProbes.length;
+  const runProvenance = result.run_provenance || result.meta?.run_provenance || {};
 
   builder.drawBanner({
     eyebrow: 'Executive Generative Engine Optimization Audit',
@@ -289,7 +296,7 @@ export const generateGeoJourneyPdf = async ({
     rightLogo,
     metaLines: [
       `Prepared by: ${preparedBy}  |  Telemetry: ${engineScopeSummary}`,
-      `Same values as dashboard: GEO ${geoScore !== null ? `${geoScore}/100` : 'N/A'}  |  Technical HTML ${googleScore !== null ? `${googleScore}/100` : 'N/A'}  |  Prompts Audited: ${promptCount}`,
+      `GEO ${geoScore !== null ? `${geoScore}/100` : 'N/A'}  |  Static HTML ${googleScore !== null ? `${googleScore}/100` : 'N/A'}  |  AI Prompts Audited: ${promptCount}`,
     ],
     badges: [
       { label: `GEO Overall: ${geoScore !== null ? `${geoScore}/100` : 'N/A'} (${scopeLabel})`, bg: builder.brandDarkBgRgb, color: [255, 255, 255] },
@@ -302,63 +309,45 @@ export const generateGeoJourneyPdf = async ({
     ],
   });
 
-  builder.drawKpiGrid([
-    {
-      label: `GEO Score (${scopeLabel})`,
-      value: `${geoScore !== null ? `${geoScore}/100` : 'N/A'}`,
-      sub: isTrueMultiModel ? `${liveEngineCount}-engine + DOM blend` : `${engineScopeSummary}`,
-      color: builder.brandInkRgb,
-    },
-    {
-      label: 'HTML Signal Rating',
-      value: `${googleScore !== null ? `${googleScore}/100` : 'N/A'}`,
-      sub: '10 static HTML checks (not AI rank)',
-      color: [15, 23, 42],
-    },
-    {
-      label: 'Grounding Health',
-      value: `${groundingScore}%`,
-      sub: grounding.wikidata_url ? 'Wikidata entity matched' : 'Schema & registry checks',
-      color: groundingScore >= 70 ? [22, 163, 74] : [217, 119, 6],
-    },
-    {
-      label: 'AIO / Info Gain (HTML)',
-      value: `${aioScore !== null ? `${aioScore}%` : 'N/A'} / ${infoGainScore !== null ? `${infoGainScore}%` : 'N/A'}`,
-      sub: 'Structure heuristic (single URL)',
-      color: [37, 99, 235],
-    },
-  ]);
-
   if (typeof onProgress === 'function') onProgress(2, 3);
 
-  // --- CMO DECISIONS & SCOPE BRIEF ---
+  // --- 1. CMO DECISIONS & SCOPE BRIEF (PAGE 1 PRIORITY) ---
   builder.drawSectionHeader(
     '1. Executive Decisions & Audit Scope (CMO Brief)',
-    'What was measured, what was NOT tested, and immediate leadership decisions'
+    'Leadership decisions, run provenance, and what was vs. was not tested'
   );
 
   const googleParams = Array.isArray(result.google_parameters) ? result.google_parameters : [];
-  const paramsText = googleParams.map((p) => `${p.parameter || ''} ${p.explanation || p.finding || ''}`).join(' ');
+  const paramsText = googleParams.map((p) => `${p.parameter || p.name || ''} ${p.explanation || p.finding || ''}`).join(' ');
   const altMatch = paramsText.match(/(\d+)\s+image\(s\)\s+missing\s+alt/i);
   const genericLinkMatch = paramsText.match(/(\d+)\s+generic\/empty/i);
-  const missingAlts = liveSignals.images_missing_alt ?? liveSignals.missing_alt_count ?? liveSignals.aio_signals?.images_missing_alt ?? liveSignals.images?.missing_alt ?? (altMatch ? Number(altMatch[1]) : 'N/A');
+  const missingAlts = liveSignals.images?.without_alt ?? liveSignals.images_missing_alt ?? liveSignals.missing_alt_count ?? liveSignals.aio_signals?.images_missing_alt ?? liveSignals.images?.missing_alt ?? (altMatch ? Number(altMatch[1]) : 'N/A');
   const genericLinks = liveSignals.generic_anchor_count ?? liveSignals.aio_signals?.generic_anchor_count ?? (genericLinkMatch ? Number(genericLinkMatch[1]) : 'N/A');
+  const missingAltSamples = Array.isArray(liveSignals.images?.missing_alt_samples) ? liveSignals.images.missing_alt_samples : [];
+  const genericAnchorSamples = Array.isArray(liveSignals.aio_signals?.generic_anchor_samples) ? liveSignals.aio_signals.generic_anchor_samples : [];
 
   const traitKeys = Object.keys(TRAIT_LABELS);
   const traitVals = traitKeys.map((k) => Number(traits[k] ?? 0));
   const traitMean = traitVals.length > 0 ? Math.round(traitVals.reduce((a, b) => a + b, 0) / traitVals.length) : null;
   const scoreCalcNote = traitMean !== null && geoScore !== null
-    ? `Score calculation: 5-dimension mean (${traitVals.join(' + ')}) / 5 = ${traitMean}/100${traitMean !== geoScore ? ` (dashboard overall ${geoScore}/100)` : ''}.`
+    ? `GEO Overall (${geoScore}/100) = 5-dimension mean (${traitVals.join(' + ')}) / 5 = ${traitMean}.`
     : '';
+
+  const provLine = runProvenance.final_url
+    ? `Run Provenance: Captured ${runProvenance.captured_at || timestamp} | Requested: ${runProvenance.requested_url || canonicalUrl} -> Final: ${runProvenance.final_url} | Mode: ${runProvenance.render_mode || 'static_html'} (${runProvenance.parser || 'cheerio'}) | Hash: ${runProvenance.content_hash || 'N/A'}`
+    : `Run Provenance: Captured ${timestamp} | URL: ${canonicalUrl} | Mode: static_html (cheerio) — count changes across runs reflect measurement changes unless content hash matches.`;
 
   builder.drawAlertBox({
     tone: promptCount > 0 && isTrueMultiModel ? 'info' : 'warning',
     badge: 'METHOD & SCOPE DISCLOSURE',
     title: `Scope: ${scopeLabel} | Static HTML | ${promptCount} Prompts`,
     body:
-      `How scores were produced: ${engineScopeSummary}. ${scoreCalcNote} Trait scores reflect ${liveEngineCount > 0 ? 'model judgment blended with DOM heuristics' : 'DOM heuristics only'} on ${sampledPages.map((p) => p.url).join(', ')}.\n` +
-      `NOT TESTED in this run: ${promptCount === 0 ? 'Consumer AI prompts & live citation share (0 prompts run here — use Q&A Workspace / Brand Safety Scanner), ' : ''}${sampledPages.length === 1 ? 'inner category/article/support pages (homepage only), ' : ''}live CrUX Core Web Vitals (INP/CLS), and rendered JS-only DOM.`,
+      `${scoreCalcNote} Telemetry: ${engineScopeSummary}. ${provLine}\n` +
+      `NOT TESTED in this run: ${promptCount === 0 ? 'Consumer AI prompts & live citation share (0 prompts run — see Sec. 2), ' : ''}${sampledPages.length === 1 ? 'inner category/article/support pages (homepage only), ' : ''}live CrUX Core Web Vitals (INP/CLS), and rendered JS-only DOM.`,
   });
+
+  const mentionCount = evidenceProbes.filter((p) => p.brand_mentioned).length;
+  const citedCount = evidenceProbes.filter((p) => p.owned_domain_cited).length;
 
   builder.drawTable({
     columns: [
@@ -371,17 +360,19 @@ export const generateGeoJourneyPdf = async ({
     rows: [
       [
         promptCount === 0
-          ? 'No AI prompt/citation evidence in this HTML audit (Sec. 4)'
-          : `${promptCount} AI prompt probes recorded (Sec. 4)`,
+          ? '0 AI prompt/citation probes recorded in this run (Sec. 2)'
+          : `${promptCount} AI probes: ${mentionCount}/${promptCount} brand mentions, ${citedCount}/${promptCount} owned-domain citations (Sec. 2)`,
         { text: promptCount === 0 ? 'Not Tested' : 'Observed', bold: true, color: promptCount === 0 ? [180, 83, 9] : [22, 163, 74] },
-        'Run agreed audience-task prompts in Q&A Workspace (Brand / Marketing)',
+        promptCount === 0
+          ? 'Run audience-task prompts in Q&A Workspace to establish citation baseline (Brand / CMO)'
+          : 'Prioritize content & entity fixes on tasks where owned domain was NOT cited (CMO / Brand)',
         'S',
-        'Baseline brand mention & owned-domain citation rate on agreed query set',
+        'Increase owned-domain citation rate & entity accuracy across agreed audience prompts',
       ],
       [
-        `Static HTML hygiene: ${missingAlts} image(s) missing alt, ${genericLinks} generic link(s) (Sec. 3)`,
+        `Static HTML hygiene: ${missingAlts} image(s) missing alt, ${genericLinks} generic link(s) (Ticket T-01)`,
         { text: 'Observed', bold: true, color: [22, 163, 74] },
-        'Review missing alt attributes & generic anchors on sampled URL (Web / Accessibility)',
+        'Review flagged alt attributes & generic anchors on sampled URL (Web / Accessibility)',
         'S',
         'Each flagged image/link reviewed in context for meaningful or decorative role',
       ],
@@ -390,62 +381,121 @@ export const generateGeoJourneyPdf = async ({
         { text: 'Policy / Inferred', bold: true, color: [37, 99, 235] },
         'Confirm robots.txt AI-bot policy & approve entity facts before code deploy (Legal / Brand)',
         'M',
-        'Signed-off crawler policy + Rich Results / Schema Validator pass on real fields',
+        'Signed-off crawler policy (Googlebot vs. Google-Extended) + Schema Validator pass',
       ],
     ],
   });
 
-  // --- 2. TRAIT MATRIX (HONESTLY LABELED) ---
+  // --- 2. REAL AI ANSWER & CITATION EVIDENCE ---
   builder.drawSectionHeader(
-    isTrueMultiModel ? '2. Multi-Model GEO Trait Matrix' : '2. Trait Evaluation Matrix (Single-Engine / Signal Heuristic)',
-    `Five retrieval-readiness dimensions scored 0–100 on ${scopeLabel} (no comparative baseline included)`
+    '2. Real AI Answer & Citation Evidence (Audience Tasks)',
+    'Live AI model responses to generic audience tasks — brand mention, entity accuracy, usefulness & cited domains'
   );
+
+  if (evidenceProbes.length > 0) {
+    const usefulCount = evidenceProbes.filter((p) => p.answer_useful === 'Useful' || p.useful_answer).length;
+    builder.drawKpiGrid([
+      { label: 'AI Probes Executed', value: `${promptCount}`, sub: `${[...new Set(evidenceProbes.map((p) => p.engine))].length} live engine(s)`, color: builder.brandInkRgb },
+      { label: 'Brand Mention Rate', value: `${Math.round((mentionCount / promptCount) * 100)}%`, sub: `${mentionCount}/${promptCount} responses`, color: mentionCount > 0 ? [22, 163, 74] : [185, 28, 28] },
+      { label: 'Owned Domain Cited', value: `${Math.round((citedCount / promptCount) * 100)}%`, sub: `${citedCount}/${promptCount} cited ${domain}`, color: citedCount > 0 ? [22, 163, 74] : [217, 119, 6] },
+      { label: 'Useful Answers', value: `${Math.round((usefulCount / promptCount) * 100)}%`, sub: `${usefulCount}/${promptCount} substantive`, color: [37, 99, 235] },
+    ]);
+
+    builder.drawTable({
+      columns: [
+        { label: 'Task & Prompt', width: 2.0 },
+        { label: 'Engine / Date', width: 1.1 },
+        { label: 'Brand', width: 0.55, align: 'center' },
+        { label: 'Entity', width: 0.7, align: 'center' },
+        { label: 'Useful', width: 0.65, align: 'center' },
+        { label: 'Cited Domains', width: 1.2 },
+        { label: 'Answer Excerpt', width: 1.5 },
+      ],
+      rows: evidenceProbes.slice(0, 12).map((ep) => {
+        const citedList = Array.isArray(ep.cited_domains) && ep.cited_domains.length > 0
+          ? ep.cited_domains.slice(0, 4).join(', ')
+          : (Array.isArray(ep.cited_urls) && ep.cited_urls.length > 0 ? ep.cited_urls.slice(0, 2).join(', ') : 'Not observed');
+        const shortDate = ep.tested_at ? String(ep.tested_at).slice(0, 10) : (ep.probed_at || timestamp);
+        const isMentioned = Boolean(ep.brand_mentioned ?? ep.brand_named);
+        return [
+          `${ep.audience_task || 'Audience Task'}: ${String(ep.prompt || '').slice(0, 85)}`,
+          `${ep.engine || 'Engine'}\n(${shortDate})`,
+          { text: isMentioned ? 'Yes' : 'No', bold: true, color: isMentioned ? [22, 163, 74] : [185, 28, 28] },
+          ep.entity_correct || (ep.correct_company ? 'Observed' : 'Not observed'),
+          ep.answer_useful || (ep.useful_answer ? 'Useful' : 'Not observed'),
+          citedList,
+          String(ep.answer_excerpt || ep.response_excerpt || 'Not observed').slice(0, 110),
+        ];
+      }),
+    });
+  } else {
+    builder.drawAlertBox({
+      tone: 'warning',
+      badge: 'EVIDENCE GAP',
+      title: '0 Audience Questions or AI Answers Tested in This Run',
+      body: 'Live AI engines were unavailable or skipped for prompt probing during this run. No brand mention, entity accuracy, or owned-domain citation rate was observed. Run the Q&A Workspace or Brand Safety Scanner with active API keys to measure real AI answers.',
+    });
+  }
+
+  // --- 3. HEURISTIC SCORECARDS & TRAIT APPENDIX ---
+  builder.drawSectionHeader(
+    '3. Heuristic Scorecards & Dimension Appendix',
+    'Score definitions & 0–100 breakdown (static HTML + available engine judgment; not live AI search rankings)'
+  );
+
+  builder.drawKpiGrid([
+    {
+      label: `GEO Score (${scopeLabel})`,
+      value: `${geoScore !== null ? `${geoScore}/100` : 'N/A'}`,
+      sub: 'Mean of 5 dimensions below',
+      color: builder.brandInkRgb,
+    },
+    {
+      label: 'HTML Signal Rating',
+      value: `${googleScore !== null ? `${googleScore}/100` : 'N/A'}`,
+      sub: 'Mean of 10 static HTML checks',
+      color: [15, 23, 42],
+    },
+    {
+      label: 'Grounding Health',
+      value: `${groundingScore}%`,
+      sub: 'Schema+Wikidata+sameAs sum',
+      color: groundingScore >= 70 ? [22, 163, 74] : [217, 119, 6],
+    },
+    {
+      label: 'AIO / Info Gain (HTML)',
+      value: `${aioScore !== null ? `${aioScore}%` : 'N/A'} / ${infoGainScore !== null ? `${infoGainScore}%` : 'N/A'}`,
+      sub: 'DOM structure heuristic (1 URL)',
+      color: [37, 99, 235],
+    },
+  ]);
+
   builder.drawTable({
     columns: [
-      { label: 'Dimension', width: 2.5 },
+      { label: 'Dimension', width: 2.8 },
       { label: 'Score (/100)', width: 1.0, align: 'center' },
-      { label: 'Basis', width: 1.5, align: 'center' },
+      { label: 'Basis (Threshold)', width: 1.5, align: 'center' },
     ],
     rows: Object.keys(TRAIT_LABELS).map((k) => {
       const val = Number(traits[k] ?? 0);
-      const label = (k === 'brand_mentions' && promptCount === 0)
-        ? 'Brand Mentions (HTML/Entity Heuristic — 0 prompts tested)'
+      const label = ((k === 'brand_mentions' || k === 'topical_authority') && promptCount === 0)
+        ? `${TRAIT_LABELS[k]} (HTML/Entity Heuristic — 0 prompts tested)`
         : TRAIT_LABELS[k];
       return [
         { text: label, bold: true },
         { text: `${val}/100`, bold: true, color: builder.brandInkRgb },
         {
-          text: val >= 75 ? 'High Heuristic' : (val >= 55 ? 'Moderate' : 'Low / Review'),
+          text: val >= 75 ? 'Score >= 75 (Static/Model)' : (val >= 55 ? '55–74 (Moderate)' : '< 55 (Review)'),
           color: val >= 75 ? [22, 163, 74] : (val >= 55 ? [217, 119, 6] : [185, 28, 28]),
         },
       ];
     }),
   });
 
-  // --- 3. TECHNICAL SIGNALS (HONEST STATIC-HTML LABELS) ---
-  if (googleParams.length > 0) {
-    builder.drawSectionHeader(
-      '3. Technical & Structural Signals (Static HTML)',
-      'HTML checks extracted from the sampled URL — static HTML checks are not AI search rankings'
-    );
-    builder.drawTable({
-      columns: [
-        { label: 'Signal / Check', width: 2.3 },
-        { label: 'Score', width: 0.7, align: 'center' },
-        { label: 'Observed Finding & Note', width: 2.8 },
-      ],
-      rows: googleParams.slice(0, 12).map((p) => [
-        { text: relabelStaticHtmlParamName(p.name || ''), bold: true },
-        { text: `${p.score ?? 'N/A'}/10`, bold: true },
-        { text: sanitizeCausalLanguage(p.explanation || p.reason || p.recommendation || '-') },
-      ]),
-    });
-  }
-
-  // --- 4. ENGINE PROVENANCE & BRAND EVIDENCE ---
+  // --- 4. ENGINE PROVENANCE & TECHNICAL SIGNALS ---
   builder.drawSectionHeader(
-    '4. Engine Provenance & Brand Evidence',
-    'Exact reported engine status, model, and audience prompt citation evidence'
+    '4. Engine Provenance & Static HTML Signals',
+    'Exact reported engine status, model, and 10 static HTML checks (not AI search rankings)'
   );
 
   builder.drawTable({
@@ -485,31 +535,18 @@ export const generateGeoJourneyPdf = async ({
     }),
   });
 
-  if (evidenceProbes.length > 0) {
+  if (googleParams.length > 0) {
     builder.drawTable({
       columns: [
-        { label: 'Audience Question / Engine', width: 2.3 },
-        { label: 'Brand', width: 0.6, align: 'center' },
-        { label: 'Entity', width: 0.6, align: 'center' },
-        { label: 'Useful', width: 0.6, align: 'center' },
-        { label: 'Domain Cited', width: 0.8, align: 'center' },
-        { label: 'Answer Excerpt & Source', width: 2.5 },
+        { label: 'Signal / Check (Static HTML)', width: 2.3 },
+        { label: 'Score', width: 0.7, align: 'center' },
+        { label: 'Observed Finding & Note', width: 2.8 },
       ],
-      rows: evidenceProbes.slice(0, 10).map((ep) => [
-        `${ep.prompt || ''}\n(${ep.engine || 'Probe'}, ${ep.probed_at || timestamp})`,
-        ep.brand_named ? 'Yes' : 'No',
-        ep.correct_company ? 'Yes' : 'No',
-        ep.useful_answer ? 'Yes' : 'No',
-        ep.domain_cited ? 'Yes' : 'No',
-        `${String(ep.response_excerpt || '').slice(0, 140)} ${ep.cited_urls?.[0] || ''}`,
+      rows: googleParams.slice(0, 12).map((p) => [
+        { text: relabelStaticHtmlParamName(p.name || p.parameter || ''), bold: true },
+        { text: `${p.score ?? 'N/A'}/10`, bold: true },
+        { text: sanitizeCausalLanguage(p.explanation || p.reason || p.recommendation || '-') },
       ]),
-    });
-  } else {
-    builder.drawAlertBox({
-      tone: 'warning',
-      badge: 'EVIDENCE GAP',
-      title: '0 Audience Questions or AI Answers Tested in This Run',
-      body: 'An HTML audit checks markup and structure, not how ChatGPT, Perplexity, or Google AI answers real user questions. Run the Q&A Workspace or Brand Safety Scanner to measure brand mention, entity accuracy, usefulness, and owned-domain citations.',
     });
   }
 
@@ -580,11 +617,18 @@ export const generateGeoJourneyPdf = async ({
     ? passedActionItems
     : (Array.isArray(result.action_items) ? result.action_items : []);
 
+  const altSampleText = missingAltSamples.length > 0
+    ? ` (e.g. ${missingAltSamples.slice(0, 2).join(', ')})`
+    : '';
+  const linkSampleText = genericAnchorSamples.length > 0
+    ? ` (e.g. "${genericAnchorSamples[0].text}" -> ${genericAnchorSamples[0].href})`
+    : '';
+
   const ticketRows = [
     [
       'T-01',
       canonicalUrl,
-      `${missingAlts} image(s) missing alt; ${genericLinks} generic link(s) (Static HTML)`,
+      `${missingAlts} image(s) missing alt${altSampleText}; ${genericLinks} generic link(s)${linkSampleText} (Static HTML)`,
       'Review each flagged image/link in context; add meaningful or empty alt="" (Web)',
       'Medium',
       'Re-crawl & manual review',
@@ -671,10 +715,13 @@ export const generateGeoJourneyPdf = async ({
       if (provenance.allowed) {
         blocks.push({ type: 'code', text: rem.code_content, fontSize: 7.4 });
       } else {
+        const gateAction = provenance.isCrawlerPolicy
+          ? 'Action: Hold robots.txt changes until Brand & Legal confirm allow/block policy per crawler (Googlebot/OAI-SearchBot for search vs. Google-Extended for AI training).'
+          : 'Action: Brand Manager must supply verified facts/hierarchy from owned pages and sign off before Web deploys.';
         blocks.push({
           text: `CODE SNIPPET BLOCKED BY PROVENANCE GATE — Owner Input & Sign-Off Required:\n` +
             provenance.reasons.map((r) => `- ${r}`).join('\n') +
-            `\nAction: Brand Manager must supply verified topics/hierarchy and sign off before Web deploys.`,
+            `\n${gateAction}`,
           style: 'bold',
           size: 8.4,
           lineHeight: 12,
