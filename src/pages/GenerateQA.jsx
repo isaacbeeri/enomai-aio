@@ -22,6 +22,17 @@ import {
 } from 'lucide-react';
 import CompanyLogo, { OrbitalAnalysisLogo, extractCleanDomain } from '../components/CompanyLogo';
 
+async function safeParseJson(res) {
+  const raw = await res.text();
+  try {
+    return JSON.parse(raw);
+  } catch {
+    const trimmed = String(raw || '').trim();
+    const statusHint = res.status ? ` (HTTP ${res.status})` : '';
+    throw new Error(trimmed ? `${trimmed.slice(0, 120)}${statusHint} — please retry in a moment.` : `Server returned non-JSON response${statusHint}.`);
+  }
+}
+
 export default function GenerateQA() {
   const { user } = useAuth();
   const { activeBrand, updateBrandTheme } = useBrandTheme();
@@ -164,7 +175,7 @@ export default function GenerateQA() {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) {
-        const data = await res.json();
+        const data = await safeParseJson(res);
         const items = Array.isArray(data) ? data : (data.qas || []);
         setQas(items);
       }
@@ -221,7 +232,7 @@ export default function GenerateQA() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url })
       });
-      const previewData = await previewRes.json();
+      const previewData = await safeParseJson(previewRes);
       if (!previewRes.ok || previewData.is_unreachable) {
         setTargetLogo('');
         throw new Error(previewData.error || previewData.message || `The website "${cleanDomain}" does not exist or could not be reached.`);
@@ -251,7 +262,7 @@ export default function GenerateQA() {
       let data;
       const contentType = res.headers.get('content-type');
       if (contentType && contentType.includes('application/json')) {
-        data = await res.json();
+        data = await safeParseJson(res);
       } else {
         const text = await res.text();
         throw new Error(text || `Server returned error status ${res.status}`);
@@ -304,7 +315,7 @@ export default function GenerateQA() {
         },
         body: JSON.stringify({ question: editQuestion, answer: editAnswer })
       });
-      const data = await res.json().catch(() => ({}));
+      const data = await safeParseJson(res).catch(() => ({}));
       if (!res.ok) {
         setError(data.error || 'Failed to save Q&A edit.');
         return;

@@ -1,6 +1,67 @@
 import * as cheerio from 'cheerio';
 import dns from 'node:dns/promises';
 import crypto from 'node:crypto';
+import http from 'node:http';
+import https from 'node:https';
+import zlib from 'node:zlib';
+
+function safeHttpGet(targetUrl, headers = {}, timeoutMs = 7000, redirectsLeft = 5) {
+  return new Promise((resolve, reject) => {
+    let parsed;
+    try {
+      parsed = new URL(targetUrl);
+    } catch (err) {
+      return reject(err);
+    }
+    const lib = parsed.protocol === 'https:' ? https : http;
+    const req = lib.get(
+      targetUrl,
+      {
+        headers: {
+          ...headers,
+          'Accept-Encoding': 'gzip, deflate, br',
+        },
+      },
+      (res) => {
+        const status = res.statusCode || 0;
+        if (status >= 300 && status < 400 && res.headers.location && redirectsLeft > 0) {
+          res.resume();
+          try {
+            const nextUrl = new URL(res.headers.location, targetUrl).href;
+            return resolve(safeHttpGet(nextUrl, headers, timeoutMs, redirectsLeft - 1));
+          } catch (err) {
+            return reject(err);
+          }
+        }
+        const chunks = [];
+        res.on('data', (chunk) => chunks.push(chunk));
+        res.on('end', () => {
+          let buf = Buffer.concat(chunks);
+          const enc = String(res.headers['content-encoding'] || '').toLowerCase();
+          try {
+            if (enc.includes('br')) buf = zlib.brotliDecompressSync(buf);
+            else if (enc.includes('gzip')) buf = zlib.gunzipSync(buf);
+            else if (enc.includes('deflate')) buf = zlib.inflateSync(buf);
+          } catch {
+            // Fall back to raw buffer if decompression fails
+          }
+          const headerMap = new Map(Object.entries(res.headers || {}).map(([k, v]) => [k.toLowerCase(), Array.isArray(v) ? v.join(', ') : String(v || '')]));
+          resolve({
+            status,
+            url: targetUrl,
+            headers: { get: (k) => headerMap.get(String(k || '').toLowerCase()) || null },
+            text: async () => buf.toString('utf8'),
+          });
+        });
+        res.on('error', reject);
+      }
+    );
+    req.setTimeout(timeoutMs, () => {
+      req.destroy(new Error('Request timeout'));
+    });
+    req.on('error', reject);
+  });
+}
 
 function getHostnameFromUrl(url) {
   try {
@@ -541,18 +602,15 @@ async function fetchSubpagePassages(urls, companyName, originHost) {
 
   await Promise.all(urls.map(async (subUrl) => {
     try {
-      const controller = new AbortController();
-      const t = setTimeout(() => controller.abort(), 4500);
-      const res = await fetch(subUrl, {
-        signal: controller.signal,
-        headers: {
+      const res = await safeHttpGet(
+        subUrl,
+        {
           'User-Agent': 'Mozilla/5.0 (compatible; Enomai-GEO-Inspector/1.0)',
-          'Accept': 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8'
+          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
         },
-        redirect: 'follow'
-      });
-      clearTimeout(t);
-      if (!res.ok) return;
+        4500
+      );
+      if (res.status < 200 || res.status >= 300) return;
       const finalHost = new URL(res.url || subUrl).hostname.replace(/^www\./i, '').toLowerCase();
       if (finalHost !== String(originHost || '').replace(/^www\./i, '').toLowerCase()) return;
       const html = await res.text();
@@ -772,12 +830,9 @@ async function _scrapeWebsiteMetaCore(url) {
   for (const targetUrl of tryUrls) {
     for (const userAgent of USER_AGENTS) {
       try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 7000);
-
-        const res = await fetch(targetUrl, {
-          signal: controller.signal,
-          headers: {
+        const res = await safeHttpGet(
+          targetUrl,
+          {
             'User-Agent': userAgent,
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
             'Accept-Language': 'en-US,en;q=0.9',
@@ -788,10 +843,8 @@ async function _scrapeWebsiteMetaCore(url) {
             'Upgrade-Insecure-Requests': '1',
             'Cache-Control': 'max-age=0'
           },
-          redirect: 'follow'
-        });
-
-        clearTimeout(timeoutId);
+          7000
+        );
 
         if (res.url) {
           try {
