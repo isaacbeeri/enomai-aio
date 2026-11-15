@@ -123,6 +123,8 @@ export default function GEOJourney() {
         activeBrand,
         solutions,
         actionItems,
+        barData,
+        internalArchData,
         expandedFullDetails,
         selectedParamRemedy
       });
