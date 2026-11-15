@@ -144,6 +144,7 @@ export const initDb = async () => {
       mfa_enabled INTEGER DEFAULT 0,
       mfa_enforced INTEGER DEFAULT 0,
       has_agreed_tc INTEGER DEFAULT 0,
+      approval_status TEXT DEFAULT 'approved',
       created_at TEXT DEFAULT CURRENT_TIMESTAMP
     )
   `);
@@ -187,6 +188,11 @@ export const initDb = async () => {
     if (!hasAgreedTc) {
       console.log('Migrating database: adding has_agreed_tc column.');
       await dbRun('ALTER TABLE users ADD COLUMN has_agreed_tc INTEGER DEFAULT 0');
+    }
+    const hasApprovalStatus = columns.some(c => c.name === 'approval_status');
+    if (!hasApprovalStatus) {
+      console.log('Migrating database: adding approval_status column.');
+      await dbRun("ALTER TABLE users ADD COLUMN approval_status TEXT DEFAULT 'approved'");
     }
   } catch (err) {
     console.error('Database migration upgrade check failed:', err.message);
@@ -425,7 +431,7 @@ export const initDb = async () => {
 
   // Enforce Super Admin status for isaac.beeri@gmail.com
     try {
-      await dbRun("UPDATE users SET is_premium = 1, is_admin = 1 WHERE LOWER(email) = 'isaac.beeri@gmail.com'");
+      await dbRun("UPDATE users SET is_premium = 1, is_admin = 1, approval_status = 'approved' WHERE LOWER(email) = 'isaac.beeri@gmail.com'");
       console.log('[DB] Super Admin verified.');
     } catch (e) {
       console.error('[DB ERROR] Failed to set admin status:', e.message);

@@ -25,7 +25,9 @@ import {
   ExternalLink,
   ThumbsUp,
   MessageSquare,
-  Send
+  Send,
+  Ban,
+  Clock
 } from 'lucide-react';
 
 export default function AdminPage() {
@@ -35,6 +37,8 @@ export default function AdminPage() {
   const [reports, setReports] = useState([]);
   const [stats, setStats] = useState({
     total_users: 0,
+    pending_users: 0,
+    blocked_users: 0,
     premium_users: 0,
     total_tokens: 0,
     total_qas: 0,
@@ -43,6 +47,8 @@ export default function AdminPage() {
   });
 
   const [userSearch, setUserSearch] = useState('');
+  const [approvalFilter, setApprovalFilter] = useState('all'); // 'all' | 'pending' | 'approved' | 'blocked'
+  const [approvalMsg, setApprovalMsg] = useState('');
   const [logSearch, setLogSearch] = useState('');
   const [logActionFilter, setLogActionFilter] = useState('all');
   const [selectedLog, setSelectedLog] = useState(null);
@@ -457,6 +463,32 @@ export default function AdminPage() {
     }
   };
 
+  const handleUpdateApproval = async (userId, nextStatus) => {
+    try {
+      const token = localStorage.getItem('geo_token');
+      const res = await fetch('/api/admin/users/approval', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ userId, status: nextStatus })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setUsers(prev => prev.map(u => u.id === userId ? { ...u, approval_status: nextStatus } : u));
+        setApprovalMsg(data.message || `Account status updated to ${nextStatus}.`);
+        fetchLogs();
+        fetchStats();
+      } else {
+        alert(data.error || 'Failed to update approval status');
+      }
+    } catch (err) {
+      console.error('Approval update failed:', err.message);
+      alert('Failed to update approval status: ' + err.message);
+    }
+  };
+
   const handleDeleteUser = async (userId) => {
     if (!window.confirm('Are you absolutely sure you want to delete this user? All historical data, monitors, and Q&A keys will be permanently deleted.')) {
       return;
@@ -555,9 +587,27 @@ export default function AdminPage() {
     }
   };
 
+  const approvalCounts = useMemo(() => {
+    return users.reduce(
+      (acc, u) => {
+        const s = String(u.approval_status || 'approved').toLowerCase();
+        if (s === 'pending') acc.pending += 1;
+        else if (s === 'blocked') acc.blocked += 1;
+        else acc.approved += 1;
+        return acc;
+      },
+      { pending: 0, approved: 0, blocked: 0 }
+    );
+  }, [users]);
+
   // Filtered & Sorted list
   const sortedUsers = useMemo(() => {
-    const filtered = users.filter(u => u.email.toLowerCase().includes(userSearch.toLowerCase()));
+    const filtered = users.filter(u => {
+      const emailMatch = String(u.email || '').toLowerCase().includes(userSearch.toLowerCase());
+      const st = String(u.approval_status || 'approved').toLowerCase();
+      const statusMatch = approvalFilter === 'all' || st === approvalFilter;
+      return emailMatch && statusMatch;
+    });
     return filtered.sort((a, b) => {
       let valA = a[userSortField];
       let valB = b[userSortField];
@@ -568,16 +618,16 @@ export default function AdminPage() {
       } else if (userSortField === 'created_at') {
         valA = new Date(valA);
         valB = new Date(valB);
-      } else if (typeof valA === 'string') {
-        valA = valA.toLowerCase();
-        valB = valB.toLowerCase();
+      } else if (typeof valA === 'string' || typeof valB === 'string') {
+        valA = String(valA || '').toLowerCase();
+        valB = String(valB || '').toLowerCase();
       }
 
       if (valA < valB) return userSortOrder === 'asc' ? -1 : 1;
       if (valA > valB) return userSortOrder === 'asc' ? 1 : -1;
       return 0;
     });
-  }, [users, userSearch, userSortField, userSortOrder]);
+  }, [users, userSearch, approvalFilter, userSortField, userSortOrder]);
 
   const filteredLogs = useMemo(() => {
     return logs.filter(log => {
@@ -702,6 +752,58 @@ export default function AdminPage() {
 
       {activeTab === 'users' ? (
         <div className="space-y-6 animate-fade-in">
+          {approvalCounts.pending > 0 && (
+            <div className="p-3.5 bg-amber-500/10 border border-amber-500/30 rounded-xl text-xs flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-amber-700 dark:text-amber-300 font-bold">
+                <Clock className="w-4 h-4 shrink-0" />
+                <span>
+                  {approvalCounts.pending} new user {approvalCounts.pending === 1 ? 'account is' : 'accounts are'} waiting for your approval.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setApprovalFilter(approvalFilter === 'pending' ? 'all' : 'pending')}
+                className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-[11px] transition-colors shadow-sm"
+              >
+                {approvalFilter === 'pending' ? 'Show All Users' : `Review Pending (${approvalCounts.pending})`}
+              </button>
+            </div>
+          )}
+
+          {approvalMsg && (
+            <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 rounded-xl text-xs flex justify-between items-center">
+              <span>{approvalMsg}</span>
+              <button onClick={() => setApprovalMsg('')} className="hover:opacity-80">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {/* Approval Status Filter Pills */}
+          <div className="flex flex-wrap items-center gap-2">
+            {[
+              { id: 'all', label: `All (${users.length})` },
+              { id: 'pending', label: `Pending Approval (${approvalCounts.pending})`, highlight: approvalCounts.pending > 0 },
+              { id: 'approved', label: `Approved (${approvalCounts.approved})` },
+              { id: 'blocked', label: `Blocked (${approvalCounts.blocked})` }
+            ].map(tab => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setApprovalFilter(tab.id)}
+                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border transition-all ${
+                  approvalFilter === tab.id
+                    ? 'bg-primary text-white border-primary shadow-sm'
+                    : tab.highlight
+                      ? 'bg-amber-500/10 text-amber-600 dark:text-amber-300 border-amber-500/30 hover:bg-amber-500/20'
+                      : 'bg-white dark:bg-slate-900/60 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-white/10 hover:border-primary/40'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
           {/* User management Controls / Invite form */}
           <div className="flex flex-col md:flex-row gap-4">
             <div className="relative flex-1">
@@ -761,6 +863,12 @@ export default function AdminPage() {
                         <ArrowUpDown className="w-3 h-3" />
                       </div>
                     </th>
+                    <th className="p-4 cursor-pointer hover:text-primary transition-colors text-center" onClick={() => handleSort('approval_status')}>
+                      <div className="flex items-center justify-center gap-1">
+                        <span>Approval</span>
+                        <ArrowUpDown className="w-3 h-3" />
+                      </div>
+                    </th>
                     <th className="p-4 cursor-pointer hover:text-primary transition-colors text-center" onClick={() => handleSort('is_premium')}>
                       <div className="flex items-center justify-center gap-1">
                         <span>Subscription Tier</span>
@@ -803,14 +911,14 @@ export default function AdminPage() {
                 <tbody className="divide-y divide-slate-200/50 dark:divide-white/5">
                   {loading ? (
                     <tr>
-                      <td colSpan={8} className="p-12 text-center text-slate-500">
+                      <td colSpan={10} className="p-12 text-center text-slate-500">
                         <Loader2 className="w-8 h-8 animate-spin text-primary mx-auto mb-2" />
                         <span>Loading accounts registry...</span>
                       </td>
                     </tr>
                   ) : sortedUsers.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="p-12 text-center text-slate-500 italic">
+                      <td colSpan={10} className="p-12 text-center text-slate-500 italic">
                         No accounts matched the search criteria.
                       </td>
                     </tr>
@@ -826,6 +934,39 @@ export default function AdminPage() {
                                 Super Admin
                               </span>
                             )}
+                          </div>
+                        </td>
+
+                        {/* Approval Status Badge */}
+                        <td className="p-4 text-center">
+                          <div className="flex items-center justify-center">
+                            {(() => {
+                              const st = u.email === 'isaac.beeri@gmail.com' || u.is_admin === 1
+                                ? 'approved'
+                                : String(u.approval_status || 'approved').toLowerCase();
+                              if (st === 'pending') {
+                                return (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase border bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-300">
+                                    <Clock className="w-3 h-3" />
+                                    <span>Pending</span>
+                                  </span>
+                                );
+                              }
+                              if (st === 'blocked') {
+                                return (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase border bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400">
+                                    <Ban className="w-3 h-3" />
+                                    <span>Blocked</span>
+                                  </span>
+                                );
+                              }
+                              return (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase border bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400">
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  <span>Approved</span>
+                                </span>
+                              );
+                            })()}
                           </div>
                         </td>
 
@@ -945,6 +1086,32 @@ export default function AdminPage() {
                         </td>
  
                         <td className="p-4 text-right flex justify-end gap-1.5 items-center">
+                          {u.email !== 'isaac.beeri@gmail.com' && u.is_admin !== 1 && (
+                            <>
+                              {String(u.approval_status || 'approved').toLowerCase() !== 'approved' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateApproval(u.id, 'approved')}
+                                  className="px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-[10px] uppercase tracking-wide flex items-center gap-1 shadow-sm transition-all"
+                                  title="Approve user access"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                  <span>Approve</span>
+                                </button>
+                              )}
+                              {String(u.approval_status || 'approved').toLowerCase() !== 'blocked' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateApproval(u.id, 'blocked')}
+                                  className="px-2.5 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500 text-red-600 dark:text-red-400 hover:text-white border border-red-500/30 font-bold text-[10px] uppercase tracking-wide flex items-center gap-1 transition-all"
+                                  title="Block user access"
+                                >
+                                  <Ban className="w-3.5 h-3.5" />
+                                  <span>Block</span>
+                                </button>
+                              )}
+                            </>
+                          )}
                           <button
                             onClick={() => setResettingUser(u)}
                             disabled={u.email === 'isaac.beeri@gmail.com'}

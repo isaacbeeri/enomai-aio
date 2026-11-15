@@ -39,6 +39,14 @@ function checkIsAdmin(user) {
   if (e === 'isaac.beeri@gmail.com') return true;
   return user.is_admin === 1 || user.is_admin === '1' || user.is_admin === true;
 }
+
+function getEffectiveApprovalStatus(user) {
+  if (!user) return 'pending';
+  if (checkIsAdmin(user)) return 'approved';
+  const raw = String(user.approval_status || 'approved').toLowerCase().trim();
+  if (raw === 'blocked' || raw === 'pending' || raw === 'approved') return raw;
+  return 'approved';
+}
 const resetTokens = new Map(); // token -> { email, expires }
 
 // Token Similarity Check helper (Jaccard Similarity)
@@ -123,6 +131,21 @@ const authenticateUser = async (req, res, next) => {
       return res.status(401).json({ error: 'User not found' });
     }
 
+    const approvalStatus = getEffectiveApprovalStatus(user);
+    if (approvalStatus === 'blocked') {
+      return res.status(403).json({
+        error: 'Your account has been blocked by an administrator.',
+        approval_status: 'blocked'
+      });
+    }
+    if (approvalStatus !== 'approved') {
+      return res.status(403).json({
+        error: 'Your account is pending administrator approval.',
+        pending_approval: true,
+        approval_status: approvalStatus
+      });
+    }
+
     // Monthly Token Grant: Non-premium users get 1 extra token on the 1st of every month
     if (!user.is_premium) {
       const now = new Date();
@@ -200,12 +223,12 @@ router.post('/auth/register', async (req, res) => {
     const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
     const result = await dbRun(
-      `INSERT INTO users (username, email, password, tokens_remaining, is_premium, tokens_last_reset, mfa_secret, mfa_enabled, mfa_enforced, has_agreed_tc) 
-       VALUES (?, ?, ?, 5, 0, ?, ?, 0, 1, 1)`,
+      `INSERT INTO users (username, email, password, tokens_remaining, is_premium, tokens_last_reset, mfa_secret, mfa_enabled, mfa_enforced, has_agreed_tc, approval_status) 
+       VALUES (?, ?, ?, 5, 0, ?, ?, 0, 1, 1, 'pending')`,
       [cleanUsername, cleanEmail, hashedPassword, currentMonthStr, mfaSecret]
     );
 
-    await logUserAction(result.lastID, cleanEmail, 'REGISTER_MFA_PENDING', { email: cleanEmail, mfa_enforced: true });
+    await logUserAction(result.lastID, cleanEmail, 'REGISTER_MFA_PENDING', { email: cleanEmail, mfa_enforced: true, approval_status: 'pending' });
 
     res.status(200).json(buildMfaSetupPayload(result.lastID, cleanEmail, mfaSecret, cleanUsername));
   } catch (err) {
@@ -237,6 +260,35 @@ router.post('/auth/login', async (req, res) => {
 
     if (!user.password || typeof user.password !== 'string' || !(await bcrypt.compare(password, user.password))) {
       return res.status(400).json({ error: 'Incorrect password. Please try again or click "Forgot password?".' });
+    }
+
+    const approvalStatus = getEffectiveApprovalStatus(user);
+    if (approvalStatus === 'blocked') {
+      return res.status(403).json({
+        error: 'Your account has been blocked by an administrator. Please contact support for assistance.',
+        approval_status: 'blocked'
+      });
+    }
+    if (approvalStatus !== 'approved') {
+      if (user.mfa_enabled === 1) {
+        return res.status(403).json({
+          error: 'Your account is pending administrator approval. You will be able to sign in once approved.',
+          pending_approval: true,
+          approval_status: 'pending'
+        });
+      }
+      if (user.mfa_enforced === 1 || (user.oauth_provider && user.oauth_provider !== 'local')) {
+        const mfaSecret = (user.mfa_secret && user.mfa_secret.length >= 16) ? user.mfa_secret : generateMfaSecret();
+        if (user.mfa_secret !== mfaSecret || user.mfa_enforced !== 1) {
+          await dbRun('UPDATE users SET mfa_secret = ?, mfa_enabled = 0, mfa_enforced = 1 WHERE id = ?', [mfaSecret, user.id]);
+        }
+        return res.json(buildMfaSetupPayload(user.id, user.email, mfaSecret, user.username));
+      }
+      return res.status(403).json({
+        error: 'Your account is pending administrator approval.',
+        pending_approval: true,
+        approval_status: 'pending'
+      });
     }
 
     // Require MFA challenge for 2FA-enabled accounts, and enforce setup for new/reset accounts
@@ -362,8 +414,32 @@ router.post(['/auth/mfa/verify', '/auth/mfa/setup-verify'], async (req, res) => 
     // Enable and enforce MFA for user
     await dbRun('UPDATE users SET mfa_enabled = 1, mfa_enforced = 1 WHERE id = ?', [userId]);
 
+    const approvalStatus = getEffectiveApprovalStatus(user);
+    await logUserAction(user.id, user.email, 'REGISTER', { email: user.email, mfa_enabled: true, approval_status: approvalStatus });
+
+    if (approvalStatus === 'blocked') {
+      return res.status(403).json({
+        error: 'Your account has been blocked by an administrator.',
+        approval_status: 'blocked'
+      });
+    }
+    if (approvalStatus !== 'approved') {
+      return res.status(200).json({
+        pending_approval: true,
+        mfa_verified: true,
+        approval_status: 'pending',
+        email: user.email,
+        user: {
+          id: user.id,
+          email: user.email,
+          username: user.username,
+          approval_status: 'pending'
+        },
+        message: 'Microsoft/Google Authenticator 2FA is verified. Your account is pending administrator approval before you can sign in.'
+      });
+    }
+
     const token = jwt.sign({ id: user.id, email: user.email }, JWT_SECRET, { expiresIn: '7d' });
-    await logUserAction(user.id, user.email, 'REGISTER', { email: user.email, mfa_enabled: true });
     await logUserAction(user.id, user.email, 'LOGIN', { method: 'local', mfa_verified: true });
 
     res.json({ 
@@ -375,7 +451,8 @@ router.post(['/auth/mfa/verify', '/auth/mfa/setup-verify'], async (req, res) => 
         tokens_remaining: checkIsAdmin(user) ? 999999 : (user.tokens_remaining ?? 5), 
         is_premium: checkIsAdmin(user) ? 1 : (user.is_premium ?? 0),
         is_admin: checkIsAdmin(user) ? 1 : (user.is_admin ?? 0),
-        has_agreed_tc: user.has_agreed_tc
+        has_agreed_tc: user.has_agreed_tc,
+        approval_status: 'approved'
       } 
     });
   } catch (err) {
@@ -399,6 +476,21 @@ router.post('/auth/login-mfa', async (req, res) => {
     const isValid = verifyTotp(code, user.mfa_secret);
     if (!isValid) {
       return res.status(400).json({ error: 'Invalid authentication code. Please check your Authenticator app.' });
+    }
+
+    const approvalStatus = getEffectiveApprovalStatus(user);
+    if (approvalStatus === 'blocked') {
+      return res.status(403).json({
+        error: 'Your account has been blocked by an administrator.',
+        approval_status: 'blocked'
+      });
+    }
+    if (approvalStatus !== 'approved') {
+      return res.status(403).json({
+        error: 'Your account is pending administrator approval. You will be able to sign in once approved.',
+        pending_approval: true,
+        approval_status: 'pending'
+      });
     }
 
     const token = jwt.sign({ id: user.id, email: user.email }, JWT_SECRET, { expiresIn: '7d' });
@@ -445,6 +537,14 @@ router.post('/auth/oauth', async (req, res) => {
         user.username = usernamePrefix;
       }
 
+      const approvalStatus = getEffectiveApprovalStatus(user);
+      if (approvalStatus === 'blocked') {
+        return res.status(403).json({
+          error: 'Your account has been blocked by an administrator.',
+          approval_status: 'blocked'
+        });
+      }
+
       // Enforce MFA for existing OAuth users (regenerate secret if invalid/old)
       if (!user.mfa_secret || user.mfa_secret.length < 16 || user.mfa_enabled === 0) {
         const mfaSecret = (user.mfa_secret && user.mfa_secret.length >= 16) ? user.mfa_secret : generateMfaSecret();
@@ -452,6 +552,14 @@ router.post('/auth/oauth', async (req, res) => {
           await dbRun('UPDATE users SET mfa_secret = ?, mfa_enabled = 0, mfa_enforced = 1 WHERE id = ?', [mfaSecret, user.id]);
         }
         return res.json(buildMfaSetupPayload(user.id, user.email, mfaSecret, user.username));
+      }
+
+      if (approvalStatus !== 'approved') {
+        return res.status(403).json({
+          error: 'Your account is pending administrator approval. You will be able to sign in once approved.',
+          pending_approval: true,
+          approval_status: 'pending'
+        });
       }
 
       return res.json({ mfa_required: true, userId: user.id, email: user.email });
@@ -462,10 +570,12 @@ router.post('/auth/oauth', async (req, res) => {
       const usernamePrefix = email.split('@')[0] + '_' + Math.floor(Math.random() * 1000);
       
       const result = await dbRun(
-        `INSERT INTO users (username, email, password, oauth_provider, oauth_id, tokens_remaining, is_premium, tokens_last_reset, mfa_secret, mfa_enabled, mfa_enforced, has_agreed_tc) 
-         VALUES (?, ?, NULL, ?, ?, 5, 0, ?, ?, 0, 1, 0)`,
+        `INSERT INTO users (username, email, password, oauth_provider, oauth_id, tokens_remaining, is_premium, tokens_last_reset, mfa_secret, mfa_enabled, mfa_enforced, has_agreed_tc, approval_status) 
+         VALUES (?, ?, NULL, ?, ?, 5, 0, ?, ?, 0, 1, 0, 'pending')`,
         [usernamePrefix, email, oauth_provider, oauth_id, currentMonthStr, mfaSecret]
       );
+
+      await logUserAction(result.lastID, email, 'REGISTER_MFA_PENDING', { email, oauth_provider, mfa_enforced: true, approval_status: 'pending' });
       
       return res.json(buildMfaSetupPayload(result.lastID, email, mfaSecret, usernamePrefix));
     }
@@ -486,7 +596,8 @@ router.get('/auth/me', authenticateUser, (req, res) => {
       is_premium: isAdmin ? 1 : (req.user.is_premium ?? 0),
       is_admin: isAdmin ? 1 : (req.user.is_admin ?? 0),
       has_agreed_tc: req.user.has_agreed_tc,
-      hide_quick_start_guide: req.user.hide_quick_start_guide
+      hide_quick_start_guide: req.user.hide_quick_start_guide,
+      approval_status: getEffectiveApprovalStatus(req.user)
     }
   });
 });
@@ -2370,7 +2481,7 @@ router.get('/admin/users', authenticateUser, verifyAdmin, async (req, res) => {
   console.log('[ADMIN API] Listing all users.');
   try {
     const users = await dbAll(
-      `SELECT id, email, username, tokens_remaining, is_premium, has_agreed_tc, created_at, 
+      `SELECT id, email, username, tokens_remaining, is_premium, has_agreed_tc, oauth_provider, mfa_enabled, mfa_enforced, approval_status, created_at, 
        (SELECT MAX(timestamp) FROM audit_logs WHERE user_id = users.id) as last_activity 
        FROM users ORDER BY id ASC`
     );
@@ -2379,7 +2490,8 @@ router.get('/admin/users', authenticateUser, verifyAdmin, async (req, res) => {
       ...u,
       is_admin: checkIsAdmin(u) ? 1 : (u.is_admin ?? 0),
       is_premium: checkIsAdmin(u) ? 1 : (u.is_premium ?? 0),
-      tokens_remaining: checkIsAdmin(u) ? 999999 : (u.tokens_remaining ?? 5)
+      tokens_remaining: checkIsAdmin(u) ? 999999 : (u.tokens_remaining ?? 5),
+      approval_status: getEffectiveApprovalStatus(u)
     })));
   } catch (err) {
     console.error('[ADMIN API ERROR] Failed to list users:', err.message);
@@ -2403,8 +2515,8 @@ router.post('/admin/users/invite', authenticateUser, verifyAdmin, async (req, re
     
     // Insert new user
     const result = await dbRun(
-      `INSERT INTO users (username, email, tokens_remaining, is_premium, tokens_last_reset, mfa_secret, mfa_enabled, mfa_enforced, has_agreed_tc)
-       VALUES (?, ?, 5, 0, ?, ?, 0, 1, 0)`,
+      `INSERT INTO users (username, email, tokens_remaining, is_premium, tokens_last_reset, mfa_secret, mfa_enabled, mfa_enforced, has_agreed_tc, approval_status)
+       VALUES (?, ?, 5, 0, ?, ?, 0, 1, 0, 'approved')`,
       [usernamePrefix, email, currentMonthStr, mfaSecret]
     );
 
@@ -2456,6 +2568,43 @@ router.post('/admin/users/reset-auth', authenticateUser, verifyAdmin, async (req
     res.json({ 
       success: true, 
       message: `Successfully reset password for ${user.email}. Their 2FA has been disabled and they must register a new MFA key at next login.` 
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Admin: Approve / Block User Registration
+router.post('/admin/users/approval', authenticateUser, verifyAdmin, async (req, res) => {
+  const { userId, status } = req.body;
+  const cleanStatus = String(status || '').toLowerCase().trim();
+  if (!userId || !['approved', 'blocked', 'pending'].includes(cleanStatus)) {
+    return res.status(400).json({ error: 'Valid userId and status (approved, blocked, or pending) are required' });
+  }
+
+  try {
+    const targetUser = await dbGet('SELECT id, email, is_admin, approval_status FROM users WHERE id = ?', [userId]);
+    if (!targetUser) return res.status(404).json({ error: 'User not found' });
+
+    if (checkIsAdmin(targetUser)) {
+      return res.status(403).json({ error: 'Super Admin approval status cannot be modified.' });
+    }
+
+    const oldStatus = getEffectiveApprovalStatus(targetUser);
+    await dbRun('UPDATE users SET approval_status = ? WHERE id = ?', [cleanStatus, userId]);
+
+    await logUserAction(req.user.id, req.user.email, 'ADMIN_USER_APPROVAL', {
+      target_user_id: userId,
+      target_user_email: targetUser.email,
+      old_status: oldStatus,
+      new_status: cleanStatus
+    });
+
+    res.json({
+      success: true,
+      userId,
+      approval_status: cleanStatus,
+      message: `User ${targetUser.email} is now ${cleanStatus}.`
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -2534,6 +2683,8 @@ router.get('/admin/logs', authenticateUser, verifyAdmin, async (req, res) => {
 router.get('/admin/stats', authenticateUser, verifyAdmin, async (req, res) => {
   try {
     const userCount = await dbGet("SELECT COUNT(*) as count FROM users");
+    const pendingCount = await dbGet("SELECT COUNT(*) as count FROM users WHERE approval_status = 'pending'");
+    const blockedCount = await dbGet("SELECT COUNT(*) as count FROM users WHERE approval_status = 'blocked'");
     const premiumCount = await dbGet("SELECT COUNT(*) as count FROM users WHERE is_premium = 1");
     const tokenSum = await dbGet("SELECT SUM(tokens_remaining) as sum FROM users");
     const qaCount = await dbGet("SELECT COUNT(*) as count FROM qa_pairs");
@@ -2541,6 +2692,8 @@ router.get('/admin/stats', authenticateUser, verifyAdmin, async (req, res) => {
 
     res.json({
       total_users: userCount.count,
+      pending_users: pendingCount?.count || 0,
+      blocked_users: blockedCount?.count || 0,
       premium_users: premiumCount.count,
       total_tokens: tokenSum.sum || 0,
       total_qas: qaCount.count,
