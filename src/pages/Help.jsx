@@ -502,7 +502,7 @@ const DETAILED_FAQS = [
   {
     category: "Reports & Auditing",
     q: "How often should I run audits, and what is included in the PDF reports?",
-    a: "We recommend running GEO Journey audits weekly and immediately after major site releases or PR campaigns. The downloadable PDF reports are executive-ready, multi-page documents rendered with 100% UTF-8 Unicode support, complete with logo, KPI scorecards, entity graph grounding, crawler signals, multi-engine breakdown, and ready-to-deploy code solutions."
+    a: "We recommend running GEO Journey audits weekly and immediately after major site releases or PR campaigns. The downloadable PDF reports are English-standardized, executive-ready multi-page documents rendered with 100% UTF-8 Unicode support, featuring dual Enomai (top-left) and Client Brand (top-right) logos, honest KPI scorecards, 4-metric live Google Search (Serper) + Gemini probe telemetry (with any simulated fallback clearly marked), Brand/Legal readiness gates, and validated Schema.org JSON-LD."
   },
   {
     category: "Account & Tokens",
@@ -977,10 +977,10 @@ export default function HelpPage() {
 
               <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
                 <h4 className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-emerald-500" /> Citation Locking & Referral Checks
+                  <ShieldCheck className="w-4 h-4 text-emerald-500" /> Live Search-Grounded Probes & Brand/Legal Gates
                 </h4>
                 <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Each generated Q&A runs a simulated retrieval test verifying whether generative search engines cite your domain (<code>✓ Cites Domain</code>) or suggest a competitor (<code>⚡ GEO Opportunity</code>).
+                  Each Q&A is checked via live <strong>Google Search (Serper) + Gemini</strong> probes measuring four separate signals (<strong>Correct Company</strong>, <strong>Useful Answer</strong>, <strong>Brand Named</strong>, <strong>Domain Cited</strong>) with 3-way alerts (Competitor Alert, Wrong-Company Collision, Information Gap) — any fallback without live search is explicitly labeled <code>SIMULATED</code>. Cross-lingual condition checks, promo claim verification, and duplicate-intent detection gate which items enter <code>Schema.org FAQPage</code> JSON-LD.
                 </p>
               </div>
             </div>
@@ -1108,13 +1108,13 @@ export default function HelpPage() {
               <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
                 <div className="flex items-center gap-2 text-amber-500 font-bold">
                   <Download className="w-4 h-4" />
-                  <span>Q&A Compliance PDF</span>
+                  <span>AI Answer Readiness PDF</span>
                 </div>
                 <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Multi-page compliance document verifying citation locking, competitor referral alerts, multi-engine specifications, and Schema JSON-LD.
+                  English-standardized CMO/Brand/Legal audit with dual Enomai + Brand logos, Requested-vs-Delivered 9-language coverage, 4-metric Serper+Gemini probe tables with timestamps &amp; source links, and gated FAQPage JSON-LD.
                 </p>
                 <div className="font-mono text-[10px] text-slate-500 pt-1">
-                  <code>[domain]_qa_compliance_audit_[date].pdf</code>
+                  <code>Enomai_AI_Answer_Readiness_[domain].pdf</code>
                 </div>
               </div>
             </div>
