@@ -39,6 +39,7 @@ import {
 import { jsPDF } from 'jspdf';
 import CompanyLogo, { OrbitalAnalysisLogo, extractCleanDomain } from '../components/CompanyLogo';
 import { generateGeoJourneyPdf } from '../utils/geoJourneyPdf';
+import { appendDownloadTimestamp } from '../utils/pdfEngine';
 
 const getBase64Image = (imgUrl) => {
   return new Promise((resolve, reject) => {
@@ -217,7 +218,7 @@ export default function GEOJourney() {
     const dlUrl = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = dlUrl;
-    a.download = `${extractCleanDomain(domainHost) || 'site'}-llms.txt`;
+    a.download = appendDownloadTimestamp(`${extractCleanDomain(domainHost) || 'site'}-llms.txt`);
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -233,7 +234,7 @@ export default function GEOJourney() {
       extension = 'md';
     }
     const cleanTitle = String(title || 'geojourney_asset').toLowerCase().replace(/[^a-z0-9]+/g, '_');
-    const filename = `${cleanTitle}.${extension}`;
+    const filename = appendDownloadTimestamp(`${cleanTitle}.${extension}`);
     const blob = new Blob([String(content || '')], { type: 'text/plain;charset=utf-8' });
     const blobUrl = URL.createObjectURL(blob);
     const link = document.createElement('a');
