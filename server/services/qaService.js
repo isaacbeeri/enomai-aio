@@ -2,7 +2,7 @@ import { generateGeminiQA } from './geminiService.js';
 import { generateOpenAIQA } from './openaiService.js';
 import { generateClaudeQA, CLAUDE_FALLBACK_MODELS } from './claudeService.js';
 import { formatAiError } from './aiClients.js';
-import { detectLanguageMatch } from '../../src/utils/qaAuditAnalyzer.js';
+import { detectLanguageMatch } from '../utils/qaAuditAnalyzer.js';
 
 const SKIP_BOILERPLATE_RE = /(?:skip to (?:main |primary )?content|skip navigation|cookie policy|accept all cookies|דלג לתוכן|מדיניות עוגיות)/i;
 
