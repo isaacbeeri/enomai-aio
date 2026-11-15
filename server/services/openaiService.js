@@ -2,6 +2,7 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 import { createOpenAIClient } from './aiClients.js';
+import { getCandidateOpenAIModels } from './modelRegistry.js';
 import { geoResponseSchema, googleResponseSchema, qaResponseSchema, normalizeGoogleAuditResult } from './geminiService.js';
 
 const getOpenAI = () => createOpenAIClient(process.env.OPENAI_API_KEY);
@@ -48,8 +49,7 @@ export async function runOpenAIGeoAudit(url, companyName, crawlingIssues = [], l
 
   const strictSchema = makeSchemaStrict(geoResponseSchema);
 
-  const completion = await openai.chat.completions.create({
-    model: 'gpt-4o',
+  const completion = await createDynamicCompletion(openai, {
     messages: [
       { role: 'system', content: 'You are an expert GEO auditor applying the Gemini AI-Engine Evaluation Framework. Return strict JSON. Do NOT include example URLs from the analyzed website.' },
       { role: 'user', content: prompt }
@@ -66,7 +66,7 @@ export async function runOpenAIGeoAudit(url, companyName, crawlingIssues = [], l
   });
 
   const parsed = JSON.parse(completion.choices[0].message.content);
-  if (parsed && typeof parsed === 'object') parsed.__modelUsed = 'gpt-4o';
+  if (parsed && typeof parsed === 'object') parsed.__modelUsed = completion.model || 'openai-latest';
   return parsed;
 }
 
@@ -104,8 +104,7 @@ export async function validateQAPair(url, companyName, question, answer, evidenc
 
   const strictValidationSchema = makeSchemaStrict(validationSchema);
 
-  const completion = await openai.chat.completions.create({
-    model: 'gpt-4o-mini',
+  const completion = await createDynamicCompletion(openai, {
     messages: [
       { role: 'system', content: 'You are an expert Q&A validator. Evaluate the factual truth and domain correctness of the given Q&A.' },
       { role: 'user', content: prompt }
@@ -144,8 +143,7 @@ If it references other companies/sites and ignores "${companyName}", set is_refe
 
   const strictSchema = makeSchemaStrict(schema);
 
-  const completion = await openai.chat.completions.create({
-    model: 'gpt-4o-mini',
+  const completion = await createDynamicCompletion(openai, {
     messages: [
       { role: 'system', content: 'You are a simulated AI search engine providing realistic citations and referrals.' },
       { role: 'user', content: prompt }
@@ -215,8 +213,7 @@ export async function runOpenAIGoogleAudit(url, companyName, liveSignals = {}, c
 
   const strictSchema = makeSchemaStrict(googleResponseSchema);
 
-  const completion = await openai.chat.completions.create({
-    model: 'gpt-4o-mini',
+  const completion = await createDynamicCompletion(openai, {
     messages: [
       { role: 'system', content: 'You are an expert Google Search & AI Overview (AIO) ranking auditor. Evaluate all 10 Google parameters accurately based on the live crawled DOM signals and brand knowledge graph. Return strict JSON.' },
       { role: 'user', content: prompt }
@@ -282,8 +279,7 @@ export async function runOpenAICrossEngineAudit(engineName, url, companyName, cr
     }
   });
 
-  const completion = await openai.chat.completions.create({
-    model: 'gpt-4o-mini',
+  const completion = await createDynamicCompletion(openai, {
     messages: [
       { role: 'system', content: `You are simulating the exact retrieval and ranking scoring weights of ${engineName}. Return strict JSON.` },
       { role: 'user', content: prompt }
@@ -344,8 +340,7 @@ MANDATORY ACCURACY & DEPLOYABILITY RULES:
 
   const strictSchema = makeSchemaStrict(solutionSchema);
 
-  const completion = await openai.chat.completions.create({
-    model: 'gpt-4o',
+  const completion = await createDynamicCompletion(openai, {
     messages: [
       { role: 'system', content: 'You are an expert GEO/SEO engineer providing verified, zero-placeholder code remedies.' },
       { role: 'user', content: prompt }
@@ -409,8 +404,7 @@ export async function generateOpenAIQA(url, companyName, numQuestions, focusArea
 
   const strictSchema = makeSchemaStrict(qaResponseSchema);
 
-  const completion = await openai.chat.completions.create({
-    model: 'gpt-4o-mini',
+  const completion = await createDynamicCompletion(openai, {
     messages: [
       { role: 'system', content: 'You are an expert GEO (Generative Engine Optimization) strategist generating citable Q&A pairs. Return strict JSON.' },
       { role: 'user', content: prompt }

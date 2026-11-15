@@ -2,6 +2,7 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 import { GoogleGenerativeAI } from '@google/generative-ai';
+import { getCandidateGeminiModels, getCandidateOpenAIModels } from './modelRegistry.js';
 import { cleanApiKey, createOpenAIClient } from './aiClients.js';
 
 const getSerperKey = () => cleanApiKey(process.env.SERPER_API_KEY);
@@ -102,7 +103,7 @@ export async function simulateEngineSearch(engineName, query, snippets, targetUr
 
   if (geminiKey) {
     const genAI = new GoogleGenerativeAI(geminiKey);
-    const candidateModels = ['gemini-2.5-flash', 'gemini-2.5-pro'];
+    const candidateModels = await getCandidateGeminiModels();
 
     for (const modelName of candidateModels) {
       try {
@@ -171,7 +172,7 @@ export async function simulateEngineSearch(engineName, query, snippets, targetUr
   if (openaiKey) {
     const openai = createOpenAIClient(openaiKey);
     const completion = await openai.chat.completions.create({
-      model: 'gpt-4o-mini',
+      model: (await getCandidateOpenAIModels(undefined, 'fast'))[0],
       messages: [
         { role: 'system', content: 'You are an expert AI search simulator.' },
         { role: 'user', content: prompt }

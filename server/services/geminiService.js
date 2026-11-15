@@ -951,7 +951,10 @@ function safeParseJson(rawText) {
   }
 }
 
-async function generateContentWithGeminiFallback(genAI, config, prompt, fallbackModels = ['gemini-2.5-flash', 'gemini-2.5-pro']) {
+async function generateContentWithGeminiFallback(genAI, config, prompt, fallbackModels = null) {
+  if (!Array.isArray(fallbackModels) || fallbackModels.length === 0) {
+    fallbackModels = await getCandidateGeminiModels();
+  }
   let lastError = null;
   for (const modelName of fallbackModels) {
     try {
@@ -1015,7 +1018,7 @@ export async function runGeminiGeoAudit(url, companyName, crawlingIssues = [], l
   5. Do NOT include any fake or unverified URLs from ${url}. ONLY reference working, well-known external URLs (e.g., schema.org, wikidata.org, google documentation) if examples are needed.
   `;
 
-  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-2.5-pro']);
+  const result = await generateContentWithGeminiFallback(genAI, config, prompt);
   const parsed = safeParseJson(result.response.text());
   if (parsed && typeof parsed === 'object' && result.__modelUsed) {
     parsed.__modelUsed = result.__modelUsed;
@@ -1068,7 +1071,7 @@ export async function runGeminiGoogleAudit(url, companyName, liveSignals = {}, c
   - Provide a summary_insight summarizing the domain's standing in Google's modern algorithm.
   `;
 
-  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-2.5-pro']);
+  const result = await generateContentWithGeminiFallback(genAI, config, prompt);
   const parsed = safeParseJson(result.response.text());
   return normalizeGoogleAuditResult(parsed, url, companyName, liveSignals, crawlingIssues);
 }
@@ -1130,7 +1133,7 @@ export async function generateGeminiQA(url, companyName, numQuestions, focusArea
   - Return JSON matching the schema.
   `;
 
-  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-2.5-pro']);
+  const result = await generateContentWithGeminiFallback(genAI, config, prompt);
   const parsed = safeParseJson(result.response.text());
   const pairs = parsed.qa_pairs || [];
   if (result.__modelUsed) pairs.__modelUsed = result.__modelUsed;
@@ -1205,7 +1208,7 @@ Your output must be structured JSON matching the schema:
 - placement_instructions: Simple, bulleted instructions for immediate deployment.
 `;
 
-  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-2.5-pro']);
+  const result = await generateContentWithGeminiFallback(genAI, config, prompt);
   return safeParseJson(result.response.text());
 }
 
@@ -1239,7 +1242,7 @@ export async function validateGeminiQAPair(url, companyName, question, answer, e
   Answer: ${answer}${evidenceBlock}
   `;
 
-  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-2.5-pro']);
+  const result = await generateContentWithGeminiFallback(genAI, config, prompt);
   return safeParseJson(result.response.text());
 }
 
@@ -1269,7 +1272,7 @@ export async function checkEngineReferral(url, companyName, question) {
   If it references other companies/sites and ignores "${companyName}", set is_referring_target to false, list the referred entities, and generate an alert message explaining why the engine refers to competitors instead of "${companyName}".
   `;
 
-  const result = await generateContentWithGeminiFallback(genAI, config, prompt, ['gemini-2.5-flash', 'gemini-2.5-pro']);
+  const result = await generateContentWithGeminiFallback(genAI, config, prompt);
   return safeParseJson(result.response.text());
 }
 
@@ -1324,7 +1327,7 @@ Evaluate 4 separate facts and return strict JSON:
 }`;
       const result = await generateContentWithGeminiFallback(genAI, {
         generationConfig: { temperature: 0.1, responseMimeType: 'application/json' }
-      }, prompt, ['gemini-2.5-flash', 'gemini-2.5-pro']);
+      }, prompt);
       const parsed = safeParseJson(result.response.text());
       if (parsed?.response_excerpt) responseExcerpt = parsed.response_excerpt;
 
