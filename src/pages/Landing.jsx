@@ -9,6 +9,7 @@ import {
   Compass, 
   BrainCircuit, 
   Layers, 
+  Shield,
   ShieldCheck,
   Globe,
   Loader2,
@@ -293,9 +294,16 @@ export default function Landing() {
         throw new Error(data.error || 'MFA Setup verification failed');
       }
 
-      setMfaStep(null);
       setMfaCode('');
       setMfaSecret('');
+      if (data.pending_approval || !data.token) {
+        if (data.email || data.user?.email) {
+          setEmail(data.email || data.user.email);
+        }
+        setMfaStep('pending_approval');
+        return;
+      }
+      setMfaStep(null);
       rememberEmail(data.user?.email);
       login(data.token, data.user);
     } catch (err) {
@@ -418,6 +426,7 @@ export default function Landing() {
 
       const data = await res.json();
       if (!res.ok) {
+        setOauthPopup(null);
         throw new Error(data.error || 'OAuth authentication failed');
       }
 
@@ -649,6 +658,32 @@ export default function Landing() {
                     Cancel and Return to Sign In
                   </button>
                 </form>
+              </div>
+            ) : mfaStep === 'pending_approval' ? (
+              <div className="space-y-5 text-center">
+                <div className="mx-auto w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500">
+                  <Shield className="w-6 h-6" />
+                </div>
+                <div>
+                  <h3 className="text-xl font-black text-slate-900 dark:text-white mb-2">
+                    Pending Administrator Approval
+                  </h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    Your Microsoft / Google Authenticator 2FA has been verified{email ? ` for ${email}` : ''}. An administrator must approve your account in the Admin Cockpit before you can sign in.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMfaStep(null);
+                    setIsLogin(true);
+                    setError('');
+                  }}
+                  className="w-full bg-primary hover:bg-primary/95 text-white font-semibold text-sm py-2.5 rounded-xl transition-all shadow-lg shadow-primary/20 flex items-center justify-center gap-2"
+                >
+                  <span>Return to Sign In</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
               </div>
             ) : forgotMode === 'request' ? (
               <div className="space-y-6 text-left">
@@ -906,7 +941,7 @@ export default function Landing() {
                         </span>
                       </label>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                        Microsoft Authenticator or Google Authenticator 2FA is required to activate all new accounts.
+                        Microsoft Authenticator or Google Authenticator 2FA and administrator approval are required before new accounts can access the platform.
                       </p>
                     </>
                   )}
