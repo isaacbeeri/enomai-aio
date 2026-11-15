@@ -1140,6 +1140,7 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
       })(),
       runGeoJourneyEvidenceProbes({
         url,
+        ownedDomains: [url, meta?.canonical_url, meta?.run_provenance?.final_url].filter(Boolean),
         companyName: meta.company_name,
         title: meta.title,
         description: meta.description,

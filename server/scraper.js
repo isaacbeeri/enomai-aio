@@ -386,18 +386,23 @@ async function lookupWikidataEntity(searchTerms = [], candidateHosts = [], known
       const entData = await entRes.json();
       const entities = entData?.entities || {};
 
+      const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+      const brandTargets = baseTerms.map(norm).filter(Boolean);
+      let bestCandidate = null;
+
       for (const id of hits.map(h => h.id)) {
         const ent = entities[id];
         if (!ent) continue;
         const claims = ent.claims || {};
-        const officialUrls = getClaimStrings(claims, 'P856').map(normalizeHostValue).filter(Boolean);
+        const rawOfficialUrls = getClaimStrings(claims, 'P856');
+        const officialUrls = rawOfficialUrls.map(normalizeHostValue).filter(Boolean);
         const label = ent.labels?.en?.value || '';
+        const normLabel = norm(label);
         const description = (ent.descriptions?.en?.value || '').toLowerCase();
         const p31Qids = getClaimQids(claims, 'P31');
         const enwiki = ent.sitelinks?.enwiki?.title;
         const wikipediaUrl = enwiki ? `https://en.wikipedia.org/wiki/${encodeURIComponent(enwiki.replace(/ /g, '_'))}` : null;
 
-        // Require hard website domain match (P856) or corroborated official social handle from schema/site sameAs
         const hostMatches = officialUrls.some(u => cleanHosts.some(ch => hostsMatchStrict(u, ch)));
         const xMatch = getClaimStrings(claims, 'P2002').some(h => siteHandles.x.has(h.toLowerCase()));
         const ghMatch = getClaimStrings(claims, 'P2037').some(h => siteHandles.github.has(h.toLowerCase()));
@@ -406,26 +411,50 @@ async function lookupWikidataEntity(searchTerms = [], candidateHosts = [], known
         const fbMatch = getClaimStrings(claims, 'P2013').some(h => siteHandles.facebook.has(h.toLowerCase()));
         const socialMatches = xMatch || ghMatch || igMatch || liMatch || fbMatch;
 
-        // Disqualify generic concepts, disambiguations, or non-org artifacts unless official P856 domain explicitly matches
         const hasDisqualifiedClass = p31Qids.some(q => WIKIDATA_DISQUALIFIED_P31.has(q));
         const hasDisqualifiedDesc = WIKIDATA_CONCEPT_DISQUALIFIERS.test(description);
         if (!hostMatches && (hasDisqualifiedClass || hasDisqualifiedDesc)) {
           continue;
         }
 
-        // Reject if Wikidata item lists an unrelated P856 website that contradicts cleanHosts when only weak social match exists
         const conflictingOfficialSite = officialUrls.length > 0 && !hostMatches;
-        if (hostMatches || (socialMatches && !conflictingOfficialSite)) {
-          return {
+        if (!(hostMatches || (socialMatches && !conflictingOfficialSite))) {
+          continue;
+        }
+
+        let score = 0;
+        if (hostMatches) score += 60;
+        if (socialMatches && !conflictingOfficialSite) score += 25;
+        const exactLabelMatch = brandTargets.some(bt => bt && normLabel === bt);
+        const partialLabelMatch = !exactLabelMatch && brandTargets.some(bt => bt && (normLabel.includes(bt) || bt.includes(normLabel)));
+        if (exactLabelMatch) score += 40;
+        else if (partialLabelMatch) score += 15;
+        else if (brandTargets.length > 0) score -= 45; // Penalize sister/sub-brand mismatch (e.g. More4 vs Channel 4)
+
+        const hasRootP856 = rawOfficialUrls.some(u => /^https?:\/\/[^/]+\/?$/i.test(String(u || '').trim()));
+        if (hasRootP856 && hostMatches) score += 10;
+
+        if (score >= 45 && (!bestCandidate || score > bestCandidate.score)) {
+          const confidence = score >= 90 ? 'High' : (score >= 65 ? 'Medium' : 'Low');
+          const matchMethod = hostMatches
+            ? (exactLabelMatch ? 'official_website_p856+exact_label' : 'official_website_p856')
+            : 'official_social_handle';
+          bestCandidate = {
+            score,
             qid: id.toUpperCase(),
             wikidataUrl: `https://www.wikidata.org/wiki/${id.toUpperCase()}`,
             label,
             description,
             wikipediaUrl,
             officialUrls,
-            matchMethod: hostMatches ? 'official_website_p856' : 'sameas_social_identifier'
+            matchMethod,
+            confidence,
           };
         }
+      }
+
+      if (bestCandidate) {
+        return bestCandidate;
       }
     }
   } catch (err) {
@@ -1258,6 +1287,7 @@ async function _scrapeWebsiteMetaCore(url) {
     let wikidataQid = wikidataUrl ? (wikidataUrl.match(/Q\d+/i)?.[0]?.toUpperCase() || null) : null;
     let wikidataStatus = schemaWikidataUrl ? 'declared_in_schema' : 'unconfirmed';
     let wikidataMatchMethod = schemaWikidataUrl ? 'jsonld_sameas' : null;
+    let wikidataConfidence = schemaWikidataUrl ? 'High' : null;
     let wikipediaUrl = combinedSameAs.find(l => l.toLowerCase().includes('wikipedia.org')) || null;
 
     // Live Wikidata API lookup if not explicitly linked in JSON-LD sameAs
@@ -1270,6 +1300,7 @@ async function _scrapeWebsiteMetaCore(url) {
         wikidataUrl = wd.wikidataUrl;
         wikidataStatus = 'verified';
         wikidataMatchMethod = wd.matchMethod || 'official_website_p856';
+        wikidataConfidence = wd.confidence || 'Medium';
         if (!wikipediaUrl && wd.wikipediaUrl) {
           wikipediaUrl = wd.wikipediaUrl;
           combinedSameAs = dedupeSameAsLinks([...combinedSameAs, wd.wikipediaUrl], true).slice(0, 15);
@@ -1294,6 +1325,8 @@ async function _scrapeWebsiteMetaCore(url) {
         .map(normalizeCertificationLabel)
         .filter(Boolean),
       wikidata_url: wikidataUrl,
+      wikidata_match_basis: wikidataMatchMethod,
+      wikidata_confidence: wikidataConfidence,
       wikidata_qid: wikidataQid,
       wikidata_status: wikidataStatus,
       wikidata_match_method: wikidataMatchMethod,

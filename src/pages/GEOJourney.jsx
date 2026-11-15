@@ -135,6 +135,29 @@ export default function GEOJourney() {
   };
 
 
+  const handleExportEvidenceTrail = () => {
+    if (!result) return;
+    const domainHost = extractCleanDomain(url || result?.meta?.canonical_url || 'site');
+    const payload = {
+      exported_at: new Date().toISOString(),
+      requested_url: url,
+      canonical_url: result?.meta?.canonical_url || url,
+      company_name: result?.company_name || domainHost,
+      run_provenance: result?.run_provenance || result?.meta?.run_provenance || null,
+      evidence_summary: result?.evidence_summary || result?.meta?.evidence_summary || null,
+      evidence_probes: result?.evidence_probes || result?.meta?.evidence_probes || [],
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+    const dlUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = dlUrl;
+    a.download = appendDownloadTimestamp(`${domainHost || 'site'}_evidence_trail.json`);
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(dlUrl);
+  };
+
   const handleGenerateLlmsTxt = () => {
     if (!result || result.crawl_blocked) return;
     const signals = result.meta?.live_signals || {};
@@ -1788,6 +1811,13 @@ ${JSON.stringify(unifiedGraph, null, 2)}
               >
                 {downloadingPdf ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
                 <span>{downloadingPdf ? 'Generating Executive Report...' : 'Download Executive Report'}</span>
+              </button>
+              <button
+                onClick={handleExportEvidenceTrail}
+                className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs py-2 rounded-xl shadow-sm transition-all flex items-center justify-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export Full Evidence Trail (JSON)</span>
               </button>
               <button
                 onClick={handleGenerateLlmsTxt}

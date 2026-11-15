@@ -404,10 +404,15 @@ export const generateGeoJourneyPdf = async ({
     ],
   });
 
+  const evidenceSummary = result.evidence_summary || result.meta?.evidence_summary || null;
+  const ownedChecked = Array.isArray(evidenceSummary?.owned_domains_checked) && evidenceSummary.owned_domains_checked.length > 0
+    ? evidenceSummary.owned_domains_checked
+    : [...new Set([domain, cleanDomain(runProvenance.requested_url), cleanDomain(runProvenance.final_url)].filter(Boolean))];
+
   // --- 2. REAL AI ANSWER & CITATION EVIDENCE ---
   builder.drawSectionHeader(
     '2. AI Model Answer & Recall Evidence (Prompted vs. Unbranded)',
-    'Parametric model responses (not verified live web-search citations) — prompted recall separated from unbranded discovery'
+    `Parametric model responses (not live web-search citations) | Owned domains checked: ${ownedChecked.join(', ')}`
   );
 
   if (evidenceProbes.length > 0) {
@@ -467,15 +472,15 @@ export const generateGeoJourneyPdf = async ({
   builder.drawKpiGrid([
     {
       label: `GEO Score (${scopeLabel})`,
-      value: `${geoScore !== null ? `${geoScore}/100` : 'N/A'}`,
-      sub: 'Mean of 5 dimensions below',
-      color: builder.brandInkRgb,
+      value: isInconclusiveCrawl ? 'Inconclusive' : `${geoScore !== null ? `${geoScore}/100` : 'N/A'}`,
+      sub: isInconclusiveCrawl ? `Thin static DOM (${wordCount} words)` : 'Mean of 5 dimensions below',
+      color: isInconclusiveCrawl ? [180, 83, 9] : builder.brandInkRgb,
     },
     {
       label: 'HTML Signal Rating',
-      value: `${googleScore !== null ? `${googleScore}/100` : 'N/A'}`,
-      sub: 'Mean of 10 static HTML checks',
-      color: [15, 23, 42],
+      value: isInconclusiveCrawl ? 'Inconclusive' : `${googleScore !== null ? `${googleScore}/100` : 'N/A'}`,
+      sub: isInconclusiveCrawl ? 'Requires rendered fetch' : 'Mean of 10 static HTML checks',
+      color: isInconclusiveCrawl ? [180, 83, 9] : [15, 23, 42],
     },
     {
       label: 'Grounding Health',
@@ -485,9 +490,9 @@ export const generateGeoJourneyPdf = async ({
     },
     {
       label: 'AIO / Info Gain (HTML)',
-      value: `${aioScore !== null ? `${aioScore}%` : 'N/A'} / ${infoGainScore !== null ? `${infoGainScore}%` : 'N/A'}`,
-      sub: 'DOM structure heuristic (1 URL)',
-      color: [37, 99, 235],
+      value: isInconclusiveCrawl ? 'Inconclusive' : `${aioScore !== null ? `${aioScore}%` : 'N/A'} / ${infoGainScore !== null ? `${infoGainScore}%` : 'N/A'}`,
+      sub: isInconclusiveCrawl ? 'Static body unread (<50 words)' : 'DOM structure heuristic (1 URL)',
+      color: isInconclusiveCrawl ? [180, 83, 9] : [37, 99, 235],
     },
   ]);
 
@@ -514,15 +519,16 @@ export const generateGeoJourneyPdf = async ({
   });
 
   // --- 4. ENGINE PROVENANCE & TECHNICAL SIGNALS ---
+  const probeEnginesList = [...new Set(evidenceProbes.map((p) => p.engine).filter(Boolean))];
   builder.drawSectionHeader(
-    '4. Engine Provenance & Static HTML Signals',
-    'Exact reported engine status, model, and 10 static HTML checks (not AI search rankings)'
+    '4. Separate Engine Pipelines & Static HTML Signals',
+    `Scoring Audit Pipeline (below) vs. Audience Probe Pipeline (${probeEnginesList.length > 0 ? probeEnginesList.join(', ') : 'None'}) — separate runs`
   );
 
   builder.drawTable({
     columns: [
-      { label: 'AI Engine / Benchmark', width: 1.5 },
-      { label: 'Reported Status', width: 1.5 },
+      { label: 'Scoring Pipeline Engine', width: 1.5 },
+      { label: 'Scoring Status', width: 1.5 },
       { label: 'Model', width: 1.3 },
       { label: 'Avg Score', width: 0.9, align: 'center' },
       { label: 'Latency', width: 0.7, align: 'center' },
@@ -560,14 +566,19 @@ export const generateGeoJourneyPdf = async ({
     builder.drawTable({
       columns: [
         { label: 'Signal / Check (Static HTML)', width: 2.3 },
-        { label: 'Score', width: 0.7, align: 'center' },
-        { label: 'Observed Finding & Note', width: 2.8 },
+        { label: 'Score', width: 0.9, align: 'center' },
+        { label: 'Observed Finding & Note', width: 2.6 },
       ],
-      rows: googleParams.slice(0, 12).map((p) => [
-        { text: relabelStaticHtmlParamName(p.name || p.parameter || ''), bold: true },
-        { text: `${p.score ?? 'N/A'}/10`, bold: true },
-        { text: sanitizeCausalLanguage(p.explanation || p.reason || p.recommendation || '-') },
-      ]),
+      rows: googleParams.slice(0, 12).map((p) => {
+        const paramLabel = relabelStaticHtmlParamName(p.name || p.parameter || '');
+        const rawNote = sanitizeCausalLanguage(p.explanation || p.reason || p.recommendation || '-');
+        const suppressScore = isInconclusiveCrawl && !/entity|schema/i.test(paramLabel);
+        return [
+          { text: paramLabel, bold: true },
+          { text: suppressScore ? 'Inconclusive' : `${p.score ?? 'N/A'}/10`, bold: true, color: suppressScore ? [180, 83, 9] : [15, 23, 42] },
+          { text: suppressScore ? `Inconclusive (thin/JS DOM — ${wordCount} words read): ${rawNote}` : rawNote },
+        ];
+      }),
     });
   }
 
@@ -590,7 +601,9 @@ export const generateGeoJourneyPdf = async ({
       label: 'Wikidata Grounding',
       value: grounding.wikidata_url ? 'Matched' : 'Unlinked',
       valueSize: 12,
-      sub: grounding.wikidata_url || 'No QID found',
+      sub: grounding.wikidata_url
+        ? `${grounding.wikidata_url}${grounding.wikidata_confidence ? ` (${grounding.wikidata_confidence}: ${grounding.wikidata_match_basis || 'matched'})` : ''}`
+        : 'No QID found',
       color: grounding.wikidata_url ? [22, 163, 74] : [217, 119, 6],
     },
     {
@@ -649,15 +662,25 @@ export const generateGeoJourneyPdf = async ({
     : '';
 
   const ticketRows = [
-    [
-      'T-01',
-      canonicalUrl,
-      `${missingAlts} image(s) missing alt${altSampleText}; ${genericLinks} generic link(s)${linkSampleText} (Static HTML)`,
-      'Review each flagged image/link in context; add meaningful or empty alt="" (Web)',
-      'Medium',
-      'Re-crawl & manual review',
-      'Good Practice',
-    ],
+    isInconclusiveCrawl
+      ? [
+          'T-01',
+          canonicalUrl,
+          `Static HTML returned ${wordCount} visible words / 0 unread images (thin SPA shell)`,
+          'Re-test with rendered browser fetch before ticketing alt/link fixes (Web)',
+          'Verify',
+          'Rendered DOM snapshot',
+          'Inconclusive Crawl',
+        ]
+      : [
+          'T-01',
+          canonicalUrl,
+          `${missingAlts} image(s) missing alt${altSampleText}; ${genericLinks} generic link(s)${linkSampleText} (Static HTML)`,
+          'Review each flagged image/link in context; add meaningful or empty alt="" (Web)',
+          'Medium',
+          'Re-crawl & manual review',
+          'Good Practice',
+        ],
     [
       'T-02',
       `https://${domain}/robots.txt`,
@@ -704,15 +727,25 @@ export const generateGeoJourneyPdf = async ({
       code_content: sol?.code_content || param.example_snippet || '',
     });
   } else {
+    const seenRemedyKeys = new Set();
+    const seenExplanations = new Set();
     resolvedActions.forEach((item, idx) => {
       if (item && typeof item === 'object') {
         const keyName = item.parameterName || item.name || item.title;
+        const paramLabel = relabelStaticHtmlParamName(item.parameterName || item.category || 'GEO Parameter');
         const sol = solutions[item.id] || solutions[idx] || expandedFullDetails[item.id] || expandedFullDetails[keyName] || solutions[keyName] || null;
+        const expl = sanitizeCausalLanguage(sol?.description || item.explanation || item.recommendation || '');
+        const explSig = expl.toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 80);
+        if (seenRemedyKeys.has(paramLabel.toLowerCase()) || (explSig && seenExplanations.has(explSig))) {
+          return;
+        }
+        seenRemedyKeys.add(paramLabel.toLowerCase());
+        if (explSig) seenExplanations.add(explSig);
         detailedRemedies.push({
           title: item.title || item.action || keyName || `Priority Action #${idx + 1}`,
-          parameterName: relabelStaticHtmlParamName(item.parameterName || item.category || 'GEO Parameter'),
+          parameterName: paramLabel,
           score: item.score ?? null,
-          explanation: sanitizeCausalLanguage(sol?.description || item.explanation || item.recommendation || ''),
+          explanation: expl,
           steps: (sol?.implementation_steps || item.implementation_steps || []).map(sanitizeCausalLanguage),
           code_content: sol?.code_content || item.example_snippet || '',
         });

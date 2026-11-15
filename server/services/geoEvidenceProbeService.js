@@ -110,7 +110,7 @@ function parseJsonProbePayload(rawText) {
   };
 }
 
-function evaluateProbeOutcome({ rawPayload, taskObj, domain, brand, engineLabel, modelId }) {
+function evaluateProbeOutcome({ rawPayload, taskObj, domain, ownedDomains = [], brand, engineLabel, modelId }) {
   const parsed = parseJsonProbePayload(rawPayload);
   const answer = String(parsed?.answer_summary || parsed?.answer || rawPayload || '').replace(/\s+/g, ' ').trim();
   const explicitDomains = Array.isArray(parsed?.cited_domains)
@@ -119,18 +119,21 @@ function evaluateProbeOutcome({ rawPayload, taskObj, domain, brand, engineLabel,
   const textDomains = extractDomainsFromText(answer);
   const citedDomains = [...new Set([...explicitDomains, ...textDomains])].slice(0, 6);
 
+  const ownedList = [...new Set([domain, ...ownedDomains].map((d) => String(d || '').toLowerCase().replace(/^www\./, '').trim()).filter(Boolean))];
   const lowerAns = answer.toLowerCase();
   const brandLower = String(brand || '').toLowerCase();
   const brandMentioned = Boolean(
     (brandLower && lowerAns.includes(brandLower)) ||
-    (domain && lowerAns.includes(domain))
+    ownedList.some((od) => lowerAns.includes(od))
   );
   const ownedDomainCited = Boolean(
-    domain && citedDomains.some((d) => d === domain || d.endsWith(`.${domain}`) || domain.endsWith(`.${d}`))
+    ownedList.some((od) => citedDomains.some((d) => d === od || d.endsWith(`.${od}`) || od.endsWith(`.${d}`)))
   );
 
-  const looksRefusal = /\b(i do not have|i cannot browse|no real-time access|unable to verify|cannot confirm)\b/i.test(lowerAns);
-  const answerUseful = answer.length >= 45 && !looksRefusal ? 'Useful' : (answer.length > 0 ? 'Partial' : 'Not observed');
+  const looksRefusal = /\b(i do not have|i cannot browse|i cannot verify|no real-time access|unable to verify|cannot confirm|grammatically incoherent|does not correspond to)\b/i.test(lowerAns);
+  const answerUseful = !answer
+    ? 'Not observed'
+    : (looksRefusal ? 'Calibrated Refusal' : (answer.length >= 45 ? 'Useful' : 'Partial'));
   const entityCorrect = brandMentioned
     ? (looksRefusal ? 'Partial' : 'Observed')
     : (taskObj.expectBrand ? 'Not observed' : 'N/A (unbranded)');
@@ -243,6 +246,7 @@ async function probeWithClaude(tasks, apiKey) {
 
 export async function runGeoJourneyEvidenceProbes({
   url,
+  ownedDomains = [],
   companyName,
   title = '',
   description = '',
@@ -251,6 +255,7 @@ export async function runGeoJourneyEvidenceProbes({
   anthropicKey = process.env.ANTHROPIC_API_KEY,
 } = {}) {
   const domain = extractCleanDomain(url);
+  const ownedList = [...new Set([domain, ...ownedDomains].map((d) => extractCleanDomain(d)).filter(Boolean))];
   const brand = String(companyName || domain || '').trim();
   const tasks = buildGenericAudienceTasks({ url, companyName: brand, title, description });
 
@@ -261,9 +266,9 @@ export async function runGeoJourneyEvidenceProbes({
   ]);
 
   const probes = [
-    ...geminiRaw.map((r) => evaluateProbeOutcome({ rawPayload: r.raw, taskObj: r.taskObj, domain, brand, engineLabel: 'Google Gemini', modelId: r.modelId })),
-    ...openaiRaw.map((r) => evaluateProbeOutcome({ rawPayload: r.raw, taskObj: r.taskObj, domain, brand, engineLabel: 'OpenAI GPT', modelId: r.modelId })),
-    ...claudeRaw.map((r) => evaluateProbeOutcome({ rawPayload: r.raw, taskObj: r.taskObj, domain, brand, engineLabel: 'Anthropic Claude', modelId: r.modelId })),
+    ...geminiRaw.map((r) => evaluateProbeOutcome({ rawPayload: r.raw, taskObj: r.taskObj, domain, ownedDomains: ownedList, brand, engineLabel: 'Google Gemini', modelId: r.modelId })),
+    ...openaiRaw.map((r) => evaluateProbeOutcome({ rawPayload: r.raw, taskObj: r.taskObj, domain, ownedDomains: ownedList, brand, engineLabel: 'OpenAI GPT', modelId: r.modelId })),
+    ...claudeRaw.map((r) => evaluateProbeOutcome({ rawPayload: r.raw, taskObj: r.taskObj, domain, ownedDomains: ownedList, brand, engineLabel: 'Anthropic Claude', modelId: r.modelId })),
   ];
 
   const total = probes.length;
@@ -278,6 +283,7 @@ export async function runGeoJourneyEvidenceProbes({
       total_probes: total,
       tasks_count: tasks.length,
       engines_tested: enginesTested,
+      owned_domains_checked: ownedList,
       brand_mention_rate: total > 0 ? Math.round((brandMentions / total) * 100) : null,
       owned_citation_rate: total > 0 ? Math.round((ownedCitations / total) * 100) : null,
       useful_answer_rate: total > 0 ? Math.round((usefulAnswers / total) * 100) : null,
