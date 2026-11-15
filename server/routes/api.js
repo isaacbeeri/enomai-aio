@@ -1688,13 +1688,37 @@ router.get('/journey/brand-news', async (req, res) => {
     if (!resp.ok) return res.json({ items: [] });
     const xml = await resp.text();
     const items = [];
-    const itemRe = /<item>[\s\S]*?<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>[\s\S]*?(?:<source[^>]*>([\s\S]*?)<\/source>)?[\s\S]*?<\/item>/gi;
+    const decodeEntities = (s) => String(s || '')
+      .replace(/<!\[CDATA\[|\]\]>/g, '')
+      .replace(/<[^>]+>/g, '')
+      .replace(/&amp;/g, '&')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;|&apos;/g, "'")
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .trim();
+    const itemBlockRe = /<item>([\s\S]*?)<\/item>/gi;
     let m;
-    while ((m = itemRe.exec(xml)) !== null && items.length < 8) {
-      const title = String(m[1] || '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
-      const source = String(m[2] || '').replace(/<[^>]+>/g, '').trim();
+    while ((m = itemBlockRe.exec(xml)) !== null && items.length < 10) {
+      const block = m[1];
+      const title = decodeEntities((block.match(/<title>([\s\S]*?)<\/title>/i) || [])[1]);
+      const link = decodeEntities((block.match(/<link>([\s\S]*?)<\/link>/i) || [])[1]);
+      const source = decodeEntities((block.match(/<source[^>]*>([\s\S]*?)<\/source>/i) || [])[1]);
+      const pubRaw = decodeEntities((block.match(/<pubDate>([\s\S]*?)<\/pubDate>/i) || [])[1]);
+      let publishedAt = '';
+      if (pubRaw) {
+        const d = new Date(pubRaw);
+        if (!Number.isNaN(d.getTime())) {
+          publishedAt = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+        }
+      }
       if (title && !title.toLowerCase().includes('google news')) {
-        items.push({ title, source: source || 'News' });
+        items.push({
+          title,
+          source: source || 'Google News',
+          link: /^https?:\/\//i.test(link) ? link : '',
+          published_at: publishedAt,
+        });
       }
     }
     return res.json({ items });

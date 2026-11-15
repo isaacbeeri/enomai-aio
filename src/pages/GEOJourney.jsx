@@ -1478,18 +1478,21 @@ ${JSON.stringify(unifiedGraph, null, 2)}
           <div className="w-full mt-2 rounded-xl border border-slate-200/80 dark:border-slate-700/70 bg-slate-900/95 text-white overflow-hidden flex items-center shadow-md">
             <div className="px-3 py-2 bg-primary text-white text-[10px] font-extrabold uppercase tracking-wider shrink-0 flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-white animate-ping" />
-              Brand News
+              Google News
             </div>
-            <div className="relative flex-1 overflow-hidden py-2">
+            <div className="relative flex-1 overflow-hidden py-2 group">
               <style>{`
                 @keyframes enomaiTickerScroll {
                   0% { transform: translateX(0%); }
                   100% { transform: translateX(-50%); }
                 }
+                .enomai-ticker-track:hover {
+                  animation-play-state: paused !important;
+                }
               `}</style>
               <div
-                className="flex whitespace-nowrap text-xs font-medium text-slate-200"
-                style={{ animation: 'enomaiTickerScroll 34s linear infinite', width: 'max-content' }}
+                className="enomai-ticker-track flex whitespace-nowrap text-xs font-medium text-slate-200"
+                style={{ animation: 'enomaiTickerScroll 38s linear infinite', width: 'max-content' }}
               >
                 {(brandNews.length > 0
                   ? [...brandNews, ...brandNews]
@@ -1499,12 +1502,26 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                       { title: `Scanning ${extractCleanDomain(url) || 'target domain'} across live AI engines and static HTML...`, source: 'Enomai' },
                       { title: 'Evaluating entity grounding, Wikidata linkage, and audience recall probes...', source: 'Enomai' },
                     ]
-                ).map((item, idx) => (
-                  <span key={idx} className="inline-flex items-center gap-2 mx-6">
-                    <span className="text-primary font-bold">[{item.source || 'News'}]</span>
-                    <span>{item.title}</span>
-                  </span>
-                ))}
+                ).map((item, idx) => {
+                  const citeTag = item.published_at ? `${item.source || 'News'} • ${item.published_at}` : (item.source || 'News');
+                  return item.link ? (
+                    <a
+                      key={idx}
+                      href={item.link}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 mx-6 hover:text-white underline-offset-2 hover:underline transition-colors"
+                    >
+                      <span className="text-primary font-bold">[{citeTag}]</span>
+                      <span>{item.title}</span>
+                    </a>
+                  ) : (
+                    <span key={idx} className="inline-flex items-center gap-2 mx-6">
+                      <span className="text-primary font-bold">[{citeTag}]</span>
+                      <span>{item.title}</span>
+                    </span>
+                  );
+                })}
               </div>
             </div>
           </div>
