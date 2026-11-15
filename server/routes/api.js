@@ -1674,6 +1674,34 @@ ${JSON.stringify(knowsSchemaObj, null, 2)}
 });
 
 // Audit: Get History
+// Live Brand News Ticker for Journey Loading Screen
+router.get('/journey/brand-news', async (req, res) => {
+  const q = String(req.query.q || '').trim().slice(0, 80);
+  if (!q) return res.json({ items: [] });
+  try {
+    const rssUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-US&gl=US&ceid=US:en`;
+    const resp = await fetch(rssUrl, {
+      headers: { 'User-Agent': 'Enomai-GEO-NewsTicker/1.0' },
+      signal: AbortSignal.timeout(3500),
+    });
+    if (!resp.ok) return res.json({ items: [] });
+    const xml = await resp.text();
+    const items = [];
+    const itemRe = /<item>[\s\S]*?<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>[\s\S]*?(?:<source[^>]*>([\s\S]*?)<\/source>)?[\s\S]*?<\/item>/gi;
+    let m;
+    while ((m = itemRe.exec(xml)) !== null && items.length < 8) {
+      const title = String(m[1] || '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
+      const source = String(m[2] || '').replace(/<[^>]+>/g, '').trim();
+      if (title && !title.toLowerCase().includes('google news')) {
+        items.push({ title, source: source || 'News' });
+      }
+    }
+    return res.json({ items });
+  } catch {
+    return res.json({ items: [] });
+  }
+});
+
 router.get('/journey/history', authenticateUser, async (req, res) => {
   try {
     const journeys = await dbAll('SELECT * FROM analysis_history WHERE user_id = ? ORDER BY id DESC', [req.user.id]);
