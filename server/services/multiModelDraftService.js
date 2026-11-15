@@ -1,6 +1,7 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { cleanApiKey, createOpenAIClient } from './aiClients.js';
 import { getCandidateClaudeModels } from './claudeService.js';
+import { getCandidateGeminiModels, getCandidateOpenAIModels } from './modelRegistry.js';
 import dotenv from 'dotenv';
 dotenv.config();
 
@@ -134,15 +135,17 @@ Your task:
   const geminiKey = cleanApiKey(process.env.GEMINI_API_KEY);
   const openaiKey = cleanApiKey(process.env.OPENAI_API_KEY);
   const anthropicKey = cleanApiKey(process.env.ANTHROPIC_API_KEY);
-  const claudeModelIds = anthropicKey ? (await getCandidateClaudeModels(anthropicKey)).slice(0, 3) : [];
+  const [geminiModelIds, openaiModelIds, claudeModelIds] = await Promise.all([
+    geminiKey ? getCandidateGeminiModels(geminiKey, 'fast').then(m => m.slice(0, 2)) : Promise.resolve([]),
+    openaiKey ? getCandidateOpenAIModels(openaiKey, 'fast').then(m => m.slice(0, 2)) : Promise.resolve([]),
+    anthropicKey ? getCandidateClaudeModels(anthropicKey).then(m => m.slice(0, 3)) : Promise.resolve([]),
+  ]);
 
-  // Candidate models across providers in priority order
+  // Candidate models across all configured providers using latest discovered versions
   const candidates = [
-    { provider: 'gemini', model: 'gemini-2.5-flash', label: 'Google Gemini 2.5 Flash' },
-    { provider: 'gemini', model: 'gemini-2.5-pro', label: 'Google Gemini 2.5 Pro' },
-    { provider: 'openai', model: 'gpt-4o-mini', label: 'OpenAI GPT-4o Mini' },
-    { provider: 'openai', model: 'gpt-4o', label: 'OpenAI GPT-4o' },
-    ...claudeModelIds.map(id => ({ provider: 'anthropic', model: id, label: `Anthropic ${id}` }))
+    ...geminiModelIds.map(id => ({ provider: 'gemini', model: id, label: `Google ${id}` })),
+    ...openaiModelIds.map(id => ({ provider: 'openai', model: id, label: `OpenAI ${id}` })),
+    ...claudeModelIds.map(id => ({ provider: 'anthropic', model: id, label: `Anthropic ${id}` })),
   ];
 
   let genAI = null;

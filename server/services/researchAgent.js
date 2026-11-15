@@ -2,6 +2,7 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 import { GoogleGenerativeAI } from '@google/generative-ai';
+import { getCandidateGeminiModels, getCandidateOpenAIModels } from './modelRegistry.js';
 import { cleanApiKey, createOpenAIClient } from './aiClients.js';
 import { createClaudeMessage } from './claudeService.js';
 import { dbRun, dbAll } from '../db.js';
@@ -264,7 +265,7 @@ Return a strict JSON output matching this schema:
   if (geminiKey) {
     try {
       const genAI = new GoogleGenerativeAI(geminiKey);
-      const geminiModels = ['gemini-2.5-flash', 'gemini-2.5-pro'];
+      const geminiModels = await getCandidateGeminiModels();
       for (const modelName of geminiModels) {
         try {
           console.log(`[RESEARCH AGENT] Trying Gemini model ${modelName}...`);
@@ -306,7 +307,7 @@ Return a strict JSON output matching this schema:
   if (!parsedData && openaiKey) {
     try {
       const openai = createOpenAIClient(openaiKey);
-      const openaiModels = ['gpt-4o-mini', 'gpt-4o'];
+      const openaiModels = await getCandidateOpenAIModels();
       for (const modelName of openaiModels) {
         try {
           console.log(`[RESEARCH AGENT] Trying OpenAI model ${modelName}...`);
