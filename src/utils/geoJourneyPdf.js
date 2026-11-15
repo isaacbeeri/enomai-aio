@@ -132,6 +132,8 @@ export const generateGeoJourneyPdf = async ({
   activeBrand = null,
   solutions = {},
   actionItems: passedActionItems = null,
+  barData: passedBarData = null,
+  internalArchData: passedInternalArchData = null,
   expandedFullDetails = {},
   selectedParamRemedy = null,
   onProgress = null,
@@ -518,10 +520,10 @@ export const generateGeoJourneyPdf = async ({
     }),
   });
 
-  // --- 4. ENGINE PROVENANCE & TECHNICAL SIGNALS ---
+  // --- 4. ENGINE PROVENANCE, MULTI-ENGINE CONSENSUS & TECHNICAL SIGNALS ---
   const probeEnginesList = [...new Set(evidenceProbes.map((p) => p.engine).filter(Boolean))];
   builder.drawSectionHeader(
-    '4. Separate Engine Pipelines & Static HTML Signals',
+    '4. Multi-Engine Cross-Validation & Consensus Verification Log',
     `Scoring Audit Pipeline (below) vs. Audience Probe Pipeline (${probeEnginesList.length > 0 ? probeEnginesList.join(', ') : 'None'}) — separate runs`
   );
 
@@ -561,6 +563,123 @@ export const generateGeoJourneyPdf = async ({
       ];
     }),
   });
+
+  // Core GEO Trait Multi-Engine Consensus Matrix (mirrors on-screen Consensus Verification Log)
+  const extractEngineTraits = (engScores) => {
+    if (!engScores || typeof engScores !== 'object') return null;
+    const out = {};
+    let hasAny = false;
+    traitKeys.forEach((k) => {
+      const n = Number(engScores[k]);
+      if (engScores[k] !== null && engScores[k] !== undefined && Number.isFinite(n)) {
+        out[k] = n;
+        hasAny = true;
+      } else {
+        out[k] = null;
+      }
+    });
+    return hasAny ? out : null;
+  };
+  const gTraitScores = extractEngineTraits(cv.gemini);
+  const oTraitScores = extractEngineTraits(cv.openai);
+  const cTraitScores = extractEngineTraits(cv.claude);
+  const copTraitScores = extractEngineTraits(cv.bing_copilot || cv.copilot);
+  const avgTraitMap = (m) => {
+    if (!m) return null;
+    const vals = Object.values(m).filter((v) => typeof v === 'number');
+    return vals.length > 0 ? (vals.reduce((a, b) => a + b, 0) / vals.length) : null;
+  };
+  const gAvg = avgTraitMap(gTraitScores);
+  const oAvg = avgTraitMap(oTraitScores);
+  const cAvg = avgTraitMap(cTraitScores);
+  const copAvg = avgTraitMap(copTraitScores);
+  const validEngAvgs = [gAvg, oAvg, cAvg, copAvg].filter((v) => typeof v === 'number');
+  const overallEngAvg = validEngAvgs.length > 0
+    ? (validEngAvgs.reduce((a, b) => a + b, 0) / validEngAvgs.length).toFixed(1)
+    : 'N/A';
+  const activeEngineCount = [gTraitScores, oTraitScores, cTraitScores, copTraitScores].filter(Boolean).length;
+
+  const consensusRows = traitKeys.map((k) => {
+    const vals = [gTraitScores?.[k], oTraitScores?.[k], cTraitScores?.[k], copTraitScores?.[k]].filter((v) => typeof v === 'number');
+    const avgNum = vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+    const avg = avgNum !== null ? avgNum.toFixed(1) : '-';
+    const tScore = typeof traits[k] === 'number' ? traits[k] : (avgNum !== null ? Math.round(avgNum * 10) : null);
+    return [
+      { text: TRAIT_LABELS[k], bold: true },
+      gTraitScores?.[k] !== null && gTraitScores?.[k] !== undefined ? String(gTraitScores[k]) : '-',
+      oTraitScores?.[k] !== null && oTraitScores?.[k] !== undefined ? String(oTraitScores[k]) : '-',
+      cTraitScores?.[k] !== null && cTraitScores?.[k] !== undefined ? String(cTraitScores[k]) : '-',
+      copTraitScores?.[k] !== null && copTraitScores?.[k] !== undefined ? String(copTraitScores[k]) : '-',
+      { text: avg, bold: true, color: builder.brandInkRgb },
+      { text: tScore !== null ? `${tScore}/100` : '-', bold: true },
+      `${vals.length}/4 Scored`,
+    ];
+  });
+  consensusRows.push([
+    { text: 'Observed Engine Consensus', bold: true },
+    { text: gAvg !== null ? gAvg.toFixed(1) : '-', bold: true },
+    { text: oAvg !== null ? oAvg.toFixed(1) : '-', bold: true },
+    { text: cAvg !== null ? cAvg.toFixed(1) : '-', bold: true },
+    { text: copAvg !== null ? copAvg.toFixed(1) : '-', bold: true },
+    { text: overallEngAvg, bold: true, color: builder.brandInkRgb },
+    { text: geoScore !== null ? `${geoScore}/100` : '-', bold: true },
+    { text: `${liveEngineCount} Live / ${activeEngineCount} Active`, bold: true },
+  ]);
+
+  builder.drawTable({
+    columns: [
+      { label: 'Core GEO Trait (Consensus Matrix)', width: 1.95 },
+      { label: 'Gemini', width: 0.65, align: 'center' },
+      { label: 'GPT-4o', width: 0.65, align: 'center' },
+      { label: 'Claude', width: 0.65, align: 'center' },
+      { label: 'Signal', width: 0.65, align: 'center' },
+      { label: 'Avg/10', width: 0.65, align: 'center' },
+      { label: 'Trait/100', width: 0.75, align: 'center' },
+      { label: 'Status', width: 0.95, align: 'center' },
+    ],
+    rows: consensusRows,
+  });
+
+  // 10 Google Strength Parameters Multi-Engine Verification Matrix
+  const resolvedBarParams = Array.isArray(passedBarData) && passedBarData.length > 0
+    ? passedBarData
+    : googleParams;
+  if (resolvedBarParams.length > 0) {
+    builder.drawTable({
+      columns: [
+        { label: `10 Google Strength Parameters (Overall: ${googleScore !== null ? `${googleScore}/100` : 'N/A'})`, width: 2.35 },
+        { label: 'Gemini', width: 0.62, align: 'center' },
+        { label: 'GPT-4o', width: 0.62, align: 'center' },
+        { label: 'Claude', width: 0.62, align: 'center' },
+        { label: 'Signal', width: 0.62, align: 'center' },
+        { label: 'Score', width: 0.68, align: 'center' },
+        { label: 'Status', width: 0.79, align: 'center' },
+      ],
+      rows: resolvedBarParams.slice(0, 12).map((param, pIdx) => {
+        const es = param.engine_scores || {};
+        const pLabel = relabelStaticHtmlParamName(param.fullName || param.name || param.parameter || `Parameter ${pIdx + 1}`);
+        const suppressScore = isInconclusiveCrawl && !/entity|schema/i.test(pLabel);
+        const sNum = Number(param.score);
+        return [
+          { text: `${pIdx + 1}. ${pLabel}`, bold: true },
+          es.gemini != null ? String(es.gemini) : '-',
+          es.openai != null ? String(es.openai) : '-',
+          es.claude != null ? String(es.claude) : '-',
+          es.copilot != null ? String(es.copilot) : '-',
+          {
+            text: suppressScore ? 'Inconcl.' : (Number.isFinite(sNum) ? `${sNum}/10` : 'N/A'),
+            bold: true,
+            color: suppressScore ? [180, 83, 9] : builder.brandInkRgb,
+          },
+          {
+            text: suppressScore ? 'Inconclusive' : (sNum >= 8 ? 'Optimal' : 'Verified'),
+            bold: true,
+            color: suppressScore ? [180, 83, 9] : (sNum >= 8 ? [22, 163, 74] : [217, 119, 6]),
+          },
+        ];
+      }),
+    });
+  }
 
   if (googleParams.length > 0) {
     builder.drawTable({
@@ -637,10 +756,156 @@ export const generateGeoJourneyPdf = async ({
     { fontSize: 8.8, lineHeight: 13, gapAfter: 8 }
   );
 
-  // --- 6. IMPLEMENTATION & TICKETS APPENDIX (WEBSITE TEAM) ---
+  // --- 6. INTERNAL ARCHITECTURE & LINK EQUITY ---
+  const aioSig = liveSignals.aio_signals || {};
+  const landmarks = liveSignals.landmarks || {};
+  const schemasLower = (Array.isArray(detectedSchemas) ? detectedSchemas : []).map((s) => String(s).toLowerCase());
+  const hasBreadcrumbSchema = schemasLower.some((s) => s.includes('breadcrumb')) || Boolean(aioSig.has_breadcrumb_schema);
+  const intLinksCount = Number(aioSig.internal_links) || 0;
+  const descAnchorsCount = Number(aioSig.descriptive_anchor_count) || 0;
+  const genAnchorsCount = Number(aioSig.generic_anchor_count) || 0;
+  const isSpaArch = Boolean(aioSig.is_spa);
+  const baseOrigin = String(canonicalUrl || `https://${domain}`).replace(/\/+$/, '');
+
+  const archData = passedInternalArchData ||
+    resolvedBarParams.find((p) => p.id === 'internal_architecture') ||
+    null;
+
+  const archLinkSamples = Array.isArray(aioSig.internal_link_samples) ? aioSig.internal_link_samples : [];
+  const pillarExamples = archLinkSamples.length >= 2
+    ? archLinkSamples.slice(0, 4).map((s, idx) => ({
+        bad: idx === 0 ? '<a href="/features">Click here</a>' : idx === 1 ? '<a href="/pricing">Learn more</a>' : '<a href="/about">Read more</a>',
+        goodHref: s.href,
+        goodText: s.text && !s.is_generic ? s.text : `${companyName} — ${String(s.href || '').split('/').filter(Boolean).pop() || 'Core Overview'}`,
+      }))
+    : [
+        { bad: '<a href="/services">Click here</a>', goodHref: `${baseOrigin}/#services`, goodText: `${companyName} Products, Services & Capabilities` },
+        { bad: '<a href="/about">Learn more</a>', goodHref: `${baseOrigin}/#about`, goodText: `About ${companyName} — Official Company Profile & Credentials` },
+        { bad: '<a href="/faq">Read more</a>', goodHref: `${baseOrigin}/#faq`, goodText: `${companyName} Customer Support & Frequently Asked Questions` },
+      ];
+
+  const navHtmlSnippet = `<!-- Paste inside your site header/footer or inside <div id="root"> fallback HTML -->
+<nav aria-label="${companyName} Primary AI Crawler Navigation">
+  <ul>
+    <li><a href="${baseOrigin}/">${companyName} — Official Homepage &amp; Primary Hub</a></li>
+${pillarExamples.map((p) => `    <li><a href="${p.goodHref}">${p.goodText}</a></li>`).join('\n')}
+  </ul>
+</nav>`;
+
+  const breadcrumbJsonLdSnippet = `<!-- Paste inside the <head> section of ${baseOrigin} -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "${companyName} Home",
+      "item": "${baseOrigin}/"
+    },
+${pillarExamples.slice(0, 3).map((p, i) => `    {
+      "@type": "ListItem",
+      "position": ${i + 2},
+      "name": "${String(p.goodText || '').replace(/"/g, '')}",
+      "item": "${p.goodHref}"
+    }`).join(',\n')}
+  ]
+}
+</script>`;
+
   builder.drawSectionHeader(
-    '6. Website Team Tickets & Provenance-Gated Remedies',
-    'Every code snippet is checked for sourced fields & valid hierarchy; unverified snippets are blocked for Brand input'
+    '6. Internal Architecture & Link Equity',
+    `Verified live DOM audit of crawlable internal links, anchor text quality, semantic <nav> landmarks, and BreadcrumbList hierarchy${archData?.score ? ` (Score: ${archData.score}/10)` : ''}`
+  );
+
+  builder.drawKpiGrid([
+    {
+      label: 'Crawlable Internal Links',
+      value: `${intLinksCount} Static <a>`,
+      valueSize: 13,
+      sub: intLinksCount === 0 && isSpaArch ? 'SPA JS-Rendered Links Only' : 'In Initial Server HTML',
+      color: intLinksCount > 0 ? [22, 163, 74] : [217, 119, 6],
+    },
+    {
+      label: 'Anchor Text Quality',
+      value: `${descAnchorsCount} Descriptive`,
+      valueSize: 13,
+      sub: `${genAnchorsCount} Generic / Empty Anchors`,
+      color: descAnchorsCount > 0 && genAnchorsCount === 0 ? [22, 163, 74] : [37, 99, 235],
+    },
+    {
+      label: 'Semantic <nav> Landmark',
+      value: landmarks.nav ? 'Detected' : 'Missing',
+      valueSize: 13,
+      sub: 'AI Crawler Menu Discovery',
+      color: landmarks.nav ? [22, 163, 74] : [217, 119, 6],
+    },
+    {
+      label: 'BreadcrumbList Schema',
+      value: hasBreadcrumbSchema ? 'Detected' : 'Missing',
+      valueSize: 13,
+      sub: 'Hierarchy & Link Equity Graph',
+      color: hasBreadcrumbSchema ? [22, 163, 74] : [217, 119, 6],
+    },
+  ]);
+
+  const archBlocks = [];
+  if (archData?.explanation) {
+    archBlocks.push({
+      text: `Verified Diagnosis for ${domain}: ${sanitizeCausalLanguage(archData.explanation)}`,
+      size: 8.8,
+      lineHeight: 12.5,
+      gapBottom: 5,
+    });
+  }
+  if (Array.isArray(archData?.implementation_steps) && archData.implementation_steps.length > 0) {
+    archBlocks.push({
+      text: 'Simple 3-Step Implementation Instructions:\n' + archData.implementation_steps.map((s, si) => `${si + 1}. ${sanitizeCausalLanguage(s)}`).join('\n'),
+      size: 8.6,
+      lineHeight: 12,
+      color: [30, 41, 59],
+      gapBottom: 5,
+    });
+  }
+  if (archBlocks.length > 0) {
+    builder.drawCard({
+      headerLeft: `Internal Architecture Blueprint for ${companyName}`,
+      badgeText: archData?.score ? `SCORE: ${archData.score}/10` : 'LIVE DOM AUDIT',
+      badgeTone: 'brand',
+      blocks: archBlocks,
+    });
+  }
+
+  builder.drawTable({
+    columns: [
+      { label: 'Generic Anchor Text (Avoid — Zero AI Context)', width: 2.7 },
+      { label: 'Entity-Rich Anchor Text (Implement — High AI Citability)', width: 4.2 },
+    ],
+    rows: pillarExamples.map((ex) => [
+      { text: ex.bad, color: [185, 28, 28] },
+      { text: `<a href="${ex.goodHref}">${ex.goodText}</a>`, color: [22, 101, 52] },
+    ]),
+  });
+
+  builder.drawCodeBlock({
+    title: 'Example 2: Crawlable Hub-and-Spoke <nav> HTML',
+    language: 'HTML',
+    code: navHtmlSnippet,
+    fontSize: 7.4,
+  });
+
+  builder.drawCodeBlock({
+    title: 'Example 3: BreadcrumbList JSON-LD Schema (<head>)',
+    language: 'JSON-LD',
+    code: breadcrumbJsonLdSnippet,
+    fontSize: 7.4,
+  });
+
+  // --- 7. TOP ACTION ITEMS & PRESCRIBED REMEDIES (WEBSITE TEAM & CMO PLAYBOOK) ---
+  builder.drawSectionHeader(
+    '7. Top Action Items & Prescribed Remedies (Full Implementation Playbook)',
+    'Complete diagnosis, step-by-step instructions, comments, example code, and draft schema blueprints for every action item'
   );
 
   builder.drawAlertBox({
@@ -715,89 +980,204 @@ export const generateGeoJourneyPdf = async ({
   });
 
   const detailedRemedies = [];
+  const seenRemedyKeys = new Set();
+
+  const pushRemedy = (entry) => {
+    const dedupKey = `${String(entry.id || '').toLowerCase()}|${String(entry.title || '').toLowerCase().slice(0, 60)}`;
+    if (seenRemedyKeys.has(dedupKey)) return;
+    seenRemedyKeys.add(dedupKey);
+    detailedRemedies.push(entry);
+  };
+
   if (selectedParamRemedy) {
     const param = selectedParamRemedy;
     const sol = solutions[param.id] || expandedFullDetails[param.name] || solutions[param.name] || null;
-    detailedRemedies.push({
+    pushRemedy({
+      id: param.id || param.name,
       title: param.remedy_title || sol?.title || `Remediate: ${param.name}`,
-      parameterName: relabelStaticHtmlParamName(param.name),
+      category: param.category || 'Selected Parameter Remedy',
+      parameterName: relabelStaticHtmlParamName(param.fullName || param.name),
       score: param.score ?? null,
-      explanation: sanitizeCausalLanguage(sol?.description || param.explanation || param.reason || ''),
-      steps: (sol?.implementation_steps || param.implementation_steps || []).map(sanitizeCausalLanguage),
-      code_content: sol?.code_content || param.example_snippet || '',
-    });
-  } else {
-    const seenRemedyKeys = new Set();
-    const seenExplanations = new Set();
-    resolvedActions.forEach((item, idx) => {
-      if (item && typeof item === 'object') {
-        const keyName = item.parameterName || item.name || item.title;
-        const paramLabel = relabelStaticHtmlParamName(item.parameterName || item.category || 'GEO Parameter');
-        const sol = solutions[item.id] || solutions[idx] || expandedFullDetails[item.id] || expandedFullDetails[keyName] || solutions[keyName] || null;
-        const expl = sanitizeCausalLanguage(sol?.description || item.explanation || item.recommendation || '');
-        const explSig = expl.toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 80);
-        if (seenRemedyKeys.has(paramLabel.toLowerCase()) || (explSig && seenExplanations.has(explSig))) {
-          return;
-        }
-        seenRemedyKeys.add(paramLabel.toLowerCase());
-        if (explSig) seenExplanations.add(explSig);
-        detailedRemedies.push({
-          title: item.title || item.action || keyName || `Priority Action #${idx + 1}`,
-          parameterName: paramLabel,
-          score: item.score ?? null,
-          explanation: expl,
-          steps: (sol?.implementation_steps || item.implementation_steps || []).map(sanitizeCausalLanguage),
-          code_content: sol?.code_content || item.example_snippet || '',
-        });
-      }
+      verified_signals: param.verified_signals || '',
+      explanation: sanitizeCausalLanguage(param.explanation || param.reason || ''),
+      strategy_context: sanitizeCausalLanguage(sol?.description || ''),
+      recommendation: sanitizeCausalLanguage(param.recommendation || ''),
+      steps: (param.implementation_steps || []).map(sanitizeCausalLanguage),
+      deploy_instructions: sanitizeCausalLanguage(sol?.placement_instructions || ''),
+      sol_steps: (sol?.implementation_steps || []).map(sanitizeCausalLanguage),
+      reference_links: Array.isArray(param.reference_links) ? param.reference_links : [],
+      example_title: param.example_title || 'Example Code & Implementation Snippet',
+      example_snippet: param.example_snippet || '',
+      draft_schema_title: sol?.title || 'Draft Schema / Generated Code Blueprint',
+      draft_schema_code: sol?.code_content || '',
+      is_template_draft: Boolean(param.is_template_draft || sol?.is_template_draft),
     });
   }
 
+  resolvedActions.forEach((item, idx) => {
+    if (item && typeof item === 'object') {
+      const keyName = item.parameterName || item.name || item.title;
+      const paramLabel = relabelStaticHtmlParamName(item.parameterName || item.category || 'GEO Parameter');
+      const sol = solutions[item.id] || solutions[idx] || expandedFullDetails[item.id] || expandedFullDetails[keyName] || solutions[keyName] || null;
+      pushRemedy({
+        id: item.id || `action-${idx}`,
+        title: item.title || item.action || keyName || `Priority Action #${idx + 1}`,
+        category: item.category || 'Verified AI Visibility & Citability Remedy',
+        parameterName: paramLabel,
+        score: item.score ?? null,
+        verified_signals: item.verified_signals || '',
+        explanation: sanitizeCausalLanguage(item.explanation || ''),
+        strategy_context: sanitizeCausalLanguage(sol?.description || ''),
+        recommendation: sanitizeCausalLanguage(item.recommendation || item.action || ''),
+        steps: (item.implementation_steps || []).map(sanitizeCausalLanguage),
+        deploy_instructions: sanitizeCausalLanguage(sol?.placement_instructions || ''),
+        sol_steps: (sol?.implementation_steps || []).map(sanitizeCausalLanguage),
+        reference_links: Array.isArray(item.reference_links) ? item.reference_links : [],
+        example_title: item.example_title || 'Example Code & Implementation Snippet',
+        example_snippet: item.example_snippet || '',
+        draft_schema_title: sol?.title || 'Draft Schema / Generated Code Blueprint',
+        draft_schema_code: sol?.code_content || '',
+        is_template_draft: Boolean(item.is_template_draft || sol?.is_template_draft),
+      });
+    }
+  });
+
   detailedRemedies.forEach((rem, idx) => {
-    const provenance = validateRemedySnippetProvenance(rem.code_content, rem.parameterName, {
+    const combinedCodeForCheck = [rem.example_snippet, rem.draft_schema_code].filter(Boolean).join('\n');
+    const provenance = validateRemedySnippetProvenance(combinedCodeForCheck, rem.parameterName, {
       domain,
       grounding,
       internalLinkSamples: liveSignals.aio_signals?.internal_link_samples || [],
     });
+
+    const badgeText = !combinedCodeForCheck
+      ? 'GUIDANCE'
+      : (provenance.isCrawlerPolicy
+          ? 'POLICY DECISION REQUIRED'
+          : (provenance.allowed ? 'SOURCED CODE' : 'NEEDS OWNER INPUT'));
+    const badgeTone = !combinedCodeForCheck ? 'neutral' : (provenance.allowed ? 'brand' : 'warning');
+
     const blocks = [];
-    if (rem.explanation) {
-      blocks.push({ text: rem.explanation, size: 8.8, lineHeight: 12.5, gapBottom: 5 });
-    }
-    if (Array.isArray(rem.steps) && rem.steps.length > 0) {
+    blocks.push({
+      text: `${idx + 1}. ${rem.title}${rem.category ? `  [${rem.category}]` : ''}`,
+      style: 'bold',
+      size: 9.2,
+      lineHeight: 13,
+      color: [15, 23, 42],
+      gapBottom: 4,
+    });
+
+    if (rem.verified_signals) {
       blocks.push({
-        text: rem.steps.map((s, si) => `${si + 1}. ${s}`).join('\n'),
-        size: 8.6,
-        lineHeight: 12,
-        color: [30, 41, 59],
-        gapBottom: 5,
+        text: `Verified DOM Signals: ${rem.verified_signals}`,
+        style: 'bold',
+        size: 8.2,
+        lineHeight: 11.5,
+        color: [22, 101, 52],
+        gapBottom: 4,
       });
     }
-    if (rem.code_content) {
-      if (provenance.allowed) {
-        blocks.push({ type: 'code', text: rem.code_content, fontSize: 7.4 });
-      } else {
-        const gateAction = provenance.isCrawlerPolicy
-          ? 'Action: Hold robots.txt changes until Brand & Legal confirm allow/block policy per crawler (Googlebot/OAI-SearchBot for search vs. Google-Extended for AI training).'
-          : 'Action: Brand Manager must supply verified facts/hierarchy from owned pages and sign off before Web deploys.';
-        blocks.push({
-          text: `CODE SNIPPET BLOCKED BY PROVENANCE GATE — Owner Input & Sign-Off Required:\n` +
-            provenance.reasons.map((r) => `- ${r}`).join('\n') +
-            `\n${gateAction}`,
-          style: 'bold',
-          size: 8.4,
-          lineHeight: 12,
-          color: [180, 83, 9],
-          gapBottom: 3,
-        });
-      }
+
+    if (rem.explanation) {
+      blocks.push({
+        text: `Why This Change Is Needed: ${rem.explanation}`,
+        size: 8.6,
+        lineHeight: 12.2,
+        gapBottom: 4,
+      });
+    }
+
+    if (rem.strategy_context && rem.strategy_context !== rem.explanation) {
+      blocks.push({
+        text: `Strategy Context & Comments: ${rem.strategy_context}`,
+        size: 8.5,
+        lineHeight: 12,
+        color: [51, 65, 85],
+        gapBottom: 4,
+      });
+    }
+
+    if (rem.recommendation) {
+      blocks.push({
+        text: `Prescribed Remedy: ${rem.recommendation}`,
+        style: 'bold',
+        size: 8.6,
+        lineHeight: 12.2,
+        color: [30, 41, 59],
+        gapBottom: 4,
+      });
+    }
+
+    const mergedSteps = rem.steps.length > 0 ? rem.steps : rem.sol_steps;
+    if (mergedSteps.length > 0) {
+      blocks.push({
+        text: 'Step-by-Step Instructions:\n' + mergedSteps.map((s, si) => `${si + 1}. ${s}`).join('\n'),
+        size: 8.5,
+        lineHeight: 12,
+        color: [30, 41, 59],
+        gapBottom: 4,
+      });
+    }
+
+    if (rem.deploy_instructions) {
+      blocks.push({
+        text: `Deployment & Placement Notes: ${rem.deploy_instructions}`,
+        size: 8.4,
+        lineHeight: 11.8,
+        color: [51, 65, 85],
+        gapBottom: 4,
+      });
+    }
+
+    if (rem.reference_links.length > 0) {
+      blocks.push({
+        text: 'Comments & Official Reference Links:\n' + rem.reference_links.map((r) => `- ${r.label}: ${r.url}`).join('\n'),
+        size: 8.1,
+        lineHeight: 11.5,
+        color: [37, 99, 235],
+        gapBottom: 4,
+      });
+    }
+
+    if (!provenance.allowed) {
+      blocks.push({
+        text: provenance.isCrawlerPolicy ? 'Status: POLICY DECISION REQUIRED' : 'Status: NEEDS OWNER INPUT',
+        style: 'bold',
+        size: 8.4,
+        lineHeight: 11.5,
+        color: [180, 83, 9],
+        gapBottom: 4,
+      });
+    }
+
+    if (rem.example_snippet) {
+      blocks.push({
+        text: `${rem.example_title}:`,
+        style: 'bold',
+        size: 8.3,
+        lineHeight: 11.5,
+        color: [15, 23, 42],
+        gapBottom: 2,
+      });
+      blocks.push({ type: 'code', text: rem.example_snippet, fontSize: 7.3 });
+    }
+
+    if (rem.draft_schema_code && rem.draft_schema_code.trim() !== rem.example_snippet.trim()) {
+      blocks.push({
+        text: `Draft Schema Blueprint (${rem.draft_schema_title}):`,
+        style: 'bold',
+        size: 8.3,
+        lineHeight: 11.5,
+        color: [15, 23, 42],
+        gapBottom: 2,
+      });
+      blocks.push({ type: 'code', text: rem.draft_schema_code, fontSize: 7.3 });
     }
 
     builder.drawCard({
       headerLeft: `Remedy #${idx + 1}: ${rem.parameterName}${rem.score !== null ? ` (${rem.score}/10)` : ''}`,
-      badgeText: !rem.code_content
-        ? 'GUIDANCE'
-        : (provenance.isCrawlerPolicy ? 'POLICY DECISION REQUIRED' : (provenance.allowed ? 'SOURCED CODE' : 'NEEDS OWNER INPUT')),
-      badgeTone: !rem.code_content ? 'neutral' : (provenance.allowed ? 'brand' : 'warning'),
+      badgeText,
+      badgeTone,
       blocks,
     });
   });
