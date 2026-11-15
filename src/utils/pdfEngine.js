@@ -373,6 +373,92 @@ export function wrapMultilineText(doc, text, maxWidth) {
   return lines;
 }
 
+
+async function _blobToDataUrl(blob) {
+  if (typeof FileReader !== 'undefined') {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+  }
+  const buf = Buffer.from(await blob.arrayBuffer());
+  return `data:${blob.type || 'image/png'};base64,${buf.toString('base64')}`;
+}
+
+async function _rasterizeToPng(dataUrl) {
+  if (typeof Image === 'undefined' || typeof document === 'undefined') {
+    return { dataUrl, format: 'PNG', width: 120, height: 40 };
+  }
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const w = img.naturalWidth || 0;
+      const h = img.naturalHeight || 0;
+      if (w <= 0 || h <= 0) {
+        reject(new Error('Image has zero dimensions'));
+        return;
+      }
+      try {
+        const scale = Math.min(2, Math.max(1, 240 / Math.max(w, h)));
+        const cw = Math.max(1, Math.round(w * scale));
+        const ch = Math.max(1, Math.round(h * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = cw;
+        canvas.height = ch;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, cw, ch);
+        ctx.drawImage(img, 0, 0, cw, ch);
+        resolve({ dataUrl: canvas.toDataURL('image/png'), format: 'PNG', width: cw, height: ch });
+      } catch (err) {
+        reject(err);
+      }
+    };
+    img.onerror = () => reject(new Error('Failed to decode image'));
+    img.src = dataUrl;
+  });
+}
+
+async function _fetchLogoAsset(urlCandidates = []) {
+  for (const rawUrl of urlCandidates) {
+    if (!rawUrl) continue;
+    try {
+      const res = await fetch(rawUrl);
+      if (!res.ok) continue;
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (!ct.startsWith('image/') && !/\.(png|jpe?g|webp|svg|ico)(\?|$)/i.test(rawUrl)) continue;
+      const blob = await res.blob();
+      if (!blob || blob.size === 0) continue;
+      const rawDataUrl = await _blobToDataUrl(blob);
+      const rasterized = await _rasterizeToPng(rawDataUrl);
+      if (rasterized && rasterized.width > 0 && rasterized.height > 0) return rasterized;
+    } catch {}
+  }
+  return null;
+}
+
+export async function fetchLogoPairForPdf({ domain, brandLogoUrl = '' } = {}) {
+  const brandCandidates = [];
+  if (brandLogoUrl) {
+    if (/^https?:\/\//i.test(brandLogoUrl)) {
+      brandCandidates.push(`/api/proxy-image?url=${encodeURIComponent(brandLogoUrl)}`);
+    }
+    brandCandidates.push(brandLogoUrl);
+  }
+  if (domain) {
+    brandCandidates.push(`/api/proxy-image?url=${encodeURIComponent(`https://www.google.com/s2/favicons?domain=${domain}&sz=128`)}`);
+    brandCandidates.push(`/api/proxy-image?url=${encodeURIComponent(`https://${domain}/favicon.ico`)}`);
+  }
+  const [leftLogo, rightLogo] = await Promise.all([
+    _fetchLogoAsset(['/logo.png', '/images/logo.png', '/favicon.ico']),
+    _fetchLogoAsset(brandCandidates),
+  ]);
+  return { leftLogo, rightLogo };
+}
+
 export class PdfReportBuilder {
   constructor(fonts, options = {}) {
     this.doc = new jsPDF({ unit: 'pt', format: 'a4', compress: true });
