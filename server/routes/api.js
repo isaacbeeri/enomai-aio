@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { dbRun, dbAll, dbGet, deductTokenAtomic, refundTokenAtomic } from '../db.js';
 import { scrapeWebsiteMeta } from '../scraper.js';
+import { runGeoJourneyEvidenceProbes } from '../services/geoEvidenceProbeService.js';
 import { runGeminiGeoAudit, runGeminiGoogleAudit, normalizeGoogleAuditResult, CANONICAL_GOOGLE_PARAMETERS, generateGeminiQA, generateActionSolution, validateGeminiQAPair, checkEngineReferral,
   probeRealEngineReferral, resolveBrandProfileContext, resolveSafeSchemaOrgType } from '../services/geminiService.js';
 import { runOpenAIGeoAudit, runOpenAIGoogleAudit, runOpenAICrossEngineAudit, validateQAPair, checkOpenAIEngineReferral, generateOpenAIActionSolution } from '../services/openaiService.js';
@@ -1051,7 +1052,7 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
 
     // 2. Execute multi-engine audits concurrently with truthful telemetry tracking
     let googleAuditSource = 'dom_heuristic';
-    const [geminiAudit, rawGoogleAudit, openaiAudit, claudeAudit, copilotAudit] = await Promise.all([
+    const [geminiAudit, rawGoogleAudit, openaiAudit, claudeAudit, copilotAudit, evidenceResult] = await Promise.all([
       (async () => {
         const t0 = Date.now();
         if (!geminiKey) {
@@ -1136,7 +1137,19 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
         const out = await runSimulatedEngineAudit('DOM Signal Benchmark', url, meta.company_name, meta.crawling_issues, meta.live_signals);
         engineTelemetry.copilot = { status: 'heuristic_benchmark', label: 'DOM Signal Benchmark', model: out?.__modelUsed || 'dom-signal-benchmark', latency_ms: Date.now() - t0 };
         return out;
-      })()
+      })(),
+      runGeoJourneyEvidenceProbes({
+        url,
+        companyName: meta.company_name,
+        title: meta.title,
+        description: meta.description,
+        geminiKey,
+        openaiKey,
+        anthropicKey,
+      }).catch((err) => {
+        console.warn('Evidence probe execution skipped:', err.message);
+        return { evidence_probes: [], evidence_summary: { total_probes: 0, engines_tested: [] } };
+      })
     ]);
 
     // 3. Cross-validate Google 10-Parameter Strength across genuinely active engines only
@@ -1246,7 +1259,9 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
         JSON.stringify({
           ...(meta || {}),
           aio_readiness_score: aioScore,
-          information_gain_score: infoGainScore
+          information_gain_score: infoGainScore,
+          evidence_probes: evidenceResult?.evidence_probes || [],
+          evidence_summary: evidenceResult?.evidence_summary || null,
         }),
         JSON.stringify(engineTelemetry),
         'completed'
@@ -1310,7 +1325,9 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
       })(),
       competitive_insights: bestCompetitiveInsights,
       cross_validation: crossValidationData,
-      engine_telemetry: engineTelemetry
+      engine_telemetry: engineTelemetry,
+      evidence_probes: evidenceResult?.evidence_probes || [],
+      evidence_summary: evidenceResult?.evidence_summary || null,
     });
 
   } catch (err) {

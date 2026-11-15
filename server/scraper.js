@@ -1,5 +1,6 @@
 import * as cheerio from 'cheerio';
 import dns from 'node:dns/promises';
+import crypto from 'node:crypto';
 
 function getHostnameFromUrl(url) {
   try {
@@ -767,6 +768,7 @@ async function _scrapeWebsiteMetaCore(url) {
   let destinationHost = hostname;
   let wafDetected = null;
 
+  let fetchProvenance = null;
   for (const targetUrl of tryUrls) {
     for (const userAgent of USER_AGENTS) {
       try {
@@ -826,6 +828,15 @@ async function _scrapeWebsiteMetaCore(url) {
           response = res;
           html = text;
           wafDetected = null; // Clean HTML obtained!
+          fetchProvenance = {
+            requested_url: targetUrl,
+            final_url: res.url || targetUrl,
+            fetch_method: 'http_fetch',
+            user_agent: userAgent,
+            render_mode: 'static_html',
+            parser: 'cheerio',
+            captured_at: new Date().toISOString(),
+          };
           break;
         } else if (!response) {
           response = res;
@@ -1294,11 +1305,16 @@ async function _scrapeWebsiteMetaCore(url) {
 
     let imagesWithAlt = 0;
     let imagesWithoutAlt = 0;
+    const missingAltSamples = [];
     $('img').each((_, img) => {
       if ($(img).attr('alt')) {
         imagesWithAlt++;
       } else {
         imagesWithoutAlt++;
+        if (missingAltSamples.length < 8) {
+          const src = ($(img).attr('src') || $(img).attr('data-src') || '(inline/no src)').trim();
+          missingAltSamples.push(src.length > 90 ? src.slice(0, 87) + '...' : src);
+        }
       }
     });
 
@@ -1322,6 +1338,7 @@ async function _scrapeWebsiteMetaCore(url) {
     let descriptiveAnchorCount = 0;
     let genericAnchorCount = 0;
     const internalLinkSamples = [];
+    const genericAnchorSamples = [];
     const seenInternalHrefs = new Set();
     const GENERIC_ANCHOR_PATTERNS = /^(click here|read more|learn more|more|here|link|details|view|go|website|page|see more|discover)$/i;
 
@@ -1337,6 +1354,9 @@ async function _scrapeWebsiteMetaCore(url) {
         const isGeneric = !rawText || rawText.length < 3 || GENERIC_ANCHOR_PATTERNS.test(rawText);
         if (isGeneric) {
           genericAnchorCount++;
+          if (genericAnchorSamples.length < 8) {
+            genericAnchorSamples.push({ text: rawText || '(empty)', href: h });
+          }
         } else {
           descriptiveAnchorCount++;
         }
@@ -1378,6 +1398,7 @@ async function _scrapeWebsiteMetaCore(url) {
       external_links: externalLinksCount,
       descriptive_anchor_count: descriptiveAnchorCount,
       generic_anchor_count: genericAnchorCount,
+      generic_anchor_samples: genericAnchorSamples,
       internal_link_samples: internalLinkSamples,
       is_spa: isSpa,
       has_breadcrumb_schema: hasBreadcrumbSchema,
@@ -1395,9 +1416,21 @@ async function _scrapeWebsiteMetaCore(url) {
       detected_entities: extractedEntities.slice(0, 5), // Keep top 5 entities for context
       headings,
       landmarks,
-      images: { with_alt: imagesWithAlt, without_alt: imagesWithoutAlt },
+      images: { with_alt: imagesWithAlt, without_alt: imagesWithoutAlt, missing_alt_samples: missingAltSamples },
       aio_signals: aioSignals,
       content_snippet: cleanText
+    };
+    const contentHash = crypto.createHash('sha256').update(fullBodyText || html || '').digest('hex').slice(0, 12);
+    result.run_provenance = {
+      ...(fetchProvenance || {
+        requested_url: normalizedUrl,
+        final_url: result.canonical_url || normalizedUrl,
+        fetch_method: 'http_fetch',
+        render_mode: 'static_html',
+        parser: 'cheerio',
+        captured_at: new Date().toISOString(),
+      }),
+      content_hash: contentHash,
     };
     // -----------------------------------------
 
