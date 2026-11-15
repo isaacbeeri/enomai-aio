@@ -467,6 +467,9 @@ export function extractStructuredPassages($, pageUrl, companyName = '', maxPassa
 
   clone.find('h1, h2, h3, h4, p, li, blockquote, dt, dd').each((_, el) => {
     const tag = (el.tagName || el.name || '').toLowerCase();
+    if ((tag === 'li' || tag === 'blockquote' || tag === 'dd') && $(el).find('h1, h2, h3, h4, p, div').length > 0) {
+      return;
+    }
     const raw = $(el).text();
     const text = cleanExtractedText(raw);
     if (!text || text.length < 25 || text.length > 650) return;

@@ -161,7 +161,19 @@ If it references other companies/sites and ignores "${companyName}", set is_refe
     temperature: 0.2
   });
 
-  return JSON.parse(completion.choices[0].message.content);
+  const parsedSim = JSON.parse(completion.choices[0].message.content);
+  return {
+    ...parsedSim,
+    probe_mode: 'simulated',
+    is_simulated: true,
+    engine: 'OpenAI (Simulated - Not Live)',
+    probed_at: new Date().toISOString(),
+    prompt_used: question,
+    response_excerpt: parsedSim?.simulated_response || '',
+    cited_urls: [],
+    domain_cited: false,
+    brand_named: Boolean(parsedSim?.is_referring_target),
+  };
 }
 
 export async function runOpenAIGoogleAudit(url, companyName, liveSignals = {}, crawlingIssues = []) {

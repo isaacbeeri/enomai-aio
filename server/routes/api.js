@@ -4,7 +4,8 @@ import jwt from 'jsonwebtoken';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { dbRun, dbAll, dbGet, deductTokenAtomic, refundTokenAtomic } from '../db.js';
 import { scrapeWebsiteMeta } from '../scraper.js';
-import { runGeminiGeoAudit, runGeminiGoogleAudit, normalizeGoogleAuditResult, CANONICAL_GOOGLE_PARAMETERS, generateGeminiQA, generateActionSolution, validateGeminiQAPair, checkEngineReferral, resolveBrandProfileContext, resolveSafeSchemaOrgType } from '../services/geminiService.js';
+import { runGeminiGeoAudit, runGeminiGoogleAudit, normalizeGoogleAuditResult, CANONICAL_GOOGLE_PARAMETERS, generateGeminiQA, generateActionSolution, validateGeminiQAPair, checkEngineReferral,
+  probeRealEngineReferral, resolveBrandProfileContext, resolveSafeSchemaOrgType } from '../services/geminiService.js';
 import { runOpenAIGeoAudit, runOpenAIGoogleAudit, runOpenAICrossEngineAudit, validateQAPair, checkOpenAIEngineReferral, generateOpenAIActionSolution } from '../services/openaiService.js';
 import { generateMultiEngineQA, isProviderCreditOrAuthError } from '../services/qaService.js';
 import { runClaudeGeoAudit, runClaudeGoogleAudit, CLAUDE_FALLBACK_MODELS, createClaudeMessage } from '../services/claudeService.js';
@@ -2089,7 +2090,7 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
       const withinReferralBudget = idx < 12 && (Date.now() - referralStartTime < 22000);
       if (withinReferralBudget && cleanEnvKey('GEMINI_API_KEY') && !skippedProviders.has('gemini')) {
         try {
-          referral = await checkEngineReferral(url, meta.company_name, pair.question);
+          referral = await probeRealEngineReferral(url, meta.company_name, pair.question, fetchSearchSnippet);
         } catch (e) {
           if (isProviderCreditOrAuthError(e)) skippedProviders.add('gemini');
         }
@@ -3760,6 +3761,34 @@ router.get('/system/version', (req, res) => {
     server_boot_time: SERVER_BOOT_TIME,
     env: process.env.NODE_ENV || 'development'
   });
+});
+
+
+// Image Proxy for CORS-safe Brand Logo embedding in PDF reports
+router.get('/proxy-image', async (req, res) => {
+  try {
+    const rawUrl = String(req.query.url || '').trim();
+    if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) {
+      return res.status(400).json({ error: 'Valid http/https url required' });
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const imgRes = await fetch(rawUrl, {
+      signal: controller.signal,
+      headers: { 'User-Agent': 'Enomai-PDF-LogoFetcher/1.0' }
+    });
+    clearTimeout(timer);
+    if (!imgRes.ok) return res.status(502).end();
+    const contentType = imgRes.headers.get('content-type') || 'image/png';
+    if (!contentType.startsWith('image/')) return res.status(415).end();
+    const buf = Buffer.from(await imgRes.arrayBuffer());
+    if (buf.length > 2 * 1024 * 1024) return res.status(413).end();
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.send(buf);
+  } catch {
+    res.status(502).end();
+  }
 });
 
 export default router;

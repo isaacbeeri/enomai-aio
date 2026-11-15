@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth, useBrandTheme } from '../App';
 import { generateQaCompliancePdf } from '../utils/qaCompliancePdf';
+import { classifyQaItem, buildAndValidateFaqJsonLd } from '../utils/qaAuditAnalyzer';
 import { 
   BrainCircuit, 
   Plus, 
@@ -343,29 +344,18 @@ export default function GenerateQA() {
   };
 
   const getVerifiedQas = (list) => (Array.isArray(list) ? list : []).filter(
-    q => q.validated === true || q.validated === 1
+    (q, idx) => classifyQaItem(q, idx).editorialApproval === 'ready'
   );
 
   const handleExportSchema = () => {
-    const verifiedQas = getVerifiedQas(qas);
-    if (verifiedQas.length === 0) {
-      setError('FAQPage JSON-LD export requires at least one verified or site-grounded Q&A pair. Extractive or unverified drafts are excluded from schema output.');
+    const readyQas = getVerifiedQas(qas);
+    const schemaCheck = buildAndValidateFaqJsonLd(readyQas);
+    if (!schemaCheck.valid) {
+      setError('FAQPage JSON-LD export requires at least one publish-ready Q&A pair (grounded, language-verified, and without brand/legal edit flags).');
       return;
     }
-    const faqSchema = {
-      "@context": "https://schema.org",
-      "@type": "FAQPage",
-      "mainEntity": verifiedQas.map(q => ({
-        "@type": "Question",
-        "name": q.question,
-        "acceptedAnswer": {
-          "@type": "Answer",
-          "text": q.answer
-        }
-      }))
-    };
 
-    const blob = new Blob([JSON.stringify(faqSchema, null, 2)], { type: 'application/json' });
+    const blob = new Blob([schemaCheck.jsonString], { type: 'application/json' });
     const blobUrl = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = blobUrl;
@@ -394,6 +384,7 @@ export default function GenerateQA() {
       await generateQaCompliancePdf({
         url: effectiveUrl,
         companyName: effectiveCompany,
+        brandLogoUrl: targetLogo || activeBrand?.logo_url || '',
         qas,
         user,
         brandColor: activeBrand?.primary_color || '#7c3aed',

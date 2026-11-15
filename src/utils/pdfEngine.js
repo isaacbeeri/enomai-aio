@@ -457,7 +457,7 @@ export class PdfReportBuilder {
     drawLtrLineWithInlineRtl(this.doc, line, x, y);
   }
 
-  drawBanner({ eyebrow = 'ENOMAI INTELLIGENCE', title, domain, rightKicker = '', badges = [], metaLines = [] }) {
+  drawBanner({ eyebrow = 'ENOMAI INTELLIGENCE', title, domain, rightKicker = '', badges = [], metaLines = [], leftLogo = null, rightLogo = null }) {
     const cleanTitle = sanitizePdfText(title);
     const cleanDomain = sanitizePdfText(domain || '');
     const cleanEyebrow = sanitizePdfText(eyebrow);
@@ -468,10 +468,12 @@ export class PdfReportBuilder {
     const domainLines = cleanDomain ? wrapMultilineText(this.doc, cleanDomain, this.contentWidth - 36) : [];
     const extraLines = metaLines.filter(Boolean).map((m) => sanitizePdfText(m));
 
+    const hasLogos = Boolean(leftLogo?.dataUrl || rightLogo?.dataUrl);
+    const logoRowHeight = hasLogos ? 28 : 0;
     const badgeRowHeight = badges.length > 0 ? 22 : 0;
     const boxHeight = Math.max(
       96,
-      28 + titleLines.length * 21 + domainLines.length * 14 + extraLines.length * 13 + badgeRowHeight + 18
+      28 + logoRowHeight + titleLines.length * 21 + domainLines.length * 14 + extraLines.length * 13 + badgeRowHeight + 18
     );
 
     this.ensureSpace(boxHeight + 14);
@@ -482,7 +484,31 @@ export class PdfReportBuilder {
     this.doc.setFillColor(this.brandRgb[0], this.brandRgb[1], this.brandRgb[2]);
     this.doc.roundedRect(this.marginX, startY, 6, boxHeight, 3, 3, 'F');
 
-    let cy = startY + 22;
+    let cy = startY + 14;
+    if (hasLogos) {
+      const maxLogoH = 22;
+      if (leftLogo?.dataUrl) {
+        try {
+          const lw = Math.min(96, Math.max(18, (leftLogo.width || maxLogoH) * (maxLogoH / (leftLogo.height || maxLogoH))));
+          this.doc.setFillColor(255, 255, 255);
+          this.doc.roundedRect(this.marginX + 16, cy - 2, lw + 8, maxLogoH + 4, 4, 4, 'F');
+          this.doc.addImage(leftLogo.dataUrl, leftLogo.format || 'PNG', this.marginX + 20, cy, lw, maxLogoH, undefined, 'FAST');
+        } catch {}
+      }
+      if (rightLogo?.dataUrl) {
+        try {
+          const rw = Math.min(96, Math.max(18, (rightLogo.width || maxLogoH) * (maxLogoH / (rightLogo.height || maxLogoH))));
+          const rx = this.marginX + this.contentWidth - 16 - rw - 8;
+          this.doc.setFillColor(255, 255, 255);
+          this.doc.roundedRect(rx, cy - 2, rw + 8, maxLogoH + 4, 4, 4, 'F');
+          this.doc.addImage(rightLogo.dataUrl, rightLogo.format || 'PNG', rx + 4, cy, rw, maxLogoH, undefined, 'FAST');
+        } catch {}
+      }
+      cy += maxLogoH + 14;
+    } else {
+      cy = startY + 22;
+    }
+
     this.applyFont('Arimo', 'bold', 8, this.brandMutedRgb);
     this.doc.text(cleanEyebrow.toUpperCase(), this.marginX + 18, cy);
 

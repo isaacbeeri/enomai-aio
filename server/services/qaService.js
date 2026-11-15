@@ -2,6 +2,7 @@ import { generateGeminiQA } from './geminiService.js';
 import { generateOpenAIQA } from './openaiService.js';
 import { generateClaudeQA, CLAUDE_FALLBACK_MODELS } from './claudeService.js';
 import { formatAiError } from './aiClients.js';
+import { detectLanguageMatch } from '../../src/utils/qaAuditAnalyzer.js';
 
 const SKIP_BOILERPLATE_RE = /(?:skip to (?:main |primary )?content|skip navigation|cookie policy|accept all cookies|דלג לתוכן|מדיניות עוגיות)/i;
 
@@ -183,17 +184,8 @@ function findBestSupportingPassage(answerText, llmSourceQuote, evidencePassages,
   return null;
 }
 
-const SCRIPT_CHECKERS = {
-  hebrew: /[֐-׿]/,
-  arabic: /[؀-ۿ]/,
-  japanese: /[぀-ヿ一-龯]/,
-  mandarin: /[一-龯]/
-};
-
 function matchesRequestedScript(text, language) {
-  const checker = SCRIPT_CHECKERS[String(language || '').toLowerCase()];
-  if (!checker) return true;
-  return checker.test(String(text || ''));
+  return detectLanguageMatch(text, language).ok;
 }
 
 function findPassageForQuestion(targetQ, evidencePassages, usedIndices) {
@@ -250,7 +242,9 @@ function buildExtractiveDrafts({ url, companyName, count, language, evidencePass
       category: 'Custom Query Draft (Unverified)',
       search_intent: 'informational',
       keywords: tokenizeKeywords(`${tq} ${p.text}`).slice(0, 4).join(', ') || brand,
-      language: language || 'english',
+      language: matchesRequestedScript(p.text, language) ? (language || 'english') : (detectLanguageMatch(p.text, 'hebrew').ok ? 'hebrew' : 'english'),
+      requested_language: language || 'english',
+      language_generation_failed: !matchesRequestedScript(p.text, language),
       ai_provider: p.sourceType === 'search' ? 'search_extractive_draft' : 'extractive_dom_draft',
       source_url: p.url || url,
       source_quote: p.text,
@@ -289,7 +283,9 @@ function buildExtractiveDrafts({ url, companyName, count, language, evidencePass
       category: p.sourceType === 'search' ? 'Search Citation Draft' : 'Site Evidence Draft',
       search_intent: 'informational',
       keywords: tokenizeKeywords(p.text).slice(0, 4).join(', ') || brand,
-      language: language || 'english',
+      language: matchesRequestedScript(p.text, language) ? (language || 'english') : (detectLanguageMatch(p.text, 'hebrew').ok ? 'hebrew' : 'english'),
+      requested_language: language || 'english',
+      language_generation_failed: !matchesRequestedScript(p.text, language),
       ai_provider: p.sourceType === 'search' ? 'search_extractive_draft' : 'extractive_dom_draft',
       source_url: p.url || url,
       source_quote: p.text,
