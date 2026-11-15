@@ -98,6 +98,14 @@ function formatProbeTimestamp(ts) {
   }
 }
 
+function trimAtWordBoundary(str, maxLen = 110) {
+  const s = String(str || '').trim();
+  if (s.length <= maxLen) return s;
+  const cut = s.slice(0, maxLen);
+  const lastSpace = cut.lastIndexOf(' ');
+  return (lastSpace > maxLen * 0.5 ? cut.slice(0, lastSpace) : cut) + '...';
+}
+
 function formatAlertLabel(alertType) {
   if (alertType === 'competitor_alert') return 'Competitor Alert';
   if (alertType === 'wrong_company') return 'Wrong-Company Collision';
@@ -360,6 +368,10 @@ export const generateQaCompliancePdf = async ({
         PROMO_TERMS_UNVERIFIED: 'UNVERIFIED PROMO',
         MISSING_ENTITY: 'ENTITY MISSING',
         QUOTE_IS_QUESTION: 'WEAK EVIDENCE',
+        THIN_EVIDENCE_QUOTE: 'THIN EVIDENCE',
+        EPHEMERAL_NEWS_OR_SENSITIVE: 'EDITORIAL REVIEW',
+        TIME_SENSITIVE_CLAIM: 'NEEDS DATE / CHECK',
+        PROBE_ENTITY_COLLISION: 'ENTITY COLLISION',
         DUPLICATE_INTENT: 'OVERLAP / DUP',
         ABSENCE_CLAIM: 'ROUTE TO GAPS',
       };
@@ -518,7 +530,7 @@ export const generateQaCompliancePdf = async ({
       const yn = (val) => (val ? { text: 'Yes', bold: true, color: [21, 128, 61] } : { text: 'No', color: [185, 28, 28] });
       const alertLabel = formatAlertLabel(obs.alertType);
       const links = obs.citedUrls.length > 0 ? obs.citedUrls.slice(0, 2).join(', ') : (obs.referredEntities.slice(0, 2).join(', ') || 'None');
-      const queryLine = `${String(obs.promptUsed || q.question || '').slice(0, 48)} (${formatProbeTimestamp(obs.probedAt)})`;
+      const queryLine = `${trimAtWordBoundary(obs.promptUsed || q.question || '', 95)} (${formatProbeTimestamp(obs.probedAt)})`;
       return [
         queryLine,
         yn(obs.correctCompany),
@@ -618,7 +630,7 @@ export const generateQaCompliancePdf = async ({
 
       if (obs.isEvaluated && (obs.responseExcerpt || obs.citedUrls.length > 0)) {
         const prefix = obs.isSimulated ? 'Simulated Probe (NOT LIVE)' : `Live Probe (${obs.engine || 'Google Search + Gemini'}, ${formatProbeTimestamp(obs.probedAt)})`;
-        const queryInfo = obs.promptUsed ? `Query: "${String(obs.promptUsed).slice(0, 90)}" | ` : '';
+        const queryInfo = obs.promptUsed ? `Query: "${String(obs.promptUsed)}" | ` : '';
         const linksInfo = obs.citedUrls.length > 0 ? ` | Links: ${obs.citedUrls.slice(0, 3).join(', ')}` : '';
         blocks.push({
           text: `${prefix}: ${queryInfo}"${String(obs.responseExcerpt || '').slice(0, 200)}"${linksInfo}`,

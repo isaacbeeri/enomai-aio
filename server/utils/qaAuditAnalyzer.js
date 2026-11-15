@@ -461,6 +461,53 @@ export function parseEngineObservation(qa) {
   };
 }
 
+
+const CRIME_TRAGEDY_RE = /\b(?:killed|died|death|murder|rape|raped|arrested|police pursuit|crash|tragic|fatal|verdict|guilty|sentenced|assault|shooting|stabbing|tragischen vorfall|ums leben kamen|festgenommen|polizeiverfolgungsunfall|incident tragique|course-poursuite|décédés|arrêtées|overleden|dood van|neergestoken|aangehouden)\b|נהרג|נעצר|נרצח/i;
+const PERSONAL_HEALTH_RE = /\b(?:cervical cancer|cancer diagnosis|cancer treatment|baarmoederhalskanker|hysterectomy|chemotherapy|tumor|diagnosed with)\b/i;
+const LIVE_MATCH_RE = /\b(?:free-kick|freistoß|half-time|full-time|leads against|führte|scored against)\b/i;
+const TEMPORAL_RE = /\b(?:recently|lately|latest|recent|currently|right now|today|this week|this month|kürzlich|neuesten|aktuell|récemment|dernières|actuellement|onlangs|recentelijk|laatste|לאחרונה|כיום|העדכני ביותר)\b/i;
+const CONCRETE_DATE_RE = /\b20\d{2}\b|\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2}\b/i;
+
+export function checkEvidenceSufficiency(answer, sourceQuote) {
+  const src = String(sourceQuote || '').trim();
+  const ans = String(answer || '').trim();
+  if (!src || !ans) return { ok: true, reason: null };
+  const srcWords = src.split(/\s+/).filter(Boolean).length;
+  const ansWords = ans.split(/\s+/).filter(Boolean).length;
+  const isCjkNoSpace = /[\u3040-\u30FF\u4E00-\u9FFF]/.test(src) && srcWords <= 2;
+  const isThin = isCjkNoSpace ? (src.length < 24 && ans.length > src.length * 2.5) : (srcWords < 8 && ansWords >= 18 && ansWords > srcWords * 2.5);
+  if (isThin) {
+    return {
+      ok: false,
+      reason: 'Evidence quote is a brief headline/teaser and does not substantiate all claims in the answer — anchor to a fuller passage',
+    };
+  }
+  return { ok: true, reason: null };
+}
+
+export function checkEditorialSuitability(question, answer, sourceQuote) {
+  const combined = `${question || ''} ${answer || ''} ${sourceQuote || ''}`;
+  if (CRIME_TRAGEDY_RE.test(combined) || PERSONAL_HEALTH_RE.test(combined) || LIVE_MATCH_RE.test(combined)) {
+    return {
+      ok: false,
+      reason: 'Ephemeral news, crime/tragedy, personal health, or live-event item — unsuitable for evergreen FAQPage schema without editorial approval',
+    };
+  }
+  return { ok: true, reason: null };
+}
+
+export function checkTemporalCurrency(question, answer) {
+  const q = String(question || '');
+  const a = String(answer || '');
+  if (TEMPORAL_RE.test(`${q} ${a}`) && !CONCRETE_DATE_RE.test(a)) {
+    return {
+      ok: false,
+      reason: 'Contains undated time-sensitive phrasing (e.g. "recent/latest/currently") — add a concrete date or verify currency before publishing',
+    };
+  }
+  return { ok: true, reason: null };
+}
+
 export function classifyQaItem(qa, index = 0) {
   const provider = String(qa?.ai_provider || '');
   const groundingStatus = qa?.grounding_status || (qa?.source_quote ? 'site_grounded' : 'draft');
@@ -480,6 +527,9 @@ export function classifyQaItem(qa, index = 0) {
   const entityCheck = checkEntityPreservation(qa?.question, qa?.answer, qa?.source_quote);
   const conditionCheck = checkMaterialConditionsPreservation(qa?.answer, qa?.source_quote, qa?.language);
   const promoCheck = checkPromotionalClaimGate(qa?.answer, qa?.source_quote);
+  const evidenceCheck = checkEvidenceSufficiency(qa?.answer, qa?.source_quote);
+  const editorialCheck = checkEditorialSuitability(qa?.question, qa?.answer, qa?.source_quote);
+  const temporalCheck = checkTemporalCurrency(qa?.question, qa?.answer);
   const quoteIsQuestion = /\?\s*["”']?$/.test(String(qa?.source_quote || '').trim());
   const engineObs = parseEngineObservation(qa);
 
@@ -546,6 +596,38 @@ export function classifyQaItem(qa, index = 0) {
       severity: 'edit',
       owner: 'Content',
       message: 'Evidence quote is a heading question rather than the answering passage — anchor to the actual answer text',
+    });
+  }
+  if (!evidenceCheck.ok) {
+    issues.push({
+      code: 'THIN_EVIDENCE_QUOTE',
+      severity: 'edit',
+      owner: 'Content',
+      message: evidenceCheck.reason,
+    });
+  }
+  if (!editorialCheck.ok) {
+    issues.push({
+      code: 'EPHEMERAL_NEWS_OR_SENSITIVE',
+      severity: 'edit',
+      owner: 'Editorial / PR',
+      message: editorialCheck.reason,
+    });
+  }
+  if (!temporalCheck.ok) {
+    issues.push({
+      code: 'TIME_SENSITIVE_CLAIM',
+      severity: 'edit',
+      owner: 'Editorial',
+      message: temporalCheck.reason,
+    });
+  }
+  if (engineObs.isEvaluated && !engineObs.isSimulated && engineObs.alertType === 'wrong_company') {
+    issues.push({
+      code: 'PROBE_ENTITY_COLLISION',
+      severity: 'edit',
+      owner: 'SEO / Brand',
+      message: 'Live search probe triggered a Wrong-Company collision — disambiguate the question with explicit brand/context before publishing',
     });
   }
 
