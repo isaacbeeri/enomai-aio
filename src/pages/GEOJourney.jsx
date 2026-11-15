@@ -148,83 +148,6 @@ export default function GEOJourney() {
       const cut = cleaned.slice(0, maxLen);
       const lastPeriod = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '));
     
-  useEffect(() => {
-    if (!preparingSolutions || !result || result.crawl_blocked || result.crawl_status === 'blocked') {
-      return;
-    }
-    let cancelled = false;
-    const runAllSolutions = async () => {
-      const total = actionItems.length;
-      if (total === 0) {
-        if (!cancelled) {
-          setPreparingSolutions(false);
-          setCrawlingStage('');
-          setActiveEngine('');
-        }
-        return;
-      }
-
-      const token = localStorage.getItem('geo_token');
-      const targetUrl = result.meta?.canonical_url || result.meta?.company_url || url;
-      const targetCompany = result.company_name || result.meta?.company_name || 'Brand';
-      const targetLogo = logoUrl || result.meta?.logo_url || activeBrand?.logo_url || '';
-      let done = 0;
-
-      setCrawlingStage(`Preparing Code & Schema Fixes (0/${total})...`);
-      setActiveEngine('Code & Schema Fix Generator');
-
-      let cursor = 0;
-      const concurrency = Math.min(3, total);
-      const worker = async () => {
-        while (!cancelled) {
-          const idx = cursor++;
-          if (idx >= total) break;
-          const item = actionItems[idx];
-          const itemKey = (item && item.id) ? item.id : idx;
-          const paramKey = item?.paramId ? `aio-param-${item.paramId}` : itemKey;
-          const actionText = typeof item === 'string' ? item : (item.action || item.recommendation || item.title || '');
-          try {
-            const res = await fetch('/api/journey/generate-solution', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-              signal: AbortSignal.timeout(25000),
-              body: JSON.stringify({
-                actionItem: actionText,
-                url: targetUrl,
-                companyName: targetCompany,
-                canonicalUrl: targetUrl,
-                logoUrl: targetLogo,
-                entityGrounding: result.meta?.live_signals?.entity_grounding,
-                detectedEntities: result.meta?.live_signals?.detected_entities,
-              }),
-            });
-            const data = await res.json();
-            if (res.ok && !cancelled) {
-              setSolutions(prev => ({ ...prev, [itemKey]: data, [idx]: data }));
-              setExpandedFullDetails(prev => ({ ...prev, [itemKey]: true, [paramKey]: true, [idx]: true }));
-            }
-          } catch (err) {
-            console.warn('Auto-solution generation skipped for item', itemKey, err?.message || err);
-          } finally {
-            done += 1;
-            if (!cancelled) {
-              setCrawlingStage(`Preparing Code & Schema Fixes (${done}/${total})...`);
-            }
-          }
-        }
-      };
-
-      await Promise.all(Array.from({ length: concurrency }, () => worker()));
-      if (!cancelled) {
-        setPreparingSolutions(false);
-        setCrawlingStage('');
-        setActiveEngine('');
-      }
-    };
-
-    runAllSolutions();
-    return () => { cancelled = true; };
-  }, [preparingSolutions, result]);
 
   return (lastPeriod > maxLen * 0.45 ? cut.slice(0, lastPeriod + 1) : cut.replace(/\s+\S*$/, ''));
     };
@@ -1338,6 +1261,84 @@ ${JSON.stringify(unifiedGraph, null, 2)}
     if (found) return found;
     return buildVerifiedBlueprint('internal_architecture');
   }, [result, barData, buildVerifiedBlueprint]);
+
+  useEffect(() => {
+    if (!preparingSolutions || !result || result.crawl_blocked || result.crawl_status === 'blocked') {
+      return;
+    }
+    let cancelled = false;
+    const runAllSolutions = async () => {
+      const total = actionItems.length;
+      if (total === 0) {
+        if (!cancelled) {
+          setPreparingSolutions(false);
+          setCrawlingStage('');
+          setActiveEngine('');
+        }
+        return;
+      }
+
+      const token = localStorage.getItem('geo_token');
+      const targetUrl = result.meta?.canonical_url || result.meta?.company_url || url;
+      const targetCompany = result.company_name || result.meta?.company_name || 'Brand';
+      const targetLogo = logoUrl || result.meta?.logo_url || activeBrand?.logo_url || '';
+      let done = 0;
+
+      setCrawlingStage(`Preparing Code & Schema Fixes (0/${total})...`);
+      setActiveEngine('Code & Schema Fix Generator');
+
+      let cursor = 0;
+      const concurrency = Math.min(3, total);
+      const worker = async () => {
+        while (!cancelled) {
+          const idx = cursor++;
+          if (idx >= total) break;
+          const item = actionItems[idx];
+          const itemKey = (item && item.id) ? item.id : idx;
+          const paramKey = item?.paramId ? `aio-param-${item.paramId}` : itemKey;
+          const actionText = typeof item === 'string' ? item : (item.action || item.recommendation || item.title || '');
+          try {
+            const res = await fetch('/api/journey/generate-solution', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+              signal: AbortSignal.timeout(25000),
+              body: JSON.stringify({
+                actionItem: actionText,
+                url: targetUrl,
+                companyName: targetCompany,
+                canonicalUrl: targetUrl,
+                logoUrl: targetLogo,
+                entityGrounding: result.meta?.live_signals?.entity_grounding,
+                detectedEntities: result.meta?.live_signals?.detected_entities,
+              }),
+            });
+            const data = await res.json();
+            if (res.ok && !cancelled) {
+              setSolutions(prev => ({ ...prev, [itemKey]: data, [idx]: data }));
+              setExpandedFullDetails(prev => ({ ...prev, [itemKey]: true, [paramKey]: true, [idx]: true }));
+            }
+          } catch (err) {
+            console.warn('Auto-solution generation skipped for item', itemKey, err?.message || err);
+          } finally {
+            done += 1;
+            if (!cancelled) {
+              setCrawlingStage(`Preparing Code & Schema Fixes (${done}/${total})...`);
+            }
+          }
+        }
+      };
+
+      await Promise.all(Array.from({ length: concurrency }, () => worker()));
+      if (!cancelled) {
+        setPreparingSolutions(false);
+        setCrawlingStage('');
+        setActiveEngine('');
+      }
+    };
+
+    runAllSolutions();
+    return () => { cancelled = true; };
+  }, [preparingSolutions, result]);
 
   return (
     <div className="space-y-8 text-left min-w-0 w-full">
