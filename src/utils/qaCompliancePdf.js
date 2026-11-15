@@ -1,7 +1,8 @@
 import { ensurePdfFonts, PdfReportBuilder } from './pdfEngine.js';
 import {
-  classifyQaItem,
+  classifyQaBatch,
   buildAndValidateFaqJsonLd,
+  SUPPORTED_LANGUAGES,
 } from './qaAuditAnalyzer.js';
 
 function cleanDomain(url) {
@@ -25,12 +26,38 @@ async function blobToDataUrl(blob) {
   return `data:${blob.type || 'image/png'};base64,${buf.toString('base64')}`;
 }
 
-async function getImageDimensions(dataUrl) {
-  if (typeof Image === 'undefined') return { width: 120, height: 40 };
-  return new Promise((resolve) => {
+async function rasterizeImageToPng(dataUrl) {
+  if (typeof Image === 'undefined' || typeof document === 'undefined') {
+    return { dataUrl, format: 'PNG', width: 120, height: 40 };
+  }
+  return new Promise((resolve, reject) => {
     const img = new Image();
-    img.onload = () => resolve({ width: img.naturalWidth || 120, height: img.naturalHeight || 40 });
-    img.onerror = () => resolve({ width: 120, height: 40 });
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const w = img.naturalWidth || 0;
+      const h = img.naturalHeight || 0;
+      if (w <= 0 || h <= 0) {
+        reject(new Error('Image has zero dimensions'));
+        return;
+      }
+      try {
+        const scale = Math.min(2, Math.max(1, 240 / Math.max(w, h)));
+        const cw = Math.max(1, Math.round(w * scale));
+        const ch = Math.max(1, Math.round(h * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = cw;
+        canvas.height = ch;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, cw, ch);
+        ctx.drawImage(img, 0, 0, cw, ch);
+        const pngDataUrl = canvas.toDataURL('image/png');
+        resolve({ dataUrl: pngDataUrl, format: 'PNG', width: cw, height: ch });
+      } catch (err) {
+        reject(err);
+      }
+    };
+    img.onerror = () => reject(new Error('Failed to decode image'));
     img.src = dataUrl;
   });
 }
@@ -41,20 +68,41 @@ async function fetchLogoAsset(urlCandidates = []) {
     try {
       const res = await fetch(rawUrl);
       if (!res.ok) continue;
-      const ct = res.headers.get('content-type') || '';
-      if (!ct.startsWith('image/') && !rawUrl.endsWith('.png') && !rawUrl.endsWith('.jpg') && !rawUrl.endsWith('.jpeg')) {
-        continue;
-      }
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      const isImageLike =
+        ct.startsWith('image/') ||
+        /\.(png|jpe?g|webp|svg|ico)(\?|$)/i.test(rawUrl);
+      if (!isImageLike) continue;
       const blob = await res.blob();
-      const dataUrl = await blobToDataUrl(blob);
-      const dims = await getImageDimensions(dataUrl);
-      const format = ct.includes('jpeg') || ct.includes('jpg') ? 'JPEG' : 'PNG';
-      return { dataUrl, format, width: dims.width, height: dims.height };
+      if (!blob || blob.size === 0) continue;
+      const rawDataUrl = await blobToDataUrl(blob);
+      const rasterized = await rasterizeImageToPng(rawDataUrl);
+      if (rasterized && rasterized.width > 0 && rasterized.height > 0) {
+        return rasterized;
+      }
     } catch {
       // Try next candidate
     }
   }
   return null;
+}
+
+function formatProbeTimestamp(ts) {
+  if (!ts) return 'N/A';
+  try {
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return String(ts).slice(0, 19);
+    return d.toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
+  } catch {
+    return String(ts).slice(0, 19);
+  }
+}
+
+function formatAlertLabel(alertType) {
+  if (alertType === 'competitor_alert') return 'Competitor Alert';
+  if (alertType === 'wrong_company') return 'Wrong-Company Collision';
+  if (alertType === 'information_gap' || alertType === 'info_gap') return 'Information Gap';
+  return 'None';
 }
 
 export const generateQaCompliancePdf = async ({
@@ -78,7 +126,7 @@ export const generateQaCompliancePdf = async ({
     day: 'numeric',
   });
 
-  // Enomai logo (left corner) & Brand logo (right corner)
+  // Load Enomai logo (left corner) & Brand logo (right corner)
   let leftLogo = null;
   let rightLogo = null;
   if (typeof logoLoader === 'function') {
@@ -88,295 +136,442 @@ export const generateQaCompliancePdf = async ({
   } else if (typeof window !== 'undefined') {
     const brandCandidates = [];
     if (brandLogoUrl) {
-      brandCandidates.push(brandLogoUrl);
       if (/^https?:\/\//i.test(brandLogoUrl)) {
         brandCandidates.push(`/api/proxy-image?url=${encodeURIComponent(brandLogoUrl)}`);
       }
+      brandCandidates.push(brandLogoUrl);
     }
     brandCandidates.push(`/api/proxy-image?url=${encodeURIComponent(`https://www.google.com/s2/favicons?domain=${domain}&sz=128`)}`);
+    brandCandidates.push(`/api/proxy-image?url=${encodeURIComponent(`https://${domain}/favicon.ico`)}`);
 
     [leftLogo, rightLogo] = await Promise.all([
-      fetchLogoAsset(['/logo.png', '/images/logo.png']),
+      fetchLogoAsset(['/logo.png', '/images/logo.png', '/favicon.ico']),
       fetchLogoAsset(brandCandidates),
     ]);
   }
 
-  // Classify every Q&A item while preserving ALL items & fields
-  const parsedQas = (Array.isArray(qas) ? qas : []).map((qa, idx) => {
-    const analyzed = classifyQaItem(qa, idx);
-    const groundingStatus = qa.grounding_status || (qa.source_quote ? 'site_grounded' : 'draft');
-    const isSourceGrounded =
-      (qa.validated === 1 || qa.validated === true) &&
-      groundingStatus !== 'fallback_template' &&
-      groundingStatus !== 'unverified_draft' &&
-      groundingStatus !== 'extractive_draft';
+  const classified = classifyQaBatch(Array.isArray(qas) ? qas : []);
 
-    const obs = analyzed.engineObservation;
-    return {
-      ...analyzed,
-      isEvaluated: obs.isEvaluated,
-      isReferring: obs.isEvaluated && (obs.domainCited || obs.brandNamed),
-      isNotReferring: obs.isEvaluated && !obs.domainCited && !obs.brandNamed,
-      isSimulated: obs.isSimulated,
-      groundingStatus,
-      isSourceGrounded,
-    };
+  const readyItems = classified.filter((q) => q.editorialApproval === 'ready');
+  const needsEditItems = classified.filter((q) => q.editorialApproval === 'needs_edit');
+  const rejectedItems = classified.filter((q) => q.editorialApproval === 'rejected');
+  const absenceItems = classified.filter((q) => q.isAbsenceClaim);
+
+  const uniqueIntentIds = new Set(classified.map((q) => q.intentId));
+
+  // Truthful Requested vs Delivered language accounting
+  const requestedLanguages = [...new Set(
+    (Array.isArray(languages) && languages.length > 0
+      ? languages
+      : classified.map((q) => q.requested_language || q.language).filter(Boolean)
+    ).map((l) => String(l).trim().toLowerCase()).filter(Boolean)
+  )];
+
+  const deliveredCounts = {};
+  for (const item of classified) {
+    const lang = String(item.language || 'unknown').trim().toLowerCase();
+    deliveredCounts[lang] = (deliveredCounts[lang] || 0) + 1;
+  }
+
+  const failedLanguages = requestedLanguages.filter((lang) => {
+    return !classified.some(
+      (q) =>
+        String(q.language || '').trim().toLowerCase() === lang &&
+        q.languageOk &&
+        q.editorialApproval !== 'rejected'
+    );
   });
 
-  const totalQas = parsedQas.length;
-  const evaluatedQas = parsedQas.filter((q) => q.isEvaluated);
-  const liveEvaluated = evaluatedQas.filter((q) => !q.isSimulated);
-  const simEvaluated = evaluatedQas.filter((q) => q.isSimulated);
-  const directCitations = parsedQas.filter((q) => q.isReferring).length;
-  const competitorAlerts = parsedQas.filter((q) => q.isNotReferring).length;
-  const unverifiedChecks = totalQas - evaluatedQas.length;
-  const groundedCount = parsedQas.filter((q) => q.isSourceGrounded).length;
+  const requestedSummary = requestedLanguages.length > 0
+    ? requestedLanguages.map((l) => `${l} (${deliveredCounts[l] || 0})`).join(', ')
+    : 'Auto';
+  const deliveredSummary = Object.keys(deliveredCounts).length > 0
+    ? Object.entries(deliveredCounts).map(([l, c]) => `${l}: ${c}`).join(', ')
+    : 'None';
 
-  const readyItems = parsedQas.filter((q) => q.editorialApproval === 'ready');
-  const needsEditItems = parsedQas.filter((q) => q.editorialApproval === 'needs_edit');
-  const rejectedItems = parsedQas.filter((q) => q.editorialApproval === 'rejected');
-  const absenceItems = parsedQas.filter((q) => q.isAbsenceClaim);
-  const uniqueIntents = new Set(parsedQas.map((q) => q.intentId));
+  // Engine observation stats (4 separated measurements + 3-way alert breakdown)
+  const evaluated = classified.filter((q) => q.engineObservation.isEvaluated);
+  const liveEvaluated = evaluated.filter((q) => !q.engineObservation.isSimulated);
+  const simEvaluated = evaluated.filter((q) => q.engineObservation.isSimulated);
 
-  const targetLangList = Array.isArray(languages) && languages.length > 0
-    ? languages
-    : [...new Set(parsedQas.map((q) => q.requested_language || q.language).filter(Boolean))];
-  const targetLang = targetLangList.length > 0 ? targetLangList.join(', ') : 'Auto / Primary';
+  const liveCorrectCompany = liveEvaluated.filter((q) => q.engineObservation.correctCompany).length;
+  const liveUsefulAnswer = liveEvaluated.filter((q) => q.engineObservation.usefulAnswer).length;
+  const liveBrandNamed = liveEvaluated.filter((q) => q.engineObservation.brandNamed).length;
+  const liveDomainCited = liveEvaluated.filter((q) => q.engineObservation.domainCited).length;
 
-  const failedLanguages = targetLangList.filter((lang) => {
-    const hasValid = parsedQas.some(
-      (q) => String(q.language || '').toLowerCase() === String(lang).toLowerCase() && q.languageOk && q.isSourceGrounded
-    );
-    const wasRequested = parsedQas.some(
-      (q) => String(q.requested_language || q.language || '').toLowerCase() === String(lang).toLowerCase()
-    );
-    return wasRequested && !hasValid;
-  });
+  const liveCompetitorAlerts = liveEvaluated.filter((q) => q.engineObservation.alertType === 'competitor_alert').length;
+  const liveWrongCompany = liveEvaluated.filter((q) => q.engineObservation.alertType === 'wrong_company').length;
+  const liveInfoGaps = liveEvaluated.filter((q) => q.engineObservation.alertType === 'information_gap' || q.engineObservation.alertType === 'info_gap').length;
 
-  const citationRateText = evaluatedQas.length > 0
-    ? `${Math.round((directCitations / evaluatedQas.length) * 100)}%`
-    : 'Not Tested';
+  const simBrandNamed = simEvaluated.filter((q) => q.engineObservation.brandNamed).length;
+  const simCompetitorAlerts = simEvaluated.filter((q) => q.engineObservation.alertType === 'competitor_alert').length;
+  const simWrongCompany = simEvaluated.filter((q) => q.engineObservation.alertType === 'wrong_company').length;
+  const simInfoGaps = simEvaluated.filter((q) => q.engineObservation.alertType === 'information_gap' || q.engineObservation.alertType === 'info_gap').length;
+
+  const hasLiveProbes = liveEvaluated.length > 0;
+  const hasSimOnly = !hasLiveProbes && simEvaluated.length > 0;
 
   const builder = new PdfReportBuilder(fonts, {
     brandColor,
-    headerTitle: 'Enomai GEO  |  Executive Q&A & AI Answer Readiness Audit',
+    headerTitle: 'Enomai GEO  |  AI Answer Readiness Audit',
     headerSubtitle: `${domain}  |  ${timestamp}`,
-    footerLeft: `enomai.com  |  Q&A Readiness & Marketing Audit for ${domain}`,
+    footerLeft: `enomai.com  |  AI Answer Readiness Report for ${domain}`,
   });
 
-  // --- BANNER (Preserves original fields + adds Enomai left logo & Brand right logo) ---
-  const probeBadgeLabel = liveEvaluated.length > 0
-    ? `Live AI Citations: ${liveEvaluated.filter((q) => q.isReferring).length}/${liveEvaluated.length}`
-    : (simEvaluated.length > 0
-      ? `AI Probe: Simulated Only (${simEvaluated.length})`
-      : 'Engine Referral Probe: Pending / Not Run');
+  // --- BANNER (Enomai logo left corner, Brand logo right corner) ---
+  const visibilityBadgeLabel = hasLiveProbes
+    ? `Google Search + Gemini: ${liveDomainCited}/${liveEvaluated.length} Domain Cited`
+    : (hasSimOnly ? `Probe: Simulated Only (${simEvaluated.length})` : 'Engine Probe: Not Measured');
 
   builder.drawBanner({
-    eyebrow: 'Executive Q&A Compliance & Retrieval Audit',
-    title: `${company} — Generative Answer Readiness`,
+    eyebrow: 'Enomai GEO  |  AI Answer Readiness Report (English)',
+    title: `${company} — AI Answer Readiness`,
     domain: `Target Domain: https://${domain}/`,
     rightKicker: `Audit Date: ${timestamp}`,
     leftLogo,
     rightLogo,
     metaLines: [
-      `Prepared by: Enomai Intelligence${user?.username ? ` (${user.username})` : ''}  |  Target Language(s): ${targetLang}`,
-      `Methodology: Provenance-gated Q&A extraction + Generative engine referral verification`,
+      `Prepared by: Enomai Intelligence${user?.username ? ` (${user.username})` : ''}  |  Requested: ${requestedSummary}`,
+      `Delivered Languages: ${deliveredSummary}  |  Unique Intents: ${uniqueIntentIds.size}  |  Platform Languages: ${SUPPORTED_LANGUAGES.length}`,
     ],
     badges: [
       {
-        label: `Source-Grounded: ${groundedCount}/${totalQas}`,
-        bg: groundedCount > 0 ? [22, 101, 52] : [146, 64, 14],
+        label: `Ready to Publish: ${readyItems.length}/${classified.length}`,
+        bg: readyItems.length > 0 ? [22, 101, 52] : [146, 64, 14],
         color: [255, 255, 255],
       },
       {
-        label: `Publish-Ready: ${readyItems.length}/${totalQas}`,
-        bg: readyItems.length > 0 ? [30, 64, 175] : [146, 64, 14],
+        label: `Needs Brand/Legal Edit: ${needsEditItems.length}`,
+        bg: needsEditItems.length > 0 ? [180, 83, 9] : [30, 41, 59],
         color: [255, 255, 255],
       },
       {
-        label: probeBadgeLabel,
-        bg: simEvaluated.length > 0 && liveEvaluated.length === 0 ? [124, 45, 18] : [30, 41, 59],
-        color: [226, 232, 240],
+        label: visibilityBadgeLabel,
+        bg: hasLiveProbes ? [30, 64, 175] : (hasSimOnly ? [124, 45, 18] : [30, 41, 59]),
+        color: [241, 245, 249],
       },
     ],
   });
 
-  // --- 4 KPI TILES (Original 4 KPIs kept + enriched with honest/actionable subtext) ---
+  // --- 4 HONEST KPI TILES ---
+  const totalLiveAlerts = liveCompetitorAlerts + liveWrongCompany + liveInfoGaps;
+  const totalSimAlerts = simCompetitorAlerts + simWrongCompany + simInfoGaps;
+
   builder.drawKpiGrid([
     {
-      label: 'Total Q&A Items',
-      value: `${totalQas}`,
-      sub: `${groundedCount} grounded (${uniqueIntents.size} unique intents, ${readyItems.length} ready)`,
-      color: [15, 23, 42],
+      label: 'Ready to Publish',
+      value: `${readyItems.length} of ${uniqueIntentIds.size}`,
+      sub: `${classified.length} total items (${uniqueIntentIds.size} unique intents)`,
+      color: readyItems.length > 0 ? [22, 163, 74] : [180, 83, 9],
     },
     {
-      label: 'Direct Citations',
-      value: evaluatedQas.length > 0
-        ? (liveEvaluated.length > 0 ? `${directCitations}/${evaluatedQas.length}` : `${directCitations}/${evaluatedQas.length} (Sim)`)
-        : '0 Checked',
-      valueSize: evaluatedQas.length > 0 && liveEvaluated.length === 0 ? 13 : 16,
-      sub: evaluatedQas.length > 0
-        ? (liveEvaluated.length > 0 ? `${citationRateText} live citation rate` : `${citationRateText} SIMULATED — not live`)
-        : `${unverifiedChecks} not measured`,
-      color: directCitations > 0 ? [22, 163, 74] : [100, 116, 139],
+      label: 'Needs Brand / Legal Edit',
+      value: `${needsEditItems.length}`,
+      sub: `${rejectedItems.length} rejected draft(s) excluded`,
+      color: needsEditItems.length > 0 ? [217, 119, 6] : [22, 163, 74],
     },
     {
-      label: 'Competitor Alerts',
-      value: `${competitorAlerts}`,
-      sub: competitorAlerts > 0
-        ? (liveEvaluated.length > 0 ? 'Missing target attribution' : 'Simulated gap — verify live')
-        : (evaluatedQas.length > 0 ? 'No gaps found' : 'Run live probe to verify'),
-      color: competitorAlerts > 0 ? [217, 119, 6] : [15, 23, 42],
+      label: 'Google Search + Gemini',
+      value: hasLiveProbes
+        ? `${liveBrandNamed}/${liveEvaluated.length} Brand`
+        : (hasSimOnly ? 'Simulated' : 'Not Measured'),
+      valueSize: hasLiveProbes ? 15 : 13,
+      sub: hasLiveProbes
+        ? `${liveCorrectCompany} right co | ${liveUsefulAnswer} useful | ${liveDomainCited} cited`
+        : (hasSimOnly ? `${simBrandNamed}/${simEvaluated.length} indicative (NOT live)` : 'Live probe not run'),
+      color: hasLiveProbes ? [30, 64, 175] : (hasSimOnly ? [180, 83, 9] : [100, 116, 139]),
     },
     {
-      label: 'Target Language',
-      value: targetLang,
-      valueSize: targetLang.length > 12 ? 11.5 : 14,
-      sub: failedLanguages.length > 0
-        ? `Failed: ${failedLanguages.join(', ')}`
-        : (unverifiedChecks > 0 ? `${unverifiedChecks} awaiting engine check` : 'All probes executed'),
-      color: failedLanguages.length > 0 ? [185, 28, 28] : builder.brandInkRgb,
+      label: 'Probe Alerts Breakdown',
+      value: hasLiveProbes
+        ? `${totalLiveAlerts}`
+        : (hasSimOnly ? `${totalSimAlerts} (Sim)` : 'Not Measured'),
+      valueSize: hasLiveProbes ? 16 : 13,
+      sub: hasLiveProbes
+        ? `${liveCompetitorAlerts} Competitor | ${liveWrongCompany} Wrong-Co | ${liveInfoGaps} Gap`
+        : (hasSimOnly ? `${simCompetitorAlerts} Comp | ${simWrongCompany} Wrong | ${simInfoGaps} Gap` : 'Run live probe to detect gaps'),
+      color: (hasLiveProbes && totalLiveAlerts > 0) ? [217, 119, 6] : [100, 116, 139],
     },
   ]);
 
-  if (unverifiedChecks > 0) {
-    builder.drawAlertBox({
-      tone: 'warning',
-      badge: 'PROVENANCE NOTICE',
-      title: `${unverifiedChecks} of ${totalQas} Q&A items have not completed live engine referral verification`,
-      body: 'Items without an executed generative referral probe are marked "Not Checked / Pending" and are excluded from live citation percentages.',
-    });
-  } else if (simEvaluated.length > 0 && liveEvaluated.length === 0) {
-    builder.drawAlertBox({
-      tone: 'warning',
-      badge: 'SIMULATION NOTICE',
-      title: 'Engine referral checks shown below are SIMULATED (indicative only, NOT live search data)',
-      body: 'Live search grounding was unavailable during this run. Treat citation figures as estimates until re-run with live search probes.',
-    });
-  }
-
-  // --- 1. EXECUTIVE KEY FINDINGS FOR MARKETING & BRAND MANAGEMENT (NEW) ---
+  // --- 1. EXECUTIVE SUMMARY (CMO) ---
   builder.drawSectionHeader(
-    '1. Executive Key Findings (Marketing & Brand Leadership)',
-    'What the CMO, Marketing Manager, and Brand Manager need to know from this audit'
+    '1. Executive Summary (CMO Brief)',
+    'Overall readiness, truthful language & probe metrics, and immediate leadership actions'
   );
 
-  const keyFindings = [];
-  keyFindings.push(`- Publish Readiness: ${readyItems.length} of ${totalQas} Q&As (${uniqueIntents.size} unique customer intents) are accurate, grounded, and ready to publish; ${needsEditItems.length} need Brand/Legal edits; ${rejectedItems.length} draft(s) were excluded from schema export.`);
+  const langFailText = failedLanguages.length > 0
+    ? ` Requested language(s) with 0 valid items: ${failedLanguages.join(', ')} (not covered in this output).`
+    : '';
+  const visVerdict = hasLiveProbes
+    ? `Google Search (Serper) + Gemini probes ran on ${liveEvaluated.length} queries: ${liveCorrectCompany} identified the right company, ${liveUsefulAnswer} gave a useful answer, ${liveBrandNamed} named the brand, and ${liveDomainCited} cited ${domain} directly (note: these are search-grounded Gemini probes, not consumer ChatGPT/Perplexity/Claude tests).`
+    : (hasSimOnly
+      ? `Only simulated LLM probes are present (${simEvaluated.length} items) — treat visibility figures as indicative only, not live market evidence.`
+      : 'AI engine visibility was NOT measured in this run.');
+
+  const topRisks = [];
   if (needsEditItems.some((q) => !q.conditionCheck.ok)) {
-    keyFindings.push(`- Brand & Legal Risk (Offer Conditions): At least one promotional/policy answer drops qualifying conditions from the website (e.g., "עלינו" / "במידה ו...") — Brand & Legal must restore these qualifiers before publishing.`);
+    topRisks.push('Offer/policy conditions or promotional terms unverified/dropped');
   }
   if (needsEditItems.some((q) => !q.entityCheck.ok)) {
-    keyFindings.push(`- Brand Authority Risk (Missing Names): Corporate ownership answer omits the specific owner/partner names stated on your About page — add explicit names so AI engines associate them with ${company}.`);
+    topRisks.push('Corporate ownership/entity names omitted in generated answers');
+  }
+  if (needsEditItems.some((q) => q.issues.some((i) => i.code === 'DUPLICATE_INTENT'))) {
+    topRisks.push('Duplicate/overlapping customer questions detected in the same language');
+  }
+  if (liveWrongCompany > 0) {
+    topRisks.push(`${liveWrongCompany} query(ies) triggered a Wrong-Company collision in search-grounded answers`);
   }
   if (absenceItems.length > 0) {
-    keyFindings.push(`- Content Gap Alert: ${absenceItems.length} answer(s) state "no information available" on crawled pages — remove from public FAQ and publish an explicit answer on the site if applicable.`);
+    topRisks.push(`${absenceItems.length} answer(s) state "no information available" — must not be published as FAQ`);
   }
   if (failedLanguages.length > 0) {
-    keyFindings.push(`- Language Coverage Alert: Requested language(s) [${failedLanguages.join(', ')}] failed generation and produced 0 valid items (excluded from export).`);
+    topRisks.push(`Requested language(s) unfulfilled (${failedLanguages.join(', ')})`);
+  }
+  if (!hasLiveProbes) {
+    topRisks.push('No live search-grounded probe data yet — run probes before claiming visibility');
+  }
+  if (topRisks.length === 0) {
+    topRisks.push('No critical brand/grounding defects detected in ready items');
   }
 
-  const stages = ['Discover & Trust', 'Evaluate & Compare', 'Use & Transact', 'Support & Policy'];
-  const missingStages = stages.filter((st) => parsedQas.filter((q) => q.journeyStage === st && q.editorialApproval !== 'rejected').length === 0);
-  if (missingStages.length > 0) {
-    keyFindings.push(`- Customer Journey Gap: No grounded Q&As currently cover [${missingStages.join(', ')}] — prioritize adding top customer-support and decision-stage questions.`);
-  }
+  builder.drawAlertBox({
+    tone: readyItems.length > 0 && needsEditItems.length === 0 ? 'success' : 'warning',
+    badge: 'EXECUTIVE VERDICT',
+    title: `${domain} has ${readyItems.length} publish-ready Q&A(s) and ${needsEditItems.length} item(s) requiring Brand/Legal review`,
+    body:
+      `Out of ${classified.length} audited items (${uniqueIntentIds.size} unique customer intents), ${readyItems.length} are grounded and ready for publication, ${needsEditItems.length} need editorial/legal fixes, and ${rejectedItems.length} were rejected.${langFailText} ${visVerdict}\n` +
+      `Top Risks: ${topRisks.slice(0, 3).map((r, i) => `(${i + 1}) ${r}`).join('  ')}`,
+  });
 
-  builder.drawParagraph(keyFindings.join('\n'), { fontSize: 9.1, lineHeight: 13.5, gapAfter: 8 });
-
-  // --- 2. CLEAR INSTRUCTIONS FOR THE WEB & MARKETING TEAM (NEW) ---
+  // --- 2. BRAND MESSAGE FIDELITY (BRAND MANAGER) ---
   builder.drawSectionHeader(
-    '2. Actionable Instructions: Web, Content & Brand Teams',
-    'Exactly what to change on the website and how to deploy the Q&A markup safely'
+    '2. Brand Message Fidelity (Brand & Legal Review)',
+    'Checks conditions, promo terms, entity names, evidence passage quality, and duplicate intents'
   );
 
-  const webInstructions = [
-    [
-      { text: '1. Brand & Legal', bold: true, color: [185, 28, 28] },
-      needsEditItems.length > 0
-        ? `Review & fix ${needsEditItems.length} flagged item(s): restore dropped offer conditions, add missing owner/entity names, and remove any "no info available" answers from FAQ.`
-        : 'Sign off on the grounded Q&A wording before publishing.',
-      'Before launch',
-    ],
-    [
-      { text: '2. Web / SEO Team (Page)', bold: true, color: [30, 64, 175] },
-      `Verify your target FAQ URL exists (do not assume /faq without checking). Publish the approved Q&As as VISIBLE HTML text on the page and merge with any existing homepage FAQ.`,
-      'With deploy',
-    ],
-    [
-      { text: '3. Web / SEO Team (Schema)', bold: true, color: [30, 64, 175] },
-      `Download the clean .json FAQPage file from the Enomai web UI (do NOT copy RTL/Hebrew text out of this PDF). Paste the <script type="application/ld+json"> into <head> of that same visible FAQ page and validate in Google Rich Results Test.`,
-      'With deploy',
-    ],
-    [
-      { text: '4. Marketing / Content', bold: true, color: [21, 128, 61] },
-      `Add dedicated Q&As for core revenue/support topics not yet covered (e.g., primary product usage, pricing/fines, cancellation) and run live AI visibility probes to benchmark citations.`,
-      'Next sprint',
-    ],
-  ];
+  const fidelityRows = [];
+  for (const item of classified.filter((q) => q.editorialApproval !== 'rejected')) {
+    const itemNum = classified.indexOf(item) + 1;
+    if (item.issues.length > 0) {
+      const primary = item.issues[0];
+      const badgeMap = {
+        MISSING_CONDITION: 'DISTORTED OFFER',
+        PROMO_TERMS_UNVERIFIED: 'UNVERIFIED PROMO',
+        MISSING_ENTITY: 'ENTITY MISSING',
+        QUOTE_IS_QUESTION: 'WEAK EVIDENCE',
+        DUPLICATE_INTENT: 'OVERLAP / DUP',
+        ABSENCE_CLAIM: 'ROUTE TO GAPS',
+      };
+      fidelityRows.push([
+        { text: `#${itemNum}`, bold: true },
+        primary.code.replace(/_/g, ' '),
+        item.issues.map((i) => i.message).join(' | '),
+        { text: badgeMap[primary.code] || 'NEEDS EDIT', bold: true, color: [180, 83, 9] },
+        primary.owner || 'Brand / Legal',
+      ]);
+    } else {
+      fidelityRows.push([
+        { text: `#${itemNum}`, bold: true },
+        'Claim & Tone Fidelity',
+        `Grounded in answering passage (${item.language || 'auto'})`,
+        { text: 'FAITHFUL', bold: true, color: [21, 128, 61] },
+        'Approved',
+      ]);
+    }
+  }
+
+  if (fidelityRows.length > 0) {
+    builder.drawTable({
+      columns: [
+        { label: 'Item', width: 0.55 },
+        { label: 'Audit Check', width: 1.65 },
+        { label: 'Finding', width: 3.55 },
+        { label: 'Status', width: 1.35 },
+        { label: 'Owner', width: 1.1 },
+      ],
+      rows: fidelityRows,
+    });
+  }
+
+  // --- 3. CUSTOMER QUESTION COVERAGE & GAPS (MARKETING MANAGER) ---
+  builder.drawSectionHeader(
+    '3. Customer Question Coverage & Content Gaps (Marketing)',
+    'Coverage across the customer journey — highlights where demand is answered vs. missing'
+  );
+
+  const stages = ['Discover & Trust', 'Evaluate & Compare', 'Use & Transact', 'Support & Policy'];
+  const stageRows = stages.map((stage) => {
+    const inStage = classified.filter((q) => q.journeyStage === stage && q.editorialApproval !== 'rejected');
+    const readyInStage = inStage.filter((q) => q.editorialApproval === 'ready').length;
+    const editInStage = inStage.filter((q) => q.editorialApproval === 'needs_edit').length;
+    const statusText = inStage.length === 0
+      ? 'GAP (0 items)'
+      : (editInStage > 0 ? `${readyInStage} Ready, ${editInStage} Needs Edit` : `${readyInStage} Ready`);
+    return [
+      { text: stage, bold: true },
+      `${inStage.length}`,
+      {
+        text: statusText,
+        bold: inStage.length === 0,
+        color: inStage.length === 0 ? [185, 28, 28] : (editInStage > 0 ? [180, 83, 9] : [21, 128, 61]),
+      },
+      inStage.length === 0
+        ? 'Add grounded Q&As from customer support & People Also Ask'
+        : inStage.slice(0, 2).map((q) => q.category || 'General').join(', '),
+    ];
+  });
 
   builder.drawTable({
     columns: [
-      { label: 'Owner', width: 1.7 },
-      { label: 'What & How to Change', width: 5.3 },
-      { label: 'Timing', width: 1.1 },
+      { label: 'Journey Stage', width: 1.8 },
+      { label: 'Items', width: 0.7 },
+      { label: 'Readiness', width: 1.8 },
+      { label: 'Marketing Recommendation / Pillars', width: 3.7 },
     ],
-    rows: webInstructions,
+    rows: stageRows,
   });
 
-  // --- 3. EXECUTIVE PROTOCOL & VERIFICATION SCOPE (KEPT INTACT FROM ORIGINAL SECTION 1) ---
+  if (absenceItems.length > 0) {
+    builder.drawAlertBox({
+      tone: 'info',
+      badge: 'CONTENT GAPS',
+      title: `${absenceItems.length} question(s) could not be answered from crawled pages`,
+      body: absenceItems
+        .map((q) => `- "${q.question}" -> Publish a clear official page/section before adding to FAQ.`)
+        .join('\n'),
+    });
+  }
+
+  // --- 4. PRIORITIZED ACTION PLAN ---
   builder.drawSectionHeader(
-    '3. Executive Protocol & Verification Scope',
-    'How each Q&A candidate is audited before FAQPage JSON-LD deployment'
-  );
-  builder.drawParagraph(
-    `- Source Evidence Grounding: Drafts are anchored to verbatim crawled passages or verified search snippets with explicit provenance (${groundedCount} source-grounded, ${totalQas - groundedCount} draft/unverified).\n` +
-    `- Attribution Verification: Live search-grounded probes (or clearly labeled simulated probes when live search is unavailable) evaluate whether ${domain} is explicitly named over third-party aggregators or competitors.\n` +
-    `- Schema Eligibility Gate: Only publish-ready, source-grounded Q&A items (excluding unverified drafts and flagged brand/legal edits) are included in the deployable Schema.org FAQPage snippet in Section 5.`,
-    { fontSize: 9.1, lineHeight: 13.5, gapAfter: 10 }
+    '4. Prioritized Action Plan',
+    'Sequenced execution roadmap with owners and effort'
   );
 
-  // --- 4. Q&A ELEMENTS & REFERRAL EVALUATIONS (ALL ORIGINAL ITEMS & FIELDS KEPT INTACT) ---
+  const actionRows = [];
+  if (needsEditItems.some((q) => !q.conditionCheck.ok)) {
+    actionRows.push([{ text: 'P1', bold: true, color: [185, 28, 28] }, 'Restore dropped offer/policy conditions or verify promo terms against official page', 'Brand & Legal', 'Low', 'Condition/promo items']);
+  }
+  if (needsEditItems.some((q) => !q.entityCheck.ok)) {
+    actionRows.push([{ text: 'P1', bold: true, color: [185, 28, 28] }, 'Add explicit corporate owner/entity names from About page', 'Content', 'Low', 'Ownership items']);
+  }
+  if (needsEditItems.some((q) => q.issues.some((i) => i.code === 'QUOTE_IS_QUESTION'))) {
+    actionRows.push([{ text: 'P1', bold: true, color: [185, 28, 28] }, 'Replace question-heading quote with the full answering body passage', 'Content', 'Low', 'Weak-evidence items']);
+  }
+  if (needsEditItems.some((q) => q.issues.some((i) => i.code === 'DUPLICATE_INTENT'))) {
+    actionRows.push([{ text: 'P2', bold: true, color: [180, 83, 9] }, 'Consolidate overlapping same-language Q&As into one canonical answer', 'Content / SEO', 'Low', 'Duplicate items']);
+  }
+  if (absenceItems.length > 0) {
+    actionRows.push([{ text: 'P1', bold: true, color: [185, 28, 28] }, 'Remove absence claims from FAQ; create dedicated landing content', 'Content', 'Medium', `${absenceItems.length} gap item(s)`]);
+  }
+  if (readyItems.length > 0) {
+    actionRows.push([{ text: 'P2', bold: true, color: [180, 83, 9] }, `Publish ${readyItems.length} ready Q&A(s) as visible FAQ + JSON-LD`, 'Web / SEO', 'Medium', `${readyItems.length} ready items`]);
+  }
+  if (!hasLiveProbes) {
+    actionRows.push([{ text: 'P2', bold: true, color: [180, 83, 9] }, 'Run live Google Search (Serper) + Gemini visibility probes', 'Enomai / Marketing', 'Low', 'Top customer queries']);
+  }
+  if (failedLanguages.length > 0) {
+    actionRows.push([{ text: 'P3', bold: true, color: [71, 85, 105] }, `Generate or remove unfulfilled target language(s): ${failedLanguages.join(', ')}`, 'Marketing / Enomai', 'Low', 'Language scope']);
+  }
+
+  if (actionRows.length > 0) {
+    builder.drawTable({
+      columns: [
+        { label: 'Priority', width: 0.8 },
+        { label: 'Action', width: 3.7 },
+        { label: 'Owner', width: 1.3 },
+        { label: 'Effort', width: 0.9 },
+        { label: 'Scope', width: 1.5 },
+      ],
+      rows: actionRows,
+    });
+  }
+
+  // --- 5. AI ENGINE VISIBILITY & COMPETITOR PRESENCE ---
   builder.drawSectionHeader(
-    '4. Q&A Elements & Referral Evaluations',
-    `Complete itemized audit for ${domain} (${totalQas} entries)`,
-    `${totalQas} ITEMS`
+    '5. Search-Grounded Probe Visibility (Google Search + Gemini)',
+    hasLiveProbes
+      ? 'Four separated measurements from Google Search (Serper) + Gemini probes — not consumer ChatGPT/Perplexity/Claude tests'
+      : (hasSimOnly ? 'SIMULATED probes only — indicative, NOT live search data' : 'Engine referral probes were not executed in this run')
   );
 
-  if (parsedQas.length === 0) {
+  if (evaluated.length === 0) {
+    builder.drawAlertBox({
+      tone: 'info',
+      badge: 'NOT MEASURED',
+      title: 'Live Google Search (Serper) + Gemini probes were not run for these items',
+      body: 'No citation percentages or competitor displacement claims are reported here. Re-run generation with live search probing enabled to measure right-company accuracy, useful answers, brand mentions, and domain citations.',
+    });
+  } else {
+    if (hasSimOnly) {
+      builder.drawAlertBox({
+        tone: 'warning',
+        badge: 'SIMULATION NOTICE',
+        title: 'Results below are SIMULATED (LLM-estimated), NOT live search/AI engine observations',
+        body: 'No live search grounding was available when these probes ran. Do not present these figures as measured market share until verified with live grounded probes.',
+      });
+    }
+
+    const visRows = evaluated.slice(0, 12).map((q) => {
+      const obs = q.engineObservation;
+      const yn = (val) => (val ? { text: 'Yes', bold: true, color: [21, 128, 61] } : { text: 'No', color: [185, 28, 28] });
+      const alertLabel = formatAlertLabel(obs.alertType);
+      const links = obs.citedUrls.length > 0 ? obs.citedUrls.slice(0, 2).join(', ') : (obs.referredEntities.slice(0, 2).join(', ') || 'None');
+      const queryLine = `${String(obs.promptUsed || q.question || '').slice(0, 48)} (${formatProbeTimestamp(obs.probedAt)})`;
+      return [
+        queryLine,
+        yn(obs.correctCompany),
+        yn(obs.usefulAnswer),
+        yn(obs.brandNamed),
+        yn(obs.domainCited),
+        `${obs.isSimulated ? '[SIM] ' : ''}${alertLabel}: ${links}`,
+      ];
+    });
+
+    builder.drawTable({
+      columns: [
+        { label: 'Probe Query & Timestamp', width: 2.35 },
+        { label: 'Right Co', width: 0.7 },
+        { label: 'Useful', width: 0.65 },
+        { label: 'Brand', width: 0.65 },
+        { label: 'Cited', width: 0.65 },
+        { label: 'Alert & Source Links', width: 3.1 },
+      ],
+      rows: visRows,
+    });
+  }
+
+  // --- 6. AUDITED Q&A EVIDENCE CARDS ---
+  builder.drawSectionHeader(
+    '6. Audited Q&A Evidence & Provenance',
+    `Complete itemized audit for ${domain} (${classified.length} entries)`,
+    `${classified.length} ITEMS`
+  );
+
+  if (classified.length === 0) {
     builder.drawAlertBox({
       tone: 'info',
       title: 'No Q&A pairs available for this domain',
-      body: 'Generate grounded Q&A pairs from a live crawl before exporting the compliance report.',
+      body: 'Generate grounded Q&A pairs from a live crawl before exporting the readiness report.',
     });
   } else {
-    parsedQas.forEach((qa, idx) => {
-      const check = qa.engineObservation;
-      let badgeText = `ITEM #${idx + 1}  |  ${qa.statusChip}`;
+    classified.forEach((qa, idx) => {
       let badgeTone = 'neutral';
       if (qa.editorialApproval === 'ready') badgeTone = 'success';
       else if (qa.editorialApproval === 'needs_edit') badgeTone = 'warning';
       else badgeTone = 'danger';
 
-      const groundingLabel = qa.isSourceGrounded
-        ? 'Source Grounded'
-        : (qa.groundingStatus === 'fallback_template' || qa.groundingStatus === 'extractive_draft'
-          ? 'Draft Template - Verify Before Use'
-          : 'Pending Verification');
-
-      const referredEntities = check.referredEntities.length > 0
-        ? check.referredEntities.join(', ')
-        : (qa.isReferring ? domain : (qa.isNotReferring ? 'Competitor / Aggregators' : 'Not Checked'));
-
-      const engineLabel = !check.isEvaluated
-        ? 'Not Checked'
-        : (check.isSimulated ? `SIMULATED (${check.domainCited || check.brandNamed ? 'Cited' : 'Not Cited'} - NOT LIVE)` : `LIVE (${check.domainCited ? 'Domain Cited' : (check.brandNamed ? 'Brand Named' : 'Not Cited')})`);
+      const obs = qa.engineObservation;
+      const obsText = !obs.isEvaluated
+        ? 'Not Measured'
+        : `${obs.isSimulated ? 'SIMULATED — ' : ''}${obs.engine || 'Google Search + Gemini'} | Right Co: ${obs.correctCompany ? 'Yes' : 'No'} | Useful: ${obs.usefulAnswer ? 'Yes' : 'No'} | Brand: ${obs.brandNamed ? 'Yes' : 'No'} | Domain Cited: ${obs.domainCited ? 'Yes' : 'No'} | Alert: ${formatAlertLabel(obs.alertType)}`;
 
       const blocks = [
         {
           text: `Q: ${qa.question || ''}`,
           style: 'bold',
-          size: 10.2,
+          size: 10,
           lineHeight: 14,
           color: [15, 23, 42],
           gapBottom: 4,
@@ -386,106 +581,129 @@ export const generateQaCompliancePdf = async ({
           size: 9.2,
           lineHeight: 13,
           color: [51, 65, 85],
-          gapBottom: 6,
+          gapBottom: 5,
         },
         {
-          text: `Grounding: ${groundingLabel}  |  Provider: ${qa.ai_provider || 'Engine Probe'}  |  Engine Check: ${engineLabel}  |  Referred Entities: ${referredEntities}`,
-          size: 8.1,
+          text: `Source Support: ${qa.sourceSupport.toUpperCase()}  |  Stage: ${qa.journeyStage}  |  Probe: ${obsText}`,
+          size: 8,
           lineHeight: 11.5,
-          color: [100, 116, 139],
+          color: [71, 85, 105],
           gapBottom: 4,
         },
       ];
 
-      if (qa.source_quote || qa.source_url) {
-        const evidenceParts = [];
-        if (qa.source_url) evidenceParts.push(`Source URL: ${qa.source_url}`);
-        if (qa.source_quote) evidenceParts.push(`Evidence Quote: "${qa.source_quote}"`);
+      if (qa.source_url || qa.source_quote) {
+        const ev = [];
+        if (qa.source_url) ev.push(`Source URL: ${qa.source_url}`);
+        if (qa.source_quote) ev.push(`Evidence Quote: "${qa.source_quote}"`);
         blocks.push({
-          text: evidenceParts.join('\n'),
-          size: 8.2,
+          text: ev.join('\n'),
+          size: 8.1,
           lineHeight: 11.5,
           color: [22, 101, 52],
           gapBottom: 4,
         });
       }
 
-      if (qa.issues && qa.issues.length > 0) {
+      if (qa.issues.length > 0) {
         blocks.push({
-          text: `Marketing / Brand Review Note: ${qa.issues.map((i) => `[${i.owner}] ${i.message}`).join(' ; ')}`,
+          text: `Audit Flags: ${qa.issues.map((i) => `[${i.owner}] ${i.message}`).join(' ; ')}`,
           style: 'bold',
           size: 8.2,
           lineHeight: 11.5,
           color: qa.editorialApproval === 'rejected' ? [185, 28, 28] : [180, 83, 9],
-          gapBottom: 4,
+          gapBottom: 3,
         });
       }
 
-      if (check.responseExcerpt) {
-        const prefix = check.isSimulated ? 'Simulated AI Probe (NOT LIVE)' : `Live AI Probe (${check.engine || 'Search'})`;
+      if (obs.isEvaluated && (obs.responseExcerpt || obs.citedUrls.length > 0)) {
+        const prefix = obs.isSimulated ? 'Simulated Probe (NOT LIVE)' : `Live Probe (${obs.engine || 'Google Search + Gemini'}, ${formatProbeTimestamp(obs.probedAt)})`;
+        const queryInfo = obs.promptUsed ? `Query: "${String(obs.promptUsed).slice(0, 90)}" | ` : '';
+        const linksInfo = obs.citedUrls.length > 0 ? ` | Links: ${obs.citedUrls.slice(0, 3).join(', ')}` : '';
         blocks.push({
-          text: `${prefix}: "${check.responseExcerpt}"`,
-          size: 8.3,
-          lineHeight: 12,
+          text: `${prefix}: ${queryInfo}"${String(obs.responseExcerpt || '').slice(0, 200)}"${linksInfo}`,
+          size: 8.1,
+          lineHeight: 11.5,
           color: [71, 85, 105],
-          gapBottom: 4,
-        });
-      }
-
-      if (qa.isNotReferring && check.alertMessage) {
-        blocks.push({
-          text: `GEO Strategy: ${check.alertMessage}`,
-          style: 'bold',
-          size: 8.4,
-          lineHeight: 12,
-          color: [180, 83, 9],
           gapBottom: 2,
         });
       }
 
       builder.drawCard({
-        headerLeft: `Pillar: ${qa.category || 'General'}  |  ${qa.language || targetLang}  |  Stage: ${qa.journeyStage}`,
-        badgeText,
+        headerLeft: `ITEM #${idx + 1}  |  ${qa.category || 'General'}  |  ${qa.language || 'auto'}  |  ${qa.intentId}`,
+        badgeText: qa.statusChip,
         badgeTone,
         blocks,
       });
     });
   }
 
-  // --- 5. DEPLOYABLE SCHEMA.ORG FAQPAGE JSON-LD (KEPT INTACT + VALIDATED) ---
+  // --- 7. PUBLISHING KIT & SIGN-OFF ---
   builder.drawSectionHeader(
-    '5. Deployable Schema.org FAQPage JSON-LD',
-    'Verified production snippet formatted without truncation (for Web/SEO implementation)'
+    '7. Publishing Kit (Schema.org FAQPage JSON-LD & Checklist)',
+    'Build-time validated snippet containing ONLY publish-ready items'
   );
 
-  const exportableQas = readyItems;
-  const schemaCheck = buildAndValidateFaqJsonLd(exportableQas);
+  const schemaCheck = buildAndValidateFaqJsonLd(readyItems);
+
+  builder.drawAlertBox({
+    tone: 'info',
+    badge: 'DEPLOYMENT CHECKLIST',
+    title: 'Before deploying this JSON-LD to production:',
+    body:
+      `1. Confirm the target FAQ page URL exists (do not assume /faq without checking).\n` +
+      `2. Publish the Q&A text visibly on the page (structured data must match visible content) and merge with any existing homepage FAQ.\n` +
+      `3. Download the clean .json file from the Enomai web UI instead of copying RTL text out of this PDF.\n` +
+      `4. Benefit expectation: enables machine-readable Schema.org eligibility; AI citation impact depends on live engine retrieval.`,
+  });
 
   if (!schemaCheck.valid) {
     builder.drawAlertBox({
       tone: 'warning',
       badge: 'EXPORT GATED',
-      title: 'No Publish-Ready Source-Grounded Q&A Items Eligible for FAQPage JSON-LD',
-      body: 'To prevent publishing unverified or incomplete claims into structured search schemas, review and resolve flagged items before exporting FAQPage JSON-LD.',
+      title: 'No Publish-Ready Q&A Items Eligible for FAQPage JSON-LD',
+      body: 'Resolve Brand/Legal edit flags and grounding checks before exporting production JSON-LD.',
     });
   } else {
-    if (exportableQas.length < totalQas) {
-      builder.drawAlertBox({
-        tone: 'info',
-        badge: 'FILTERED EXPORT',
-        title: `Exporting ${exportableQas.length} publish-ready pairs (${totalQas - exportableQas.length} flagged/draft items excluded)`,
-        body: 'Unverified drafts and items with Brand/Legal review flags are withheld from JSON-LD output until resolved. Note: Download the .json file from the Enomai web UI to avoid PDF copy-paste RTL formatting issues.',
-      });
-    }
+    builder.drawAlertBox({
+      tone: 'success',
+      badge: 'SCHEMA VALIDATED',
+      title: `Exporting ${readyItems.length} publish-ready pairs (${classified.length - readyItems.length} flagged/rejected excluded)`,
+      body: 'JSON-LD passed strict JSON.parse and Schema.org FAQPage structural validation at build time.',
+    });
 
     builder.drawCodeBlock({
-      title: `Embed in <head> on your verified visible FAQ page for ${domain} (${exportableQas.length} ready entries)`,
+      title: `Embed in <head> on your verified visible FAQ page for ${domain} (${readyItems.length} ready entries)`,
       language: 'application/ld+json',
       code: `<script type="application/ld+json">\n${schemaCheck.jsonString}\n</script>`,
-      fontSize: 7.8,
+      fontSize: 7.6,
     });
   }
 
+  builder.drawAlertBox({
+    tone: 'info',
+    badge: 'TEAM SIGN-OFF',
+    title: 'Pre-Publish Sign-Off',
+    body: 'Brand Approval: [  ] _______________    |    Legal Approval: [  ] _______________    |    Web / SEO Deploy: [  ] _______________',
+  });
+
+  // --- 8. TECHNICAL APPENDIX ---
+  builder.drawSectionHeader(
+    '8. Technical Appendix',
+    'Rejected drafts, language coverage, crawl provenance, and model metadata'
+  );
+
+  const uniqueSources = [...new Set(classified.map((q) => q.source_url).filter(Boolean))];
+  const providersUsed = [...new Set(classified.map((q) => q.ai_provider).filter(Boolean))];
+
+  builder.drawParagraph(
+    `Crawl Provenance: ${classified.length} items drew evidence from ${uniqueSources.length} unique URL(s): ${uniqueSources.join(', ') || 'None'}.\n` +
+    `AI Providers / Draft Generators: ${providersUsed.join(', ') || 'N/A'}.\n` +
+    `Language Coverage: Requested [${requestedSummary}] | Delivered [${deliveredSummary}] | Unfulfilled: ${failedLanguages.length > 0 ? failedLanguages.join(', ') : 'None'}.\n` +
+    `Rejected Items (${rejectedItems.length}): ${rejectedItems.length > 0 ? rejectedItems.map((q) => `"${String(q.question || '').slice(0, 60)}" (${q.issues.map((i) => i.message).join('; ')})`).join(' | ') : 'None'}.`,
+    { fontSize: 8.5, lineHeight: 12.5, gapAfter: 8 }
+  );
+
   const safeSlug = domain.replace(/[^a-z0-9]/gi, '_');
-  return builder.save(`Enomai_QA_Compliance_${safeSlug}.pdf`, { download });
+  return builder.save(`Enomai_AI_Answer_Readiness_${safeSlug}.pdf`, { download });
 };

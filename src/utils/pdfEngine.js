@@ -490,18 +490,26 @@ export class PdfReportBuilder {
       if (leftLogo?.dataUrl) {
         try {
           const lw = Math.min(96, Math.max(18, (leftLogo.width || maxLogoH) * (maxLogoH / (leftLogo.height || maxLogoH))));
-          this.doc.setFillColor(255, 255, 255);
-          this.doc.roundedRect(this.marginX + 16, cy - 2, lw + 8, maxLogoH + 4, 4, 4, 'F');
-          this.doc.addImage(leftLogo.dataUrl, leftLogo.format || 'PNG', this.marginX + 20, cy, lw, maxLogoH, undefined, 'FAST');
+          const props = this.doc.getImageProperties(leftLogo.dataUrl);
+          if (props?.width) {
+            this.doc.setFillColor(255, 255, 255);
+            this.doc.roundedRect(this.marginX + 16, cy - 2, lw + 8, maxLogoH + 4, 4, 4, 'F');
+            this.doc.addImage(leftLogo.dataUrl, leftLogo.format || 'PNG', this.marginX + 20, cy, lw, maxLogoH, undefined, 'FAST');
+          }
         } catch {}
       }
       if (rightLogo?.dataUrl) {
         try {
           const rw = Math.min(96, Math.max(18, (rightLogo.width || maxLogoH) * (maxLogoH / (rightLogo.height || maxLogoH))));
           const rx = this.marginX + this.contentWidth - 16 - rw - 8;
-          this.doc.setFillColor(255, 255, 255);
-          this.doc.roundedRect(rx, cy - 2, rw + 8, maxLogoH + 4, 4, 4, 'F');
-          this.doc.addImage(rightLogo.dataUrl, rightLogo.format || 'PNG', rx + 4, cy, rw, maxLogoH, undefined, 'FAST');
+          const props = this.doc.getImageProperties(rightLogo.dataUrl);
+          if (props?.width) {
+            this.doc.setFillColor(255, 255, 255);
+            this.doc.setDrawColor(203, 213, 225);
+            this.doc.setLineWidth(0.5);
+            this.doc.roundedRect(rx, cy - 2, rw + 8, maxLogoH + 4, 4, 4, 'FD');
+            this.doc.addImage(rightLogo.dataUrl, rightLogo.format || 'PNG', rx + 4, cy, rw, maxLogoH, undefined, 'FAST');
+          }
         } catch {}
       }
       cy += maxLogoH + 14;
