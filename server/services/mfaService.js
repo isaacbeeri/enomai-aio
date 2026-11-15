@@ -1,9 +1,9 @@
 import crypto from 'crypto';
 
-// Base32 decoding helper (Google Authenticator secrets are base32 strings)
+// Base32 decoding helper (Google & Microsoft Authenticator secrets are base32 strings)
 function base32Decode(base32) {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-  let clean = base32.replace(/=+$/, '').toUpperCase();
+  let clean = String(base32 || '').replace(/\s+/g, '').replace(/=+$/, '').toUpperCase();
   let length = clean.length;
   let bits = 0;
   let value = 0;
@@ -23,7 +23,7 @@ function base32Decode(base32) {
   return Buffer.from(output);
 }
 
-// Generate base32 secret
+// Generate base32 secret compatible with Microsoft & Google Authenticator
 export function generateMfaSecret() {
   const buffer = crypto.randomBytes(16);
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -34,9 +34,16 @@ export function generateMfaSecret() {
   return secret;
 }
 
+export function buildOtpAuthUrl(email, secret, issuer = 'Enomai AIO') {
+  const safeIssuer = encodeURIComponent(issuer);
+  const safeLabel = encodeURIComponent(email || 'User');
+  return `otpauth://totp/${safeIssuer}:${safeLabel}?secret=${secret}&issuer=${safeIssuer}&algorithm=SHA1&digits=6&period=30`;
+}
+
 // Verify TOTP token (window represents time drift, standard is 1 step = 30 seconds before/after)
 export function verifyTotp(token, secret, window = 1) {
-  if (!token || !secret) return false;
+  const cleanToken = String(token || '').replace(/\s+/g, '').trim();
+  if (!/^\d{6}$/.test(cleanToken) || !secret) return false;
   const timeStep = 30; // 30 seconds
   const currentEpoch = Math.floor(Date.now() / 1000);
   const counter = Math.floor(currentEpoch / timeStep);
@@ -70,7 +77,7 @@ export function verifyTotp(token, secret, window = 1) {
       const otp = binary % 1000000;
       const code = String(otp).padStart(6, '0');
 
-      if (code === token.trim()) {
+      if (code === cleanToken) {
         return true;
       }
     }

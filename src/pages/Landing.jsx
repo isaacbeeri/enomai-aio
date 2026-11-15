@@ -203,6 +203,9 @@ export default function Landing() {
 
       if (data.mfa_required) {
         setMfaUserId(data.userId);
+        if (data.email) {
+          setEmail(data.email);
+        }
         if (data.mfa_secret) {
           setMfaSecret(data.mfa_secret);
           setMfaStep('setup');
@@ -516,10 +519,10 @@ export default function Landing() {
               <div className="space-y-6 text-left">
                 <div className="text-center">
                   <h3 className="text-xl font-black text-slate-900 dark:text-white mb-2">
-                    Enable Two-Factor Auth
+                    Set Up Authenticator MFA
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Scan the QR code below or enter the secret key manually in your Authenticator app.
+                    Scan the QR code below or enter the secret key manually in Microsoft Authenticator or Google Authenticator.
                   </p>
                 </div>
 
@@ -527,12 +530,12 @@ export default function Landing() {
                 <div className="flex flex-col items-center justify-center p-4 bg-white rounded-xl border border-slate-200 dark:border-white/10 mx-auto w-fit shadow-sm">
                   <img 
                     src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
-                      `otpauth://totp/Enomai%20AIO:${encodeURIComponent(email || 'User')}?secret=${mfaSecret}&issuer=Enomai%20AIO`
+                      `otpauth://totp/Enomai%20AIO:${encodeURIComponent(email || 'User')}?secret=${mfaSecret}&issuer=Enomai%20AIO&algorithm=SHA1&digits=6&period=30`
                     )}&ecc=M`}
                     alt="MFA QR Code" 
                     className="w-40 h-40 object-contain"
                   />
-                  <span className="text-[9px] text-slate-500 mt-2 font-bold font-sans">Scan with Google Authenticator</span>
+                  <span className="text-[9px] text-slate-500 mt-2 font-bold font-sans">Scan with Microsoft or Google Authenticator</span>
                 </div>
 
                 <div className="bg-slate-100 dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-white/5 space-y-3.5 text-center">
@@ -541,7 +544,7 @@ export default function Landing() {
                     {mfaSecret}
                   </code>
                   <span className="text-[9px] text-slate-550 dark:text-slate-450 block leading-relaxed font-sans">
-                    Type this secret into your app, or generate a manual account named "Enomai AIO" with your registered email.
+                    Add a TOTP account named "Enomai AIO" in Microsoft Authenticator or Google Authenticator using this secret key.
                   </span>
                 </div>
 
@@ -575,6 +578,19 @@ export default function Landing() {
                   >
                     {loading ? 'Verifying...' : 'Verify & Complete Setup'}
                     <ArrowRight className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMfaStep(null);
+                      setMfaCode('');
+                      setMfaSecret('');
+                      setError('');
+                    }}
+                    className="w-full text-center text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-350 pt-1"
+                  >
+                    Cancel and Return to Sign In
                   </button>
                 </form>
               </div>
@@ -878,16 +894,21 @@ export default function Landing() {
                   </div>
 
                   {!isLogin && (
-                    <label className="flex items-start gap-2.5 my-3 cursor-pointer select-none">
-                      <input 
-                        type="checkbox" 
-                        required
-                        className="mt-1 w-4 h-4 rounded text-primary focus:ring-primary border-slate-300 dark:border-white/20 bg-transparent cursor-pointer"
-                      />
-                      <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                        I agree to the <a href="/terms" target="_blank" className="text-primary hover:underline font-bold">Terms & Conditions</a>.
-                      </span>
-                    </label>
+                    <>
+                      <label className="flex items-start gap-2.5 my-3 cursor-pointer select-none">
+                        <input 
+                          type="checkbox" 
+                          required
+                          className="mt-1 w-4 h-4 rounded text-primary focus:ring-primary border-slate-300 dark:border-white/20 bg-transparent cursor-pointer"
+                        />
+                        <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+                          I agree to the <a href="/terms" target="_blank" className="text-primary hover:underline font-bold">Terms & Conditions</a>.
+                        </span>
+                      </label>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                        Microsoft Authenticator or Google Authenticator 2FA is required to activate all new accounts.
+                      </p>
+                    </>
                   )}
 
                   <button

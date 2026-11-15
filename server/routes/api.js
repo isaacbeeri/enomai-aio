@@ -10,7 +10,20 @@ import { generateMultiEngineQA, isProviderCreditOrAuthError } from '../services/
 import { runClaudeGeoAudit, runClaudeGoogleAudit } from '../services/claudeService.js';
 import { fetchSearchSnippet, simulateEngineSearch } from '../services/searchService.js';
 import { logUserAction } from '../services/auditService.js';
-import { generateMfaSecret, verifyTotp } from '../services/mfaService.js';
+import { generateMfaSecret, verifyTotp, buildOtpAuthUrl } from '../services/mfaService.js';
+
+function buildMfaSetupPayload(userId, email, mfaSecret, username) {
+  return {
+    mfa_required: true,
+    mfa_setup_required: true,
+    userId,
+    mfa_secret: mfaSecret,
+    otpauth_url: buildOtpAuthUrl(email, mfaSecret),
+    email,
+    ...(username ? { username } : {}),
+    message: 'Please scan the QR code or enter the secret key in Microsoft Authenticator or Google Authenticator and submit the 6-digit code to continue.'
+  };
+}
 import { runResearchAgent } from '../services/researchAgent.js';
 import { getFacebookAuthUrl, exchangeCodeForFacebookPageTokens, saveFacebookCredentials, getFacebookStatus, publishToFacebook, getFacebookPersonalAuthUrl, exchangeCodeForFacebookPersonalToken, saveFacebookPersonalCredentials, getFacebookPersonalStatus, publishToFacebookPersonal } from '../services/facebookService.js';
 import { saveLinkedInCredentials, getLinkedInStatus, publishToLinkedIn } from '../services/linkedinService.js';
@@ -169,31 +182,29 @@ router.post('/auth/register', async (req, res) => {
       return res.status(400).json({ error: 'An account with this email already exists. Please Sign In.' });
     }
 
+    const existingUsername = await dbGet('SELECT id FROM users WHERE LOWER(username) = LOWER(?)', [cleanUsername]);
+    if (existingUsername) {
+      return res.status(400).json({ error: 'This username is already taken. Please choose another.' });
+    }
+
     const hashedPassword = await bcrypt.hash(password, 10);
+    const mfaSecret = generateMfaSecret();
     const now = new Date();
     const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
     const result = await dbRun(
-      `INSERT INTO users (username, email, password, tokens_remaining, is_premium, tokens_last_reset, mfa_enabled, has_agreed_tc) 
-       VALUES (?, ?, ?, 5, 0, ?, 0, 1)`,
-      [cleanUsername, cleanEmail, hashedPassword, currentMonthStr]
+      `INSERT INTO users (username, email, password, tokens_remaining, is_premium, tokens_last_reset, mfa_secret, mfa_enabled, mfa_enforced, has_agreed_tc) 
+       VALUES (?, ?, ?, 5, 0, ?, ?, 0, 1, 1)`,
+      [cleanUsername, cleanEmail, hashedPassword, currentMonthStr, mfaSecret]
     );
 
-    const newUser = await dbGet('SELECT id, username, email, tokens_remaining, is_premium FROM users WHERE id = ?', [result.lastID]);
-    const token = jwt.sign({ id: newUser.id, email: newUser.email }, JWT_SECRET, { expiresIn: '7d' });
+    await logUserAction(result.lastID, cleanEmail, 'REGISTER_MFA_PENDING', { email: cleanEmail, mfa_enforced: true });
 
-    res.status(200).json({
-      token,
-      user: {
-        id: newUser.id,
-        username: newUser.username,
-        email: newUser.email,
-        tokens_remaining: newUser.tokens_remaining,
-        is_premium: newUser.is_premium,
-        has_agreed_tc: 1
-      }
-    });
+    res.status(200).json(buildMfaSetupPayload(result.lastID, cleanEmail, mfaSecret, cleanUsername));
   } catch (err) {
+    if (String(err.message || '').toLowerCase().includes('unique')) {
+      return res.status(400).json({ error: 'An account with this email or username already exists.' });
+    }
     res.status(500).json({ error: err.message });
   }
 });
@@ -221,9 +232,16 @@ router.post('/auth/login', async (req, res) => {
       return res.status(400).json({ error: 'Incorrect password. Please try again or click "Forgot password?".' });
     }
 
-    // Only trigger MFA step if user has explicitly enabled 2FA
+    // Require MFA challenge for 2FA-enabled accounts, and enforce setup for new/reset accounts
     if (user.mfa_enabled === 1) {
-      return res.json({ mfa_required: true, userId: user.id });
+      return res.json({ mfa_required: true, userId: user.id, email: user.email });
+    }
+    if (user.mfa_enforced === 1 || (user.oauth_provider && user.oauth_provider !== 'local')) {
+      const mfaSecret = (user.mfa_secret && user.mfa_secret.length >= 16) ? user.mfa_secret : generateMfaSecret();
+      if (user.mfa_secret !== mfaSecret || user.mfa_enforced !== 1) {
+        await dbRun('UPDATE users SET mfa_secret = ?, mfa_enabled = 0, mfa_enforced = 1 WHERE id = ?', [mfaSecret, user.id]);
+      }
+      return res.json(buildMfaSetupPayload(user.id, user.email, mfaSecret, user.username));
     }
 
     // Ensure has_agreed_tc is set to 1
@@ -325,13 +343,17 @@ router.post(['/auth/mfa/verify', '/auth/mfa/setup-verify'], async (req, res) => 
       return res.status(404).json({ error: 'User not found' });
     }
 
-    const isValid = verifyTotp(code, user.mfa_secret);
-    if (!isValid) {
-      return res.status(400).json({ error: 'Invalid verification code. Please check your Authenticator app.' });
+    if (!user.mfa_secret) {
+      return res.status(400).json({ error: 'Authenticator secret is not initialized. Please sign in or register again.' });
     }
 
-    // Enable MFA for user
-    await dbRun('UPDATE users SET mfa_enabled = 1 WHERE id = ?', [userId]);
+    const isValid = verifyTotp(code, user.mfa_secret);
+    if (!isValid) {
+      return res.status(400).json({ error: 'Invalid verification code. Please check Microsoft or Google Authenticator.' });
+    }
+
+    // Enable and enforce MFA for user
+    await dbRun('UPDATE users SET mfa_enabled = 1, mfa_enforced = 1 WHERE id = ?', [userId]);
 
     const token = jwt.sign({ id: user.id, email: user.email }, JWT_SECRET, { expiresIn: '7d' });
     await logUserAction(user.id, user.email, 'REGISTER', { email: user.email, mfa_enabled: true });
@@ -419,13 +441,13 @@ router.post('/auth/oauth', async (req, res) => {
       // Enforce MFA for existing OAuth users (regenerate secret if invalid/old)
       if (!user.mfa_secret || user.mfa_secret.length < 16 || user.mfa_enabled === 0) {
         const mfaSecret = (user.mfa_secret && user.mfa_secret.length >= 16) ? user.mfa_secret : generateMfaSecret();
-        if (user.mfa_secret !== mfaSecret) {
-          await dbRun('UPDATE users SET mfa_secret = ?, mfa_enabled = 0 WHERE id = ?', [mfaSecret, user.id]);
+        if (user.mfa_secret !== mfaSecret || user.mfa_enforced !== 1) {
+          await dbRun('UPDATE users SET mfa_secret = ?, mfa_enabled = 0, mfa_enforced = 1 WHERE id = ?', [mfaSecret, user.id]);
         }
-        return res.json({ mfa_required: true, userId: user.id, mfa_secret: mfaSecret, email: user.email });
+        return res.json(buildMfaSetupPayload(user.id, user.email, mfaSecret, user.username));
       }
 
-      return res.json({ mfa_required: true, userId: user.id });
+      return res.json({ mfa_required: true, userId: user.id, email: user.email });
     } else {
       const now = new Date();
       const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -433,17 +455,12 @@ router.post('/auth/oauth', async (req, res) => {
       const usernamePrefix = email.split('@')[0] + '_' + Math.floor(Math.random() * 1000);
       
       const result = await dbRun(
-        `INSERT INTO users (username, email, password, oauth_provider, oauth_id, tokens_remaining, is_premium, tokens_last_reset, mfa_secret, mfa_enabled, has_agreed_tc) 
-         VALUES (?, ?, NULL, ?, ?, 5, 0, ?, ?, 0, 0)`,
+        `INSERT INTO users (username, email, password, oauth_provider, oauth_id, tokens_remaining, is_premium, tokens_last_reset, mfa_secret, mfa_enabled, mfa_enforced, has_agreed_tc) 
+         VALUES (?, ?, NULL, ?, ?, 5, 0, ?, ?, 0, 1, 0)`,
         [usernamePrefix, email, oauth_provider, oauth_id, currentMonthStr, mfaSecret]
       );
       
-      return res.json({ 
-        mfa_required: true, 
-        userId: result.lastID, 
-        mfa_secret: mfaSecret, 
-        email 
-      });
+      return res.json(buildMfaSetupPayload(result.lastID, email, mfaSecret, usernamePrefix));
     }
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -2379,8 +2396,8 @@ router.post('/admin/users/invite', authenticateUser, verifyAdmin, async (req, re
     
     // Insert new user
     const result = await dbRun(
-      `INSERT INTO users (username, email, tokens_remaining, is_premium, tokens_last_reset, mfa_secret, mfa_enabled, has_agreed_tc)
-       VALUES (?, ?, 5, 0, ?, ?, 0, 0)`,
+      `INSERT INTO users (username, email, tokens_remaining, is_premium, tokens_last_reset, mfa_secret, mfa_enabled, mfa_enforced, has_agreed_tc)
+       VALUES (?, ?, 5, 0, ?, ?, 0, 1, 0)`,
       [usernamePrefix, email, currentMonthStr, mfaSecret]
     );
 
@@ -2418,9 +2435,9 @@ router.post('/admin/users/reset-auth', authenticateUser, verifyAdmin, async (req
 
     const hashedPassword = await bcrypt.hash(tempPassword, 10);
 
-    // Reset password, disable MFA, and clear MFA secret
+    // Reset password, disable MFA, and clear MFA secret while keeping MFA required on next login
     await dbRun(
-      'UPDATE users SET password = ?, mfa_enabled = 0, mfa_secret = NULL WHERE id = ?',
+      'UPDATE users SET password = ?, mfa_enabled = 0, mfa_secret = NULL, mfa_enforced = 1 WHERE id = ?',
       [hashedPassword, userId]
     );
 

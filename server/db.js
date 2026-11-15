@@ -142,6 +142,7 @@ export const initDb = async () => {
       hide_quick_start_guide INTEGER DEFAULT 0,
       mfa_secret TEXT,
       mfa_enabled INTEGER DEFAULT 0,
+      mfa_enforced INTEGER DEFAULT 0,
       has_agreed_tc INTEGER DEFAULT 0,
       created_at TEXT DEFAULT CURRENT_TIMESTAMP
     )
@@ -171,6 +172,11 @@ export const initDb = async () => {
     if (!hasMfaEnabled) {
       console.log('Migrating database: adding mfa_enabled column.');
       await dbRun('ALTER TABLE users ADD COLUMN mfa_enabled INTEGER DEFAULT 0');
+    }
+    const hasMfaEnforced = columns.some(c => c.name === 'mfa_enforced');
+    if (!hasMfaEnforced) {
+      console.log('Migrating database: adding mfa_enforced column.');
+      await dbRun('ALTER TABLE users ADD COLUMN mfa_enforced INTEGER DEFAULT 0');
     }
     const hasIsAdmin = columns.some(c => c.name === 'is_admin');
     if (!hasIsAdmin) {
