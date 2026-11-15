@@ -26,8 +26,8 @@ function hasTemplatePlaceholders(text) {
 }
 
 const GENERIC_KNOWS_ABOUT_RE = /\b(?:core products & services|customer solutions & support|official .{1,30} documentation & policies|industry standards & operations)\b/i;
-const TEMPLATE_LEAKAGE_RE = /\/mileageplus|\/baggage|\bairline\b.*\bfrequent flyer\b/i;
-const SCRAPED_BREADCRUMB_RE = /accessibility help|your account|section 3|account\.[^/]+\/|ptrt=|\/schedules\/|\/login|\/signin/i;
+const AIRLINE_TEMPLATE_RE = /\/mileageplus|\/baggage|\bfrequent flyer\b/i;
+const UTILITY_BREADCRUMB_RE = /\bsection\s+\d+\b|ptrt=|returnurl=|redirect_uri=|\/login\b|\/signin\b|account\.[^/]+\/|accessibility help/i;
 const CAUSAL_CLAIM_REPLACEMENTS = [
   [/\bensures AI crawlers discover and pass citation authority[^.]*\./gi, 'may help crawlers discover internal pages (Google states no special markup guarantees AI citations).'],
   [/\banchors your topical authority in LLM vector embeddings\.?/gi, 'may help machines disambiguate topics; Google states structured data is not required for AI features.'],
@@ -44,7 +44,7 @@ export function sanitizeCausalLanguage(text) {
   return out.replace(/\bensures\b/gi, 'supports');
 }
 
-export function validateRemedySnippetProvenance(code, paramName = '') {
+export function validateRemedySnippetProvenance(code, paramName = '', { domain = '' } = {}) {
   const src = String(code || '');
   const reasons = [];
   if (!src.trim()) return { allowed: true, reasons: [], isCrawlerPolicy: false };
@@ -55,11 +55,12 @@ export function validateRemedySnippetProvenance(code, paramName = '') {
   if (GENERIC_KNOWS_ABOUT_RE.test(src) || /<h2>[^<]*Customer Solutions & Support<\/h2>/i.test(src)) {
     reasons.push('Contains generic unverified knowsAbout/heading phrases not sourced from page content');
   }
-  if (TEMPLATE_LEAKAGE_RE.test(src)) {
-    reasons.push('Contains cross-industry template leakage (e.g. /mileageplus, /baggage)');
+  const isAirlineDomain = /united|airline|airways|flight|aviation|delta|lufthansa|elal/i.test(domain);
+  if (!isAirlineDomain && AIRLINE_TEMPLATE_RE.test(src)) {
+    reasons.push('Contains cross-industry template leakage not belonging to this domain');
   }
-  if (/BreadcrumbList/i.test(src) && SCRAPED_BREADCRUMB_RE.test(src)) {
-    reasons.push('BreadcrumbList uses scraped navigation/login/schedule links rather than canonical site hierarchy');
+  if (/BreadcrumbList/i.test(src) && UTILITY_BREADCRUMB_RE.test(src)) {
+    reasons.push('BreadcrumbList uses scraped utility/auth/placeholder links rather than canonical site hierarchy');
   }
   const isCrawlerPolicy = /robots\.txt|GPTBot|OAI-SearchBot|ClaudeBot|PerplexityBot|Google-Extended/i.test(src) ||
     /crawlability|bot access/i.test(paramName);
@@ -635,7 +636,7 @@ export const generateGeoJourneyPdf = async ({
   }
 
   detailedRemedies.forEach((rem, idx) => {
-    const provenance = validateRemedySnippetProvenance(rem.code_content, rem.parameterName);
+    const provenance = validateRemedySnippetProvenance(rem.code_content, rem.parameterName, { domain });
     const blocks = [];
     if (rem.explanation) {
       blocks.push({ text: rem.explanation, size: 8.8, lineHeight: 12.5, gapBottom: 5 });
