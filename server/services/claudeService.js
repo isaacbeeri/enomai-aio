@@ -1,25 +1,109 @@
 import Anthropic from '@anthropic-ai/sdk';
+import crypto from 'node:crypto';
 import { cleanApiKey } from './aiClients.js';
 import dotenv from 'dotenv';
 dotenv.config();
 
 import { geoResponseSchema, normalizeGoogleAuditResult } from './geminiService.js';
 
-const getClaude = () => {
-  const apiKey = cleanApiKey(process.env.ANTHROPIC_API_KEY);
+export const CLAUDE_FALLBACK_MODELS = [
+  'claude-sonnet-5-5',
+  'claude-sonnet-4-6',
+  'claude-sonnet-4-5',
+  'claude-haiku-5-5',
+  'claude-haiku-4-5',
+];
+
+const MODEL_CACHE_TTL_MS = 15 * 60 * 1000;
+const discoveredModelsCache = new Map();
+
+function scoreModelPriority(id) {
+  const s = String(id || '').toLowerCase();
+  let tier = 50;
+  if (s.includes('sonnet')) tier = 0;
+  else if (s.includes('haiku')) tier = 10;
+  else if (s.includes('opus')) tier = 20;
+  const legacyPenalty = /claude-3/.test(s) ? 30 : 0;
+  return tier + legacyPenalty;
+}
+
+/**
+ * Discovers active Claude model IDs from Anthropic /v1/models (cached for 15 min)
+ * so audits never fail solely on retired hardcoded model snapshots.
+ */
+export async function getCandidateClaudeModels(rawKey = process.env.ANTHROPIC_API_KEY) {
+  const apiKey = cleanApiKey(rawKey);
+  if (!apiKey) return [...CLAUDE_FALLBACK_MODELS];
+
+  const keyHash = crypto.createHash('sha256').update(apiKey).digest('hex').slice(0, 16);
+  const cached = discoveredModelsCache.get(keyHash);
+  if (cached && Date.now() < cached.expiresAt) {
+    return cached.models;
+  }
+
+  let liveIds = [];
+  for (const apiVer of ['2023-06-01', '2026-10-21']) {
+    try {
+      const res = await globalThis.fetch('https://api.anthropic.com/v1/models?limit=30', {
+        headers: { 'x-api-key': apiKey, 'anthropic-version': apiVer },
+        signal: AbortSignal.timeout(4000),
+      });
+      if (!res.ok) continue;
+      const body = await res.json();
+      const ids = Array.isArray(body?.data) ? body.data.map(m => m?.id).filter(Boolean) : [];
+      if (ids.length > 0) {
+        liveIds = ids;
+        break;
+      }
+    } catch {
+      // Ignore model discovery error and use curated fallback IDs
+    }
+  }
+
+  let candidates;
+  if (liveIds.length > 0) {
+    const liveSet = new Set(liveIds);
+    const preferredLive = CLAUDE_FALLBACK_MODELS.filter(id => liveSet.has(id));
+    const remainingLive = liveIds
+      .filter(id => !preferredLive.includes(id))
+      .sort((a, b) => scoreModelPriority(a) - scoreModelPriority(b));
+    candidates = [...preferredLive, ...remainingLive];
+  } else {
+    candidates = [...CLAUDE_FALLBACK_MODELS];
+  }
+
+  discoveredModelsCache.set(keyHash, { models: candidates, expiresAt: Date.now() + MODEL_CACHE_TTL_MS });
+  return candidates;
+}
+
+const getClaude = (rawKey = process.env.ANTHROPIC_API_KEY) => {
+  const apiKey = cleanApiKey(rawKey);
   if (!apiKey) {
     throw new Error('ANTHROPIC_API_KEY environment variable is not configured');
   }
-  return new Anthropic({ apiKey });
+  return { client: new Anthropic({ apiKey }), apiKey };
 };
 
-const CLAUDE_FALLBACK_MODELS = ['claude-sonnet-4-20250514', 'claude-3-7-sonnet-20250219', 'claude-3-5-sonnet-20241022', 'claude-3-5-haiku-20241022'];
+function isFatalAuthOrBillingError(err) {
+  const msg = String(err?.message || '').toLowerCase();
+  const status = err?.status;
+  return (
+    status === 401 ||
+    status === 403 ||
+    msg.includes('credit balance is too low') ||
+    msg.includes('invalid x-api-key') ||
+    msg.includes('authentication_error') ||
+    msg.includes('permission_error') ||
+    msg.includes('billing')
+  );
+}
 
-function withClaudeFallback(client) {
+function withClaudeFallback(client, apiKey) {
   return {
     create: async (params) => {
+      const candidates = await getCandidateClaudeModels(apiKey);
       let lastErr;
-      for (const modelId of CLAUDE_FALLBACK_MODELS) {
+      for (const modelId of candidates) {
         try {
           const res = await client.messages.create({ ...params, model: modelId });
           if (res && typeof res === 'object') {
@@ -29,6 +113,9 @@ function withClaudeFallback(client) {
         } catch (err) {
           lastErr = err;
           console.warn(`[CLAUDE SERVICE] Model ${modelId} failed: ${err?.message}`);
+          if (isFatalAuthOrBillingError(err)) {
+            throw err;
+          }
         }
       }
       throw lastErr;
@@ -36,8 +123,26 @@ function withClaudeFallback(client) {
   };
 }
 
+/**
+ * Shared Anthropic Messages API caller using dynamic active-model fallback.
+ */
+export async function createClaudeMessage(params, rawKey = process.env.ANTHROPIC_API_KEY) {
+  const { client, apiKey } = getClaude(rawKey);
+  return withClaudeFallback(client, apiKey).create(params);
+}
+
+function parseClaudeJson(rawText) {
+  const stripped = String(rawText || '')
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  const firstBrace = stripped.indexOf('{');
+  const lastBrace = stripped.lastIndexOf('}');
+  const candidate = (firstBrace !== -1 && lastBrace > firstBrace) ? stripped.slice(firstBrace, lastBrace + 1) : stripped;
+  return JSON.parse(candidate);
+}
+
 export async function runClaudeGeoAudit(url, companyName, crawlingIssues = [], liveSignals = {}) {
-  const anthropic = getClaude();
   const prompt = `Perform a COMPREHENSIVE Generative Engine Optimization (GEO) analysis for ${url} (Brand Name: ${companyName}).
   
   Lenses to evaluate:
@@ -60,7 +165,7 @@ export async function runClaudeGeoAudit(url, companyName, crawlingIssues = [], l
   - Do NOT include any example URLs from ${url} in your recommendations. ONLY list working, well-known external URLs (e.g. schema.org, wikidata.org, google documentation) if examples are needed.
   `;
 
-  const completion = await withClaudeFallback(anthropic).create({
+  const completion = await createClaudeMessage({
     model: CLAUDE_FALLBACK_MODELS[0],
     max_tokens: 4000,
     system: `You are an expert GEO auditor. Evaluate the website GEO metrics. 
@@ -101,9 +206,7 @@ export async function runClaudeGeoAudit(url, companyName, crawlingIssues = [], l
     temperature: 0.2
   });
 
-  const rawText = completion.content[0].text.trim();
-  const cleanJson = rawText.replace(/^```json\s*/i, '').replace(/```$/, '').trim();
-  const parsed = JSON.parse(cleanJson);
+  const parsed = parseClaudeJson(completion.content[0].text);
   if (parsed && typeof parsed === 'object' && completion.__modelUsed) {
     parsed.__modelUsed = completion.__modelUsed;
   }
@@ -111,7 +214,6 @@ export async function runClaudeGeoAudit(url, companyName, crawlingIssues = [], l
 }
 
 export async function runClaudeGoogleAudit(url, companyName, liveSignals = {}, crawlingIssues = []) {
-  const anthropic = getClaude();
   const prompt = `Perform a comprehensive modern Google algorithm and AI Overview (AIO) audit for ${url} (Brand Name: ${companyName}) across these EXACT 10 modernized Google parameters (each scored 0-10):
   1. Google AI Overview (AIO) Extractability
   2. Information Gain & Original Data
@@ -132,7 +234,7 @@ export async function runClaudeGoogleAudit(url, companyName, liveSignals = {}, c
   - AIO Signals: ${JSON.stringify(liveSignals.aio_signals || {})}
   `;
 
-  const completion = await withClaudeFallback(anthropic).create({
+  const completion = await createClaudeMessage({
     model: CLAUDE_FALLBACK_MODELS[0],
     max_tokens: 4000,
     system: `You are an expert Google & AI Overview ranking auditor. Return ONLY a raw JSON object (no markdown formatting) with keys: overall_google_score (0-100), aio_readiness_score (0-100), information_gain_score (0-100), summary_insight (string), and parameters (array of 10 objects with name, score (0-10), explanation, recommendation, remedy_title).`,
@@ -140,15 +242,12 @@ export async function runClaudeGoogleAudit(url, companyName, liveSignals = {}, c
     temperature: 0.2
   });
 
-  const rawText = completion.content[0].text.trim();
-  const cleanJson = rawText.replace(/^```json\s*/i, '').replace(/```$/, '').trim();
-  const parsed = JSON.parse(cleanJson);
+  const parsed = parseClaudeJson(completion.content[0].text);
   return normalizeGoogleAuditResult(parsed, url, companyName, liveSignals, crawlingIssues);
 }
 
 
 export async function generateClaudeQA(url, companyName, numQuestions, focusAreas = [], languages = ['english'], exampleQuestions = [], liveContext = {}) {
-  const anthropic = getClaude();
   const language = languages[0] || 'english';
   const hasExample = exampleQuestions.length > 0;
   const searchSnippets = Array.isArray(liveContext?.search_snippets) ? liveContext.search_snippets : [];
@@ -181,7 +280,7 @@ export async function generateClaudeQA(url, companyName, numQuestions, focusArea
   - Answers must be direct, factual, and 2-3 sentences grounded in the evidence above.
   - CRITICAL LANGUAGE RULE: Write "question", "answer", and "category" 100% in natural ${language}, while copying "source_quote" verbatim in its original language + matching "source_url".`;
 
-  const completion = await withClaudeFallback(anthropic).create({
+  const completion = await createClaudeMessage({
     model: CLAUDE_FALLBACK_MODELS[0],
     max_tokens: 4500,
     system: `You are an expert GEO strategist generating citable Q&A pairs. Return ONLY a raw JSON object (no markdown formatting) with key "qa_pairs" containing an array of objects with keys: question (string), answer (string), category (string), search_intent (string), keywords (array of strings), source_url (string), source_quote (string).`,
@@ -189,9 +288,7 @@ export async function generateClaudeQA(url, companyName, numQuestions, focusArea
     temperature: 0.7
   });
 
-  const rawText = completion.content[0].text.trim();
-  const cleanJson = rawText.replace(/^```json\s*/i, '').replace(/```$/, '').trim();
-  const parsed = JSON.parse(cleanJson);
+  const parsed = parseClaudeJson(completion.content[0].text);
   const pairs = parsed.qa_pairs || [];
   if (completion.__modelUsed) pairs.__modelUsed = completion.__modelUsed;
   return pairs;

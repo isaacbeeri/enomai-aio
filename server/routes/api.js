@@ -7,7 +7,7 @@ import { scrapeWebsiteMeta } from '../scraper.js';
 import { runGeminiGeoAudit, runGeminiGoogleAudit, normalizeGoogleAuditResult, CANONICAL_GOOGLE_PARAMETERS, generateGeminiQA, generateActionSolution, validateGeminiQAPair, checkEngineReferral, resolveBrandProfileContext, resolveSafeSchemaOrgType } from '../services/geminiService.js';
 import { runOpenAIGeoAudit, runOpenAIGoogleAudit, runOpenAICrossEngineAudit, validateQAPair, checkOpenAIEngineReferral, generateOpenAIActionSolution } from '../services/openaiService.js';
 import { generateMultiEngineQA, isProviderCreditOrAuthError } from '../services/qaService.js';
-import { runClaudeGeoAudit, runClaudeGoogleAudit } from '../services/claudeService.js';
+import { runClaudeGeoAudit, runClaudeGoogleAudit, CLAUDE_FALLBACK_MODELS, createClaudeMessage } from '../services/claudeService.js';
 import { fetchSearchSnippet, simulateEngineSearch } from '../services/searchService.js';
 import { logUserAction } from '../services/auditService.js';
 import { generateMfaSecret, verifyTotp, buildOtpAuthUrl } from '../services/mfaService.js';
@@ -110,8 +110,14 @@ const authenticateUser = async (req, res, next) => {
   }
 
   const token = authHeader.split(' ')[1];
+  let decoded;
   try {
-    const decoded = jwt.verify(token, JWT_SECRET);
+    decoded = jwt.verify(token, JWT_SECRET);
+  } catch (jwtErr) {
+    return res.status(401).json({ error: 'Invalid or expired token' });
+  }
+
+  try {
     const user = await dbGet('SELECT * FROM users WHERE id = ?', [decoded.id]);
     if (!user) {
       return res.status(401).json({ error: 'User not found' });
@@ -161,8 +167,9 @@ const authenticateUser = async (req, res, next) => {
     }
     req.user = user;
     next();
-  } catch (err) {
-    return res.status(401).json({ error: 'Invalid or expired token' });
+  } catch (dbErr) {
+    console.error('[AUTH MIDDLEWARE] Transient DB error while loading user:', dbErr?.message);
+    return res.status(503).json({ error: 'Authentication service temporarily unavailable, please retry' });
   }
 };
 
@@ -936,16 +943,16 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
       (async () => {
         const t0 = Date.now();
         if (!anthropicKey) {
-          engineTelemetry.claude = { status: 'unavailable', model: 'claude-sonnet-4-20250514', error: 'ANTHROPIC_API_KEY missing', latency_ms: 0 };
+          engineTelemetry.claude = { status: 'unavailable', model: CLAUDE_FALLBACK_MODELS[0], error: 'ANTHROPIC_API_KEY missing', latency_ms: 0 };
           return null;
         }
         try {
           const out = await runClaudeGeoAudit(url, meta.company_name, meta.crawling_issues, meta.live_signals);
-          engineTelemetry.claude = { status: 'live_api', model: out?.__modelUsed || 'claude-sonnet-4-20250514', latency_ms: Date.now() - t0 };
+          engineTelemetry.claude = { status: 'live_api', model: out?.__modelUsed || CLAUDE_FALLBACK_MODELS[0], latency_ms: Date.now() - t0 };
           return out;
         } catch (e) {
           console.warn('Claude cross-audit failed:', e.message);
-          engineTelemetry.claude = { status: 'unavailable', model: 'claude-sonnet-4-20250514', error: formatAiError(e), latency_ms: Date.now() - t0 };
+          engineTelemetry.claude = { status: 'unavailable', model: CLAUDE_FALLBACK_MODELS[0], error: formatAiError(e), latency_ms: Date.now() - t0 };
           return null;
         }
       })(),
@@ -3310,12 +3317,10 @@ router.post('/brand-safety/run', authenticateUser, async (req, res) => {
               engineAnswer = completion.choices[0].message.content.trim();
             }
             else if (engine.type === 'anthropic') {
-              const anthropic = new Anthropic({ apiKey: bsAnthropicKey });
-              const msg = await anthropic.messages.create({
-                model: "claude-sonnet-4-20250514",
+              const msg = await createClaudeMessage({
                 max_tokens: 1000,
                 messages: [{ role: "user", content: enginePrompt }]
-              });
+              }, bsAnthropicKey);
               engineAnswer = msg.content[0].text.trim();
             }
           } catch(e) {

@@ -1,6 +1,6 @@
 import { generateGeminiQA } from './geminiService.js';
 import { generateOpenAIQA } from './openaiService.js';
-import { generateClaudeQA } from './claudeService.js';
+import { generateClaudeQA, CLAUDE_FALLBACK_MODELS } from './claudeService.js';
 import { formatAiError } from './aiClients.js';
 
 const SKIP_BOILERPLATE_RE = /(?:skip to (?:main |primary )?content|skip navigation|cookie policy|accept all cookies|דלג לתוכן|מדיניות עוגיות)/i;
@@ -395,7 +395,7 @@ export async function generateMultiEngineQA({
       }
       const res = await generateClaudeQA(url, companyName, batchAskCount, effectiveFocusAreas, [language], batchTargets, enrichedBatchContext);
       const rawList = Array.isArray(res) ? res : (Array.isArray(res?.qa_pairs) ? res.qa_pairs : []);
-      return { pairs: rawList, modelLabel: res?.__modelUsed || 'claude-sonnet-4-20250514' };
+      return { pairs: rawList, modelLabel: res?.__modelUsed || CLAUDE_FALLBACK_MODELS[0] };
     };
 
     let batchPairs = [];
