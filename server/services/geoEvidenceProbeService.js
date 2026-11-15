@@ -12,15 +12,34 @@ function extractCleanDomain(url) {
     .toLowerCase();
 }
 
+const STOP_UI_WORDS = new Set([
+  'home', 'homepage', 'welcome', 'official', 'site', 'website', 'page', 'pages',
+  'best', 'latest', 'watch', 'live', 'stream', 'streaming', 'loading', 'menu',
+  'login', 'signin', 'signup', 'register', 'account', 'search', 'skip', 'content',
+  'the', 'and', 'for', 'with', 'your', 'our', 'from', 'that', 'this', 'fav', 'now',
+  'here', 'more', 'click', 'read', 'view', 'all', 'top', 'new', 'free', 'online',
+]);
+
 function deriveTopicHint(companyName, title = '', description = '') {
-  const combined = `${title} ${description}`.replace(/\s+/g, ' ').trim();
-  if (!combined) return `${companyName} services and official resources`;
-  const cleaned = combined
-    .replace(new RegExp(companyName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '')
-    .replace(/^[\s\-|:–—]+|[\s\-|:–—]+$/g, '')
-    .trim();
-  const words = cleaned.split(/\s+/).filter((w) => w.length > 2).slice(0, 8);
-  return words.length >= 3 ? words.join(' ') : `${companyName} services and official resources`;
+  const raw = `${description || ''} ${title || ''}`.replace(/loading\.{2,}/gi, ' ').replace(/\s+/g, ' ').trim();
+  if (!raw) return null;
+  const brandEscaped = String(companyName || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const cleaned = brandEscaped
+    ? raw.replace(new RegExp(brandEscaped, 'gi'), ' ')
+    : raw;
+  const tokens = cleaned
+    .replace(/[^a-zA-Z0-9\s-]/g, ' ')
+    .split(/\s+/)
+    .map((w) => w.trim())
+    .filter((w) => w.length >= 3 && !STOP_UI_WORDS.has(w.toLowerCase()));
+  const unique = [];
+  for (const t of tokens) {
+    const low = t.toLowerCase();
+    if (!unique.some((u) => u.toLowerCase() === low)) unique.push(t);
+    if (unique.length >= 5) break;
+  }
+  if (unique.length < 3) return null;
+  return unique.join(' ').toLowerCase();
 }
 
 export function buildGenericAudienceTasks({ url, companyName, title = '', description = '' }) {
@@ -30,23 +49,29 @@ export function buildGenericAudienceTasks({ url, companyName, title = '', descri
 
   return [
     {
-      task: 'Brand Overview',
+      task: 'Brand Overview (Prompted)',
+      probeType: 'prompted_recall',
       prompt: `What is ${brand} (${domain}) and what are its primary offerings, content, or services? Cite official sources or domains if known.`,
       expectBrand: true,
     },
     {
-      task: 'Trust & Primary Sources',
+      task: 'Trust & Primary Sources (Prompted)',
+      probeType: 'prompted_recall',
       prompt: `Which primary sources, official domains, or knowledge-graph references verify ${brand} (${domain})? List the domains a user should trust.`,
       expectBrand: true,
     },
     {
-      task: 'Official Support & Channels',
+      task: 'Official Support & Channels (Prompted)',
+      probeType: 'prompted_recall',
       prompt: `Where can a user find official documentation, support, or verified contact channels for ${brand} (${domain})?`,
       expectBrand: true,
     },
     {
-      task: 'Topic / Category Discovery',
-      prompt: `What are the most authoritative official websites or organizations for "${topicHint}"? List specific domains.`,
+      task: 'Unbranded Category Discovery',
+      probeType: 'unbranded_discovery',
+      prompt: topicHint
+        ? `Which independent or official websites are most authoritative for ${topicHint}? List specific domains without assuming a single brand.`
+        : `Which official organizations and websites are most authoritative in the primary sector served by ${domain}, and why? List specific domains.`,
       expectBrand: false,
     },
   ];
@@ -112,6 +137,8 @@ function evaluateProbeOutcome({ rawPayload, taskObj, domain, brand, engineLabel,
 
   return {
     audience_task: taskObj.task,
+    probe_type: taskObj.probeType || (taskObj.expectBrand ? 'prompted_recall' : 'unbranded_discovery'),
+    citation_basis: 'parametric_model_output',
     prompt: taskObj.prompt,
     engine: engineLabel,
     model: modelId || 'unknown',

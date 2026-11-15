@@ -42,20 +42,33 @@ export function sanitizeCausalLanguage(text) {
   for (const [re, rep] of CAUSAL_CLAIM_REPLACEMENTS) {
     out = out.replace(re, rep);
   }
-  out = out.replace(/\bVerified\s+(?:on\s+[^\s.,;]+|Live\s+DOM\s+Audit)\b/gi, 'Observed in Static HTML');
-  out = out.replace(/keeps?\s+INP\s*<\s*200\s*ms\s+and\s+CLS\s*<\s*0\.1\s+optimal/gi, 'supports basic HTML media hygiene (INP/CLS not measured in static HTML)');
+  out = out.replace(/\bVerified\s+(?:on\s+[a-z0-9.-]+|Live\s+DOM\s+Audit)\b/gi, 'Observed in Static HTML');
+  out = out.replace(/(?:Deferring[^.]*?)?keeps?\s+(?:Interaction to Next Paint\s*\()?INP\s*<\s*200\s*ms\)?\s+and\s+(?:Cumulative Layout Shift\s*\()?CLS\s*<\s*0\.1\)?\s+optimal\.?/gi, 'Basic HTML media hygiene check (live INP/CLS not measured in static HTML).');
+  out = out.replace(/\b(?:Supports|Ensures)\s+verified\s+AI\s+search\s+crawlers[^.]*\./gi, 'Documents crawler access policy for verified AI search bots (publisher Brand/Legal sign-off required).');
   out = out.replace(/\bacross Google Knowledge Graph,\s*ChatGPT Search,\s*Claude,\s*and Perplexity\b/gi, 'for machine-readable page metadata (citation impact is unverified)');
   out = out.replace(/(^|[.!?]\s+)ensures\b/gi, (_, p1) => `${p1}Supports`);
   return out.replace(/\bensures\b/gi, 'supports');
 }
 
-export function validateRemedySnippetProvenance(code, paramName = '', { domain = '' } = {}) {
+export function validateRemedySnippetProvenance(code, paramName = '', { domain = '', grounding = null, internalLinkSamples = [] } = {}) {
   const src = String(code || '');
   const reasons = [];
   if (!src.trim()) return { allowed: true, reasons: [], isCrawlerPolicy: false };
 
-  if (hasTemplatePlaceholders(src)) {
-    reasons.push('Contains unresolved template placeholders');
+  if (hasTemplatePlaceholders(src) || /DRAFT TEMPLATE|Populate verified first-party metrics|Internal Benchmark Study/i.test(src)) {
+    reasons.push('Contains unresolved draft template or unverified benchmark placeholder text');
+  }
+  if (/\/methodology\b/i.test(src)) {
+    const hasMethodologyLink = Array.isArray(internalLinkSamples) && internalLinkSamples.some((l) => /\/methodology\b/i.test(String(l?.href || l || '')));
+    if (!hasMethodologyLink) {
+      reasons.push('References /methodology URL not observed in sampled internal links');
+    }
+  }
+  if (/Formatted for Google AI Overviews,\s*ChatGPT Search\s*&\s*Perplexity/i.test(src)) {
+    reasons.push('Contains unverified multi-engine citation formatting claim');
+  }
+  if (/"knowsAbout"\s*:/i.test(src) && (!Array.isArray(grounding?.knows_about) || grounding.knows_about.length === 0)) {
+    reasons.push('Declares "knowsAbout" topics not verified in page schema or brand-approved list');
   }
   if (GENERIC_KNOWS_ABOUT_RE.test(src) || /<h2>[^<]*Customer Solutions & Support<\/h2>/i.test(src)) {
     reasons.push('Contains generic unverified knowsAbout/heading phrases not sourced from page content');
@@ -284,6 +297,9 @@ export const generateGeoJourneyPdf = async ({
     : (Array.isArray(result.meta?.evidence_probes) ? result.meta.evidence_probes : []);
   const promptCount = evidenceProbes.length;
   const runProvenance = result.run_provenance || result.meta?.run_provenance || {};
+  const crawlQuality = result.crawl_quality || result.meta?.crawl_quality || 'adequate';
+  const wordCount = Number(liveSignals.aio_signals?.word_count ?? 999);
+  const isInconclusiveCrawl = crawlQuality === 'inconclusive_thin_dom' || (liveSignals.aio_signals?.is_spa && wordCount < 50);
 
   builder.drawBanner({
     eyebrow: 'Executive Generative Engine Optimization Audit',
@@ -338,12 +354,14 @@ export const generateGeoJourneyPdf = async ({
     : `Run Provenance: Captured ${timestamp} | URL: ${canonicalUrl} | Mode: static_html (cheerio) — count changes across runs reflect measurement changes unless content hash matches.`;
 
   builder.drawAlertBox({
-    tone: promptCount > 0 && isTrueMultiModel ? 'info' : 'warning',
-    badge: 'METHOD & SCOPE DISCLOSURE',
-    title: `Scope: ${scopeLabel} | Static HTML | ${promptCount} Prompts`,
+    tone: isInconclusiveCrawl || promptCount === 0 || !isTrueMultiModel ? 'warning' : 'info',
+    badge: isInconclusiveCrawl ? 'INCONCLUSIVE CRAWL' : 'METHOD & SCOPE DISCLOSURE',
+    title: isInconclusiveCrawl
+      ? `INCONCLUSIVE STATIC CRAWL (${wordCount} words) | ${promptCount} Prompts`
+      : `Scope: ${scopeLabel} | Static HTML | ${promptCount} Prompts`,
     body:
-      `${scoreCalcNote} Telemetry: ${engineScopeSummary}. ${provLine}\n` +
-      `NOT TESTED in this run: ${promptCount === 0 ? 'Consumer AI prompts & live citation share (0 prompts run — see Sec. 2), ' : ''}${sampledPages.length === 1 ? 'inner category/article/support pages (homepage only), ' : ''}live CrUX Core Web Vitals (INP/CLS), and rendered JS-only DOM.`,
+      `${isInconclusiveCrawl ? 'WARNING: Static HTML returned fewer than 50 visible words (likely client-rendered SPA shell); HTML scores are INCONCLUSIVE. ' : ''}${scoreCalcNote} Telemetry: ${engineScopeSummary}. ${provLine}\n` +
+      `NOT TESTED in this run: ${promptCount === 0 ? 'Consumer AI prompts & live citation share (0 prompts run — see Sec. 2), ' : ''}${sampledPages.length === 1 ? 'inner category/article/support pages (homepage only), ' : ''}live CrUX Core Web Vitals (INP/CLS), rendered JS-only DOM, and live web-search grounding.`,
   });
 
   const mentionCount = evidenceProbes.filter((p) => p.brand_mentioned).length;
@@ -388,27 +406,30 @@ export const generateGeoJourneyPdf = async ({
 
   // --- 2. REAL AI ANSWER & CITATION EVIDENCE ---
   builder.drawSectionHeader(
-    '2. Real AI Answer & Citation Evidence (Audience Tasks)',
-    'Live AI model responses to generic audience tasks — brand mention, entity accuracy, usefulness & cited domains'
+    '2. AI Model Answer & Recall Evidence (Prompted vs. Unbranded)',
+    'Parametric model responses (not verified live web-search citations) — prompted recall separated from unbranded discovery'
   );
 
   if (evidenceProbes.length > 0) {
     const usefulCount = evidenceProbes.filter((p) => p.answer_useful === 'Useful' || p.useful_answer).length;
+    const promptedProbes = evidenceProbes.filter((p) => p.probe_type !== 'unbranded_discovery');
+    const unbrandedProbes = evidenceProbes.filter((p) => p.probe_type === 'unbranded_discovery');
+    const unbrandedCited = unbrandedProbes.filter((p) => p.owned_domain_cited || p.brand_mentioned).length;
     builder.drawKpiGrid([
-      { label: 'AI Probes Executed', value: `${promptCount}`, sub: `${[...new Set(evidenceProbes.map((p) => p.engine))].length} live engine(s)`, color: builder.brandInkRgb },
-      { label: 'Brand Mention Rate', value: `${Math.round((mentionCount / promptCount) * 100)}%`, sub: `${mentionCount}/${promptCount} responses`, color: mentionCount > 0 ? [22, 163, 74] : [185, 28, 28] },
-      { label: 'Owned Domain Cited', value: `${Math.round((citedCount / promptCount) * 100)}%`, sub: `${citedCount}/${promptCount} cited ${domain}`, color: citedCount > 0 ? [22, 163, 74] : [217, 119, 6] },
-      { label: 'Useful Answers', value: `${Math.round((usefulCount / promptCount) * 100)}%`, sub: `${usefulCount}/${promptCount} substantive`, color: [37, 99, 235] },
+      { label: 'AI Probes Executed', value: `${promptCount}`, sub: `${promptedProbes.length} prompted / ${unbrandedProbes.length} unbranded`, color: builder.brandInkRgb },
+      { label: 'Brand Recall (Prompted)', value: `${Math.round((mentionCount / promptCount) * 100)}%`, sub: `${mentionCount}/${promptCount} named brand`, color: mentionCount > 0 ? [22, 163, 74] : [185, 28, 28] },
+      { label: 'Domain in Output (Parametric)', value: `${Math.round((citedCount / promptCount) * 100)}%`, sub: `${citedCount}/${promptCount} (not web-search citation)`, color: citedCount > 0 ? [22, 163, 74] : [217, 119, 6] },
+      { label: 'Unbranded Discovery', value: unbrandedProbes.length > 0 ? `${unbrandedCited}/${unbrandedProbes.length}` : 'N/A', sub: 'Brand surfaced without naming', color: [37, 99, 235] },
     ]);
 
     builder.drawTable({
       columns: [
-        { label: 'Task & Prompt', width: 2.0 },
+        { label: 'Task & Prompt', width: 1.85 },
         { label: 'Engine / Date', width: 1.1 },
         { label: 'Brand', width: 0.55, align: 'center' },
-        { label: 'Entity', width: 0.7, align: 'center' },
+        { label: 'Entity', width: 0.85, align: 'center' },
         { label: 'Useful', width: 0.65, align: 'center' },
-        { label: 'Cited Domains', width: 1.2 },
+        { label: 'Output URLs (Parametric)', width: 1.2 },
         { label: 'Answer Excerpt', width: 1.5 },
       ],
       rows: evidenceProbes.slice(0, 12).map((ep) => {
@@ -592,9 +613,12 @@ export const generateGeoJourneyPdf = async ({
   const h2Count = headings.h2_count ?? headings.h2;
   const detectedSchemas = liveSignals.schema_types || liveSignals.schemas || result.meta?.schema_types || [];
 
+  const rawTitle = String(liveSignals.title || result.meta?.title || domain).replace(/(?:Loading\.{2,}\s*)+/gi, ' ').replace(/\s+/g, ' ').trim();
+  const cleanTitle = rawTitle.length > 95 ? rawTitle.slice(0, 92) + '...' : rawTitle;
+
   builder.drawParagraph(
     `Audited URL: ${canonicalUrl} (${scopeLabel})\n` +
-    `Title: ${liveSignals.title || result.meta?.title || domain}  |  H1: ${h1Count ?? 'N/A'}  |  H2: ${h2Count ?? 'N/A'}\n` +
+    `Title: ${cleanTitle}  |  H1: ${h1Count ?? 'N/A'}  |  H2: ${h2Count ?? 'N/A'}\n` +
     `Detected Schemas: ${(Array.isArray(detectedSchemas) ? detectedSchemas : []).join(', ') || 'None'}\n` +
     `Control Levers: (1) Owned pages & visible facts (full control); (2) Wikipedia/Wikidata (subject to community editorial rules); (3) AI crawler robots.txt rules (Brand/Legal policy decision — Google AI features use Googlebot + snippet controls, while Google-Extended is a separate AI training control).`,
     { fontSize: 8.8, lineHeight: 13, gapAfter: 8 }
@@ -697,7 +721,11 @@ export const generateGeoJourneyPdf = async ({
   }
 
   detailedRemedies.forEach((rem, idx) => {
-    const provenance = validateRemedySnippetProvenance(rem.code_content, rem.parameterName, { domain });
+    const provenance = validateRemedySnippetProvenance(rem.code_content, rem.parameterName, {
+      domain,
+      grounding,
+      internalLinkSamples: liveSignals.aio_signals?.internal_link_samples || [],
+    });
     const blocks = [];
     if (rem.explanation) {
       blocks.push({ text: rem.explanation, size: 8.8, lineHeight: 12.5, gapBottom: 5 });

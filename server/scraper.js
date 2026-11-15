@@ -1432,6 +1432,7 @@ async function _scrapeWebsiteMetaCore(url) {
       }),
       content_hash: contentHash,
     };
+    result.crawl_quality = approxWordCount < 50 ? 'inconclusive_thin_dom' : 'adequate';
     // -----------------------------------------
 
     result.company_name = jsonLdName || ogSiteName || cleanTitleToName(result.title, hostname) || result.company_name;

@@ -82,6 +82,7 @@ export default function GEOJourney() {
     }
   }, [location.state]);
   const [loading, setLoading] = useState(false);
+  const [brandNews, setBrandNews] = useState([]);
   const [crawlingStage, setCrawlingStage] = useState('');
   const [activeEngine, setActiveEngine] = useState('');
   const [logoUrl, setLogoUrl] = useState('');
@@ -245,6 +246,24 @@ export default function GEOJourney() {
     document.body.removeChild(link);
     URL.revokeObjectURL(blobUrl);
   };
+
+  useEffect(() => {
+    if (!loading && !preparingSolutions) return;
+    const queryTarget = activeBrand?.name || result?.company_name || extractCleanDomain(url);
+    if (!queryTarget) return;
+    let cancelled = false;
+    fetch(`/api/journey/brand-news?q=${encodeURIComponent(queryTarget)}`)
+      .then((r) => (r.ok ? r.json() : { items: [] }))
+      .then((data) => {
+        if (!cancelled && Array.isArray(data?.items)) {
+          setBrandNews(data.items);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [loading, preparingSolutions, url, activeBrand?.name, result?.company_name]);
 
   const handleAudit = async (e) => {
     e.preventDefault();
@@ -1420,6 +1439,40 @@ ${JSON.stringify(unifiedGraph, null, 2)}
 
           <div className="w-full max-w-md h-2 bg-slate-200 dark:bg-slate-900 rounded-full overflow-hidden shadow-inner">
             <div className="h-full bg-gradient-to-r from-primary via-indigo-500 to-primary animate-[pulse_1.5s_infinite] rounded-full w-3/4" />
+          </div>
+
+          <div className="w-full mt-2 rounded-xl border border-slate-200/80 dark:border-slate-700/70 bg-slate-900/95 text-white overflow-hidden flex items-center shadow-md">
+            <div className="px-3 py-2 bg-primary text-white text-[10px] font-extrabold uppercase tracking-wider shrink-0 flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-white animate-ping" />
+              Brand News
+            </div>
+            <div className="relative flex-1 overflow-hidden py-2">
+              <style>{`
+                @keyframes enomaiTickerScroll {
+                  0% { transform: translateX(0%); }
+                  100% { transform: translateX(-50%); }
+                }
+              `}</style>
+              <div
+                className="flex whitespace-nowrap text-xs font-medium text-slate-200"
+                style={{ animation: 'enomaiTickerScroll 34s linear infinite', width: 'max-content' }}
+              >
+                {(brandNews.length > 0
+                  ? [...brandNews, ...brandNews]
+                  : [
+                      { title: `Scanning ${extractCleanDomain(url) || 'target domain'} across live AI engines and static HTML...`, source: 'Enomai' },
+                      { title: 'Evaluating entity grounding, Wikidata linkage, and audience recall probes...', source: 'Enomai' },
+                      { title: `Scanning ${extractCleanDomain(url) || 'target domain'} across live AI engines and static HTML...`, source: 'Enomai' },
+                      { title: 'Evaluating entity grounding, Wikidata linkage, and audience recall probes...', source: 'Enomai' },
+                    ]
+                ).map((item, idx) => (
+                  <span key={idx} className="inline-flex items-center gap-2 mx-6">
+                    <span className="text-primary font-bold">[{item.source || 'News'}]</span>
+                    <span>{item.title}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
       )}
