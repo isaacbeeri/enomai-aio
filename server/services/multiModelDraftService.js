@@ -1,5 +1,6 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { cleanApiKey, createOpenAIClient } from './aiClients.js';
+import { getCandidateClaudeModels } from './claudeService.js';
 import dotenv from 'dotenv';
 dotenv.config();
 
@@ -129,22 +130,20 @@ Your task:
 5. Append relevant hashtags at the very end of the post.
 6. Output ONLY the commentary text. Do not include intros, outros, markdown block wrappers, or explanation.`;
 
+  const attempts = [];
+  const geminiKey = cleanApiKey(process.env.GEMINI_API_KEY);
+  const openaiKey = cleanApiKey(process.env.OPENAI_API_KEY);
+  const anthropicKey = cleanApiKey(process.env.ANTHROPIC_API_KEY);
+  const claudeModelIds = anthropicKey ? (await getCandidateClaudeModels(anthropicKey)).slice(0, 3) : [];
+
   // Candidate models across providers in priority order
   const candidates = [
     { provider: 'gemini', model: 'gemini-2.5-flash', label: 'Google Gemini 2.5 Flash' },
     { provider: 'gemini', model: 'gemini-2.5-pro', label: 'Google Gemini 2.5 Pro' },
     { provider: 'openai', model: 'gpt-4o-mini', label: 'OpenAI GPT-4o Mini' },
     { provider: 'openai', model: 'gpt-4o', label: 'OpenAI GPT-4o' },
-    { provider: 'anthropic', model: 'claude-sonnet-4-20250514', label: 'Claude Sonnet 4' },
-    { provider: 'anthropic', model: 'claude-3-7-sonnet-20250219', label: 'Claude 3.7 Sonnet' },
-    { provider: 'anthropic', model: 'claude-3-5-sonnet-20241022', label: 'Claude 3.5 Sonnet' },
-    { provider: 'anthropic', model: 'claude-3-5-haiku-20241022', label: 'Claude 3.5 Haiku' }
+    ...claudeModelIds.map(id => ({ provider: 'anthropic', model: id, label: `Anthropic ${id}` }))
   ];
-
-  const attempts = [];
-  const geminiKey = cleanApiKey(process.env.GEMINI_API_KEY);
-  const openaiKey = cleanApiKey(process.env.OPENAI_API_KEY);
-  const anthropicKey = cleanApiKey(process.env.ANTHROPIC_API_KEY);
 
   let genAI = null;
   if (geminiKey) {

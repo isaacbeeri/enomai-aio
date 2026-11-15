@@ -3,6 +3,7 @@ dotenv.config();
 
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { cleanApiKey, createOpenAIClient } from './aiClients.js';
+import { createClaudeMessage } from './claudeService.js';
 import { dbRun, dbAll } from '../db.js';
 
 const getSerperKey = () => cleanApiKey(process.env.SERPER_API_KEY);
@@ -343,36 +344,19 @@ Return a strict JSON output matching this schema:
   // 3. Failover to Anthropic Claude
   if (!parsedData && anthropicKey) {
     try {
-      const anthropicModule = await import('@anthropic-ai/sdk');
-      const Anthropic = anthropicModule.default || anthropicModule.Anthropic || anthropicModule;
-      const anthropic = new Anthropic({ apiKey: anthropicKey });
-      const claudeModels = ['claude-sonnet-4-20250514', 'claude-3-7-sonnet-20250219', 'claude-3-5-sonnet-20241022', 'claude-3-5-haiku-20241022'];
-      for (const modelName of claudeModels) {
-        try {
-          console.log(`[RESEARCH AGENT] Trying Anthropic model ${modelName}...`);
-          const msg = await anthropic.messages.create({
-            model: modelName,
-            max_tokens: 4096,
-            system: 'You are a world-class AI search optimization researcher for Enomai AIO. Output ONLY a single raw JSON object with keys: "title", "summary", "content", and "sources". Do not wrap in markdown code fences.',
-            messages: [{ role: 'user', content: prompt }],
-            temperature: 0.7
-          });
-          const rawText = msg?.content?.[0]?.text || '';
-          parsedData = parseJsonResponse(rawText);
-          if (parsedData) {
-            console.log(`[RESEARCH AGENT] Successfully generated report using Anthropic ${modelName}`);
-            break;
-          }
-        } catch (claudeErr) {
-          const errStr = String(claudeErr?.message || '');
-          console.warn(`[RESEARCH AGENT] Anthropic model ${modelName} failed: ${errStr.slice(0, 160)}`);
-          if (errStr.includes('401') || errStr.includes('credit balance') || errStr.includes('billing')) {
-            break;
-          }
-        }
+      const msg = await createClaudeMessage({
+        max_tokens: 4096,
+        system: 'You are a world-class AI search optimization researcher for Enomai AIO. Output ONLY a single raw JSON object with keys: "title", "summary", "content", and "sources". Do not wrap in markdown code fences.',
+        messages: [{ role: 'user', content: prompt }],
+        temperature: 0.7
+      }, anthropicKey);
+      const rawText = msg?.content?.[0]?.text || '';
+      parsedData = parseJsonResponse(rawText);
+      if (parsedData) {
+        console.log(`[RESEARCH AGENT] Successfully generated report using Anthropic ${msg?.__modelUsed || 'claude'}`);
       }
-    } catch (claudeInitErr) {
-      console.warn('[RESEARCH AGENT] Anthropic initialization error:', claudeInitErr.message);
+    } catch (claudeErr) {
+      console.warn('[RESEARCH AGENT] Anthropic fallback failed:', String(claudeErr?.message || '').slice(0, 160));
     }
   }
 
