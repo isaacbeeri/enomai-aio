@@ -61,6 +61,17 @@ const getBase64Image = (imgUrl) => {
 
 const IndexLinkSnippet = (href, text) => `<a href="${href}">${text}</a>`;
 
+async function safeParseJson(res) {
+  const raw = await res.text();
+  try {
+    return JSON.parse(raw);
+  } catch {
+    const trimmed = String(raw || '').trim();
+    const statusHint = res.status ? ` (HTTP ${res.status})` : '';
+    throw new Error(trimmed ? `${trimmed.slice(0, 120)}${statusHint} — please retry in a moment.` : `Server returned non-JSON response${statusHint}.`);
+  }
+}
+
 export default function GEOJourney() {
   const location = useLocation();
   const { activeBrand, updateBrandTheme } = useBrandTheme();
@@ -292,7 +303,7 @@ export default function GEOJourney() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url })
       });
-      const previewData = await previewRes.json();
+      const previewData = await safeParseJson(previewRes);
 
       if (!previewRes.ok || previewData.is_unreachable) {
         setLogoUrl('');
@@ -331,7 +342,7 @@ export default function GEOJourney() {
         body: JSON.stringify({ url })
       });
 
-      const auditData = await auditRes.json();
+      const auditData = await safeParseJson(auditRes);
       if (auditRes.status === 401) {
         throw new Error('AUTH_REQUIRED: Please sign in with your email to unlock live multi-model website audits.');
       }
@@ -408,7 +419,7 @@ export default function GEOJourney() {
           detectedEntities: result.meta?.live_signals?.detected_entities
         })
       });
-      const data = await res.json();
+      const data = await safeParseJson(res);
       if (!res.ok) throw new Error(data.error || 'Failed to generate solution');
       setSolutions(prev => ({ ...prev, [itemKey]: data, [index]: data }));
     } catch (err) {
@@ -1332,7 +1343,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                 detectedEntities: result.meta?.live_signals?.detected_entities,
               }),
             });
-            const data = await res.json();
+            const data = await safeParseJson(res);
             if (res.ok && !cancelled) {
               setSolutions(prev => ({ ...prev, [itemKey]: data, [idx]: data }));
               setExpandedFullDetails(prev => ({ ...prev, [itemKey]: true, [paramKey]: true, [idx]: true }));
