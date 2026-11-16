@@ -5,7 +5,7 @@ import http from 'node:http';
 import https from 'node:https';
 import zlib from 'node:zlib';
 
-function safeHttpGet(targetUrl, headers = {}, timeoutMs = 7000, redirectsLeft = 5) {
+function safeHttpGet(targetUrl, headers = {}, timeoutMs = 7000, redirectsLeft = 8) {
   return new Promise((resolve, reject) => {
     let parsed;
     try {
@@ -194,7 +194,8 @@ const PARKING_REDIRECT_DOMAINS = [
 const ERROR_PAGE_TITLE_REGEX = /^(404|500|502|503|504|page not found|site not found|not found|404 not found|error 404|404 error|bad gateway|service unavailable|domain not found|website not found|account suspended|default web site page)$/i;
 
 function detectWafOrBotProtection(status, htmlText = '', resHeaders = null) {
-  if (status === 401 || status === 403 || status === 406 || status === 429 || status === 503) {
+  const WAF_STATUS_CODES = new Set([401, 403, 406, 409, 412, 418, 421, 423, 429, 444, 451, 503, 520, 521, 522, 523, 524, 525, 526]);
+  if (WAF_STATUS_CODES.has(status)) {
     let name = `WAF Edge Firewall (HTTP ${status})`;
     const lower = (htmlText || '').toLowerCase();
     const serverHeader = String(resHeaders?.get?.('server') || '').toLowerCase();
@@ -211,6 +212,12 @@ function detectWafOrBotProtection(status, htmlText = '', resHeaders = null) {
       name = `Imperva Incapsula WAF (HTTP ${status})`;
     } else if (lower.includes('awswaf') || lower.includes('aws-waf-token')) {
       name = `AWS WAF Challenge (HTTP ${status})`;
+    } else if (lower.includes('imunify360') || lower.includes('i360')) {
+      name = `Imunify360 Bot Shield (HTTP ${status})`;
+    } else if (lower.includes('sucuri') || lower.includes('cloudproxy') || resHeaders?.get?.('x-sucuri-id')) {
+      name = `Sucuri CloudProxy WAF (HTTP ${status})`;
+    } else if (lower.includes('wordfence') || lower.includes('wfwaf')) {
+      name = `Wordfence WAF (HTTP ${status})`;
     } else if (status === 403) {
       name = 'HTTP 403 Forbidden / Bot Shield';
     } else if (status === 429) {
@@ -233,6 +240,12 @@ function detectWafOrBotProtection(status, htmlText = '', resHeaders = null) {
     lower.includes('perimeterx') ||
     lower.includes('attention required! | cloudflare') ||
     lower.includes('<title>just a moment...</title>') ||
+    lower.includes('imunify360') ||
+    lower.includes('sgcaptcha') ||
+    lower.includes('.well-known/sgcaptcha') ||
+    lower.includes('wfwaf-authcookie') ||
+    lower.includes('sucuri_cloudproxy') ||
+    lower.includes('bitninja') ||
     (lower.includes('<title>access denied</title>') && lower.includes("you don't have permission"))
   ) {
     let name = 'WAF JavaScript Challenge';
@@ -244,8 +257,33 @@ function detectWafOrBotProtection(status, htmlText = '', resHeaders = null) {
       name = 'DataDome Bot Challenge';
     } else if (lower.includes('perimeterx') || lower.includes('px-captcha')) {
       name = 'PerimeterX Security Challenge';
+    } else if (lower.includes('imunify360')) {
+      name = 'Imunify360 JavaScript Challenge';
+    } else if (lower.includes('sgcaptcha')) {
+      name = 'SiteGround Bot Captcha';
+    } else if (lower.includes('sucuri')) {
+      name = 'Sucuri CloudProxy Challenge';
+    } else if (lower.includes('wfwaf')) {
+      name = 'Wordfence Security Challenge';
     }
     return { isBotProtected: true, reason: name, status: status || 200 };
+  }
+
+  // Detect generic JS/cookie anti-bot interstitials on HTTP 200 with no real content
+  if (
+    status >= 200 &&
+    status < 300 &&
+    lower.length > 0 &&
+    lower.length < 8000 &&
+    !lower.includes('<h1') &&
+    !lower.includes('<main') &&
+    !lower.includes('<article') &&
+    (
+      (lower.includes('document.cookie') && (lower.includes('location.reload') || lower.includes('window.location') || lower.includes('location.href'))) ||
+      (lower.includes('<script') && !lower.includes('<title>') && !lower.includes('</p>'))
+    )
+  ) {
+    return { isBotProtected: true, reason: 'Anti-Bot JavaScript / Cookie Challenge', status };
   }
 
   return { isBotProtected: false, reason: null, status };
@@ -907,19 +945,26 @@ async function _scrapeWebsiteMetaCore(url) {
         }
 
         if (res.status >= 200 && res.status < 300) {
-          response = res;
-          html = text;
-          wafDetected = null; // Clean HTML obtained!
-          fetchProvenance = {
-            requested_url: targetUrl,
-            final_url: res.url || targetUrl,
-            fetch_method: 'http_fetch',
-            user_agent: userAgent,
-            render_mode: 'static_html',
-            parser: 'cheerio',
-            captured_at: new Date().toISOString(),
-          };
-          break;
+          const hasUsefulHtml = Boolean(text && text.trim().length >= 40 && /<(title|h1|h2|main|article|p|div|section|meta|script)/i.test(text));
+          if (!response || hasUsefulHtml || !html || !html.trim()) {
+            response = res;
+            html = text;
+            wafDetected = null; // Clean HTML obtained!
+            fetchProvenance = {
+              requested_url: targetUrl,
+              final_url: res.url || targetUrl,
+              fetch_method: 'http_fetch',
+              user_agent: userAgent,
+              render_mode: 'static_html',
+              parser: 'cheerio',
+              captured_at: new Date().toISOString(),
+            };
+          }
+          if (hasUsefulHtml) {
+            break;
+          }
+          // Empty or shell-only 200 response: try next User-Agent / URL variant
+          continue;
         } else if (!response) {
           response = res;
           html = text;
@@ -938,7 +983,7 @@ async function _scrapeWebsiteMetaCore(url) {
         }
       }
     }
-    if (response && html && !wafDetected && response.status >= 200 && response.status < 300) {
+    if (response && html && html.trim().length >= 40 && !wafDetected && response.status >= 200 && response.status < 300) {
       break;
     }
   }
@@ -954,7 +999,7 @@ async function _scrapeWebsiteMetaCore(url) {
     return result;
   }
 
-  // 2. DNS Resolution completely failed
+  // 2. DNS Resolution or Network Connection completely failed
   if (!response && lastFetchError) {
     const { codes, combinedMessage } = extractFetchErrorCodes(lastFetchError);
     const isDnsError =
@@ -966,14 +1011,19 @@ async function _scrapeWebsiteMetaCore(url) {
       result.unreachable_message = `The domain "${hostname}" does not exist or has no DNS records. Audit stopped.`;
       return result;
     }
+    const errDetail = codes[0] || lastFetchError.message || 'connection failed';
+    result.is_unreachable = true;
+    result.unreachable_reason = 'connection_error';
+    result.unreachable_message = `The website "${hostname}" could not be reached (${errDetail}). Audit stopped.`;
+    return result;
   }
 
   // 3. Bot Protection / WAF Challenge / Scraper Block Handling
-  // Active websites protected by Akamai, Cloudflare, PerimeterX, AWS WAF, etc.
+  // Active websites protected by Akamai, Cloudflare, PerimeterX, AWS WAF, Imunify360, etc.
   const isBotBlocked =
     Boolean(wafDetected?.isBotProtected) ||
-    Boolean(response && [401, 403, 406, 429, 503].includes(response.status)) ||
-    (!html && response);
+    Boolean(response && [401, 403, 406, 409, 412, 418, 421, 423, 429, 444, 451, 503, 520, 521, 522, 523, 524, 525, 526].includes(response.status)) ||
+    (Boolean(response) && (!html || !html.trim()));
 
   if (isBotBlocked) {
     const botReason = wafDetected?.reason || `HTTP ${response?.status || 403} Bot Challenge / WAF Shield`;
@@ -1111,13 +1161,23 @@ async function _scrapeWebsiteMetaCore(url) {
     }
 
     // Check for completely empty / blank shell domains
+    const ogTitle = $('meta[property="og:title"]').attr('content') || $('meta[property="og:site_name"]').attr('content') || '';
+    if (!result.title && ogTitle) {
+      result.title = ogTitle.trim();
+    }
     const hasAnyDomStructure =
       Boolean(result.title) ||
       Boolean(result.description) ||
-      $('h1, h2, h3, main, article, nav, header, footer, script[type="application/ld+json"], #root, #__next, #app, [data-reactroot]').length > 0 ||
+      $('h1, h2, h3, main, article, nav, header, footer, script[type="application/ld+json"], #root, #__next, #__nuxt, #app, #svelte, #gatsby-focus-wrapper, app-root, [data-reactroot], [data-server-rendered], [data-v-app], [ng-app], iframe, frameset, meta[http-equiv="refresh"]').length > 0 ||
       bodyTextSample.length >= 40;
 
     if (!hasAnyDomStructure) {
+      if (response && response.status >= 400) {
+        result.is_unreachable = true;
+        result.unreachable_reason = `http_${response.status}`;
+        result.unreachable_message = `The website "${hostname}" returned HTTP ${response.status} with no auditable page content. Audit stopped.`;
+        return result;
+      }
       result.is_unreachable = true;
       result.unreachable_reason = 'empty_site';
       result.unreachable_message = `The domain "${hostname}" returned an empty or blank page with no website content to audit.`;
