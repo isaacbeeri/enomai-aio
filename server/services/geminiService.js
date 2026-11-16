@@ -1070,7 +1070,12 @@ export async function runGeminiGoogleAudit(url, companyName, liveSignals = {}, c
   - Headings: ${JSON.stringify(liveSignals.headings || {})}
   - Semantic Landmarks: ${JSON.stringify(liveSignals.landmarks || {})}
   - AIO Structural Signals: ${JSON.stringify(liveSignals.aio_signals || {})}
+  - Site-Wide Crawl Summary: ${JSON.stringify(liveSignals.site_crawl_summary || { pages_audited: 1 })}
+  - Robots.txt AI Policy: ${JSON.stringify(liveSignals.robots_policy || { found: false })}
+  - Sitemap Discovery: ${JSON.stringify(liveSignals.sitemap_discovery || { found: false })}
   - Page Content Snippet: ${liveSignals.content_snippet ? liveSignals.content_snippet.substring(0, 600) : ''}...
+
+${RUBRIC_BLOCK}
 
   CRITICAL SCORING & REMEDY RULES:
   - You MUST return all 10 parameters in the "parameters" array.

@@ -216,8 +216,13 @@ export async function runOpenAIGoogleAudit(url, companyName, liveSignals = {}, c
   - Headings: ${JSON.stringify(liveSignals.headings || {})}
   - Semantic Landmarks: ${JSON.stringify(liveSignals.landmarks || {})}
   - AIO Structural Signals: ${JSON.stringify(liveSignals.aio_signals || {})}
+  - Site-Wide Crawl Summary: ${JSON.stringify(liveSignals.site_crawl_summary || { pages_audited: 1 })}
+  - Robots.txt AI Policy: ${JSON.stringify(liveSignals.robots_policy || { found: false })}
+  - Sitemap Discovery: ${JSON.stringify(liveSignals.sitemap_discovery || { found: false })}
   - Crawling Issues: ${Array.isArray(crawlingIssues) && crawlingIssues.length ? crawlingIssues.join(', ') : 'None'}
   - Page Content Snippet: ${liveSignals.content_snippet ? liveSignals.content_snippet.substring(0, 600) : ''}...
+
+${RUBRIC_BLOCK}
 
   CRITICAL SCORING & REMEDY RULES:
   - You MUST return all 10 parameters in the "parameters" array in the exact order above.
@@ -268,7 +273,7 @@ export async function runOpenAICrossEngineAudit(engineName, url, companyName, cr
   - AIO Signals: ${JSON.stringify(liveSignals?.aio_signals || {})}
   - Text Snippet: ${(liveSignals?.content_snippet || '').slice(0, 450)}
 
-  Score each metric realistically from 3.5 to 9.8 out of 10 based strictly on these signals and ${engineName}'s retrieval weighting.`;
+  Score each metric independently from 1.0 to 9.8 out of 10 based strictly on its specific observed signals (including site-wide crawl coverage, robots.txt, and sitemap) and ${engineName}'s retrieval weighting.`;
 
   const crossSchema = makeSchemaStrict({
     type: "object",

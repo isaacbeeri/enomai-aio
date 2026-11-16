@@ -348,7 +348,7 @@ export const generateGeoJourneyPdf = async ({
 
   const execFindings = [
     `• Site & Engine Coverage: Audited ${scopeLabel} (avg ${siteCrawlSummary?.avg_word_count || wordCount} words/page) across ${liveEngineCount} live AI engine(s) + DOM heuristic.`,
-    `• Technical GEO vs. AI Visibility: Technical GEO readiness scored ${geoScore !== null ? `${geoScore}/100` : 'N/A'} (HTML Signals: ${googleScore !== null ? `${googleScore}/100` : 'N/A'}); unbranded AI discovery surfaced the brand in ${execUnbranded.length > 0 ? `${execUnbrandedHits}/${execUnbranded.length}` : '0/0'} non-branded queries${execLiveWeb.length > 0 ? ` (${execLiveWebHits}/${execLiveWeb.length} live web citations)` : ''}.`,
+    `• Technical GEO vs. AI Visibility: Technical GEO readiness scored ${geoScore !== null ? `${geoScore}/100` : 'N/A'} (HTML Signals: ${googleScore !== null ? `${googleScore}/100` : 'N/A'}${isInconclusiveCrawl ? ' — Note: thin static homepage DOM <50 words, likely JS-rendered' : ''}); unbranded AI discovery surfaced the brand in ${execUnbranded.length > 0 ? `${execUnbrandedHits}/${execUnbranded.length}` : '0/0'} non-branded queries${execLiveWeb.length > 0 ? ` (${execLiveWebHits}/${execLiveWeb.length} live web citations)` : ''}.`,
     blockedBots.length > 0
       ? `• Critical AI Crawler Block: robots.txt currently disallows ${blockedBots.join(', ')} — limiting AI training/retrieval visibility.`
       : `• AI Crawler Policy & Hygiene: ${robotsPolicy?.found ? 'robots.txt allows/partially allows major AI bots' : 'robots.txt not verified'}; observed ${siteCrawlSummary?.total_missing_alts ?? missingAlts} missing image alt attributes across audited pages.`,
