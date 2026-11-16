@@ -116,7 +116,7 @@ export default function GEOJourney() {
     if (!result || downloadingPdf) return;
     setDownloadingPdf(true);
     try {
-      await generateGeoJourneyPdf({
+      const sharedArgs = {
         result,
         url,
         user,
@@ -126,8 +126,11 @@ export default function GEOJourney() {
         barData,
         internalArchData,
         expandedFullDetails,
-        selectedParamRemedy
-      });
+        selectedParamRemedy,
+      };
+      await generateGeoJourneyPdf({ ...sharedArgs, reportType: 'executive' });
+      await new Promise((r) => setTimeout(r, 400));
+      await generateGeoJourneyPdf({ ...sharedArgs, reportType: 'playbook' });
     } catch (err) {
       console.error('Error generating PDF report:', err);
       alert('Error generating PDF: ' + err.message);
@@ -1829,7 +1832,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                 className="w-full bg-primary hover:bg-primary/95 disabled:opacity-75 disabled:cursor-wait text-white font-bold text-xs py-2.5 rounded-xl shadow-md shadow-primary/15 transition-all flex items-center justify-center gap-1.5"
               >
                 {downloadingPdf ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-                <span>{downloadingPdf ? 'Generating Executive Report...' : 'Download Executive Report'}</span>
+                <span>{downloadingPdf ? 'Generating Executive Brief & Playbook...' : 'Download Executive Brief & Playbook (2 PDFs)'}</span>
               </button>
               <button
                 onClick={handleExportEvidenceTrail}
