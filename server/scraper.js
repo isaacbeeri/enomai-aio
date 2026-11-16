@@ -734,11 +734,11 @@ function parseRobotsTxtForAiBots(robotsText = '') {
   };
 }
 
-async function fetchRobotsAndSitemaps(originUrl, allowedHost) {
+async function fetchRobotsAndSitemaps(originUrl, allowedHost, preferredUa = null) {
   const baseBare = String(allowedHost || '').replace(/^www\./i, '').toLowerCase();
   const origin = new URL(originUrl).origin;
   const headers = {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+    'User-Agent': preferredUa || 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15',
     'Accept': 'text/plain,application/xml,text/xml,*/*;q=0.8',
   };
 
@@ -763,7 +763,8 @@ async function fetchRobotsAndSitemaps(originUrl, allowedHost) {
     ...robotsPolicy.sitemap_urls,
     `${origin}/sitemap.xml`,
     `${origin}/sitemap_index.xml`,
-  ].filter((v, i, a) => v && a.indexOf(v) === i).slice(0, 3);
+    `${origin}/wp-sitemap.xml`,
+  ].filter((v, i, a) => v && a.indexOf(v) === i).slice(0, 4);
 
   const discoveredUrls = [];
   let sitemapFoundUrl = null;
@@ -885,12 +886,12 @@ function selectBalancedSiteUrls(homepageCandidates = [], sitemapUrls = [], canon
   return selected;
 }
 
-async function fetchSubpagePassages(urls, companyName, originHost) {
+async function fetchSubpagePassages(urls, companyName, originHost, preferredUa = null) {
   const cheerioMod = await import('cheerio');
   const cheerioLoad = cheerioMod.load || cheerioMod.default?.load;
   const subPassages = [];
   const crawledPages = [];
-  const concurrency = 5;
+  const concurrency = 3;
 
   for (let i = 0; i < urls.length; i += concurrency) {
     const batch = urls.slice(i, i + concurrency);
@@ -899,11 +900,11 @@ async function fetchSubpagePassages(urls, companyName, originHost) {
         const res = await safeHttpGet(
           subUrl,
           {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+            'User-Agent': preferredUa || 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15',
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
             'Accept-Language': 'he-IL,he;q=0.9,en-US;q=0.8,en;q=0.7',
           },
-          4500
+          6500
         );
         if (res.status < 200 || res.status >= 300) return;
         const finalUrl = res.url || subUrl;
@@ -1038,7 +1039,8 @@ export async function scrapeWebsiteMeta(url) {
       passage_count: basePassages.length,
     }];
 
-    const { robotsPolicy, sitemapDiscovery, sitemapUrls } = await fetchRobotsAndSitemaps(originUrl, originHost);
+    const preferredUa = res.run_provenance?.user_agent || null;
+    const { robotsPolicy, sitemapDiscovery, sitemapUrls } = await fetchRobotsAndSitemaps(originUrl, originHost, preferredUa);
     const targetSubpages = selectBalancedSiteUrls(
       Array.isArray(res._subpageCandidates) ? res._subpageCandidates : [],
       sitemapUrls,
@@ -1050,7 +1052,8 @@ export async function scrapeWebsiteMeta(url) {
       const { subPassages, crawledPages: subPages } = await fetchSubpagePassages(
         targetSubpages,
         res.company_name,
-        originHost
+        originHost,
+        preferredUa
       );
       if (subPages.length > 0) {
         const seenPageUrls = new Set(crawledPages.map(p => String(p.url || '').replace(/\/+$/, '').toLowerCase()));
