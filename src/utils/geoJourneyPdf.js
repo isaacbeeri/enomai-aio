@@ -365,6 +365,8 @@ export const generateGeoJourneyPdf = async ({
     : 'Not found at standard paths';
 
   const appendixInconclusiveItems = [];
+  const resolvedBarParams = Array.isArray(passedBarData) && passedBarData.length > 0 ? passedBarData : googleParams;
+  const evidenceSummary = result.evidence_summary || result.meta?.evidence_summary || null;
 
   if (isPlaybook) {
     // --- TECHNICAL PLAYBOOK: BRIEF SUMMARY + ADDITIONAL TECHNICAL DETAILS ONLY (NO EXECUTIVE DUPLICATION) ---
@@ -515,7 +517,6 @@ export const generateGeoJourneyPdf = async ({
     ],
   });
 
-  const evidenceSummary = result.evidence_summary || result.meta?.evidence_summary || null;
   const ownedChecked = Array.isArray(evidenceSummary?.owned_domains_checked) && evidenceSummary.owned_domains_checked.length > 0
     ? evidenceSummary.owned_domains_checked
     : [...new Set([domain, cleanDomain(runProvenance.requested_url), cleanDomain(runProvenance.final_url)].filter(Boolean))];
@@ -752,9 +753,6 @@ export const generateGeoJourneyPdf = async ({
   });
 
   // GEO-focused Signal & Parameter Verification Matrix (inconclusive items moved to Appendix in Executive Brief)
-  const resolvedBarParams = Array.isArray(passedBarData) && passedBarData.length > 0
-    ? passedBarData
-    : googleParams;
   if (isInconclusiveCrawl) {
     appendixInconclusiveItems.push({
       item: 'Static HTML Content Depth',
