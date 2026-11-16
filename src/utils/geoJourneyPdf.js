@@ -1216,28 +1216,96 @@ ${pillarExamples.slice(0, 3).map((p, i) => `    {
   });
 
   if (!isPlaybook) {
-    // Executive Brief: concise verified GEO actions only + Inconclusive/Unmeasured Appendix
-    const verifiedShortRows = detailedRemedies
-      .filter((rem) => !/INP\/CLS not measured|Viewport & Image Alt/i.test(rem.parameterName))
-      .slice(0, 6)
-      .map((rem, idx) => [
-        `#${idx + 1} ${rem.parameterName}`,
-        rem.score !== null ? `${rem.score}/10` : '-',
-        String(rem.recommendation || rem.title || '').slice(0, 140),
-        rem.verified_signals ? String(rem.verified_signals).slice(0, 90) : 'Observed in Site Crawl',
-      ]);
+    // Executive Brief: CMO-friendly GEO Action Plan + 30-Day Roadmap + Appendix
+    const cmoUnbranded = evidenceProbes.filter((pr) => pr.probe_type === 'unbranded_discovery');
+    const cmoUnbrandedHits = cmoUnbranded.filter((pr) => pr.brand_mentioned || pr.owned_domain_cited).length;
+    const cmoBlockedBots = robotsPolicy?.ai_crawlers
+      ? Object.entries(robotsPolicy.ai_crawlers).filter(([, st]) => st === 'disallowed').map(([b]) => b)
+      : [];
+    const cmoTopics = Array.isArray(siteCrawlSummary?.discovered_topics) ? siteCrawlSummary.discovered_topics.slice(0, 3) : [];
+    const topCompetitors = Array.isArray(evidenceSummary?.top_competitor_domains)
+      ? evidenceSummary.top_competitor_domains.slice(0, 3).map((c) => c.domain).filter(Boolean)
+      : [];
 
-    if (verifiedShortRows.length > 0) {
-      builder.drawTable({
-        columns: [
-          { label: 'GEO Priority Area', width: 1.8 },
-          { label: 'Score', width: 0.65, align: 'center' },
-          { label: 'Verified Action (See Technical Playbook for Code)', width: 3.15 },
-          { label: 'Observed Evidence', width: 2.1 },
+    builder.drawSectionHeader(
+      `6. CMO Action Plan: Making ${companyName} More Visible & Citable by AI Engines`,
+      'Plain-language strategic instructions for Marketing, Brand, and Web teams (implementation code is in the Technical Playbook)'
+    );
+
+    builder.drawCard({
+      headerLeft: `4-Pillar AI Citability Playbook for ${companyName} (${domain})`,
+      badgeText: 'CMO BRIEF',
+      badgeTone: 'brand',
+      blocks: [
+        {
+          text: `1. Open AI Discovery Channels (robots.txt & llms.txt): ${
+            cmoBlockedBots.length > 0
+              ? `Your robots.txt currently blocks ${cmoBlockedBots.join(', ')}. Coordinate with Legal/Security to allow verified AI search bots, and publish the generated /llms.txt file at https://${domain}/llms.txt so AI assistants read approved brand facts.`
+              : `Keep verified AI search crawlers (OAI-SearchBot, PerplexityBot, Googlebot) open, and publish the generated /llms.txt file at https://${domain}/llms.txt as an authoritative, hallucination-resistant brand brief.`
+          }`,
+          size: 8.8,
+          lineHeight: 12.6,
+          color: [15, 23, 42],
+          gapBottom: 5,
+        },
+        {
+          text: `2. Win Unbranded Customer Queries on Product Pages: ${
+            cmoUnbranded.length > 0
+              ? `In non-branded AI discovery, ${companyName} surfaced in ${cmoUnbrandedHits}/${cmoUnbranded.length} queries${topCompetitors.length > 0 ? ` (competing domains cited: ${topCompetitors.join(', ')})` : ''}.`
+              : 'Add direct-answer Q&A blocks on core product pages.'
+          } Add a 45-word "What is / Who is it for" summary and a concise comparison table on top product pages${cmoTopics.length > 0 ? ` (e.g., ${cmoTopics.join(', ')})` : ''} so AI engines quote ${companyName} when buyers do not search by name.`,
+          size: 8.8,
+          lineHeight: 12.6,
+          color: [15, 23, 42],
+          gapBottom: 5,
+        },
+        {
+          text: `3. Publish First-Party Proof & Original Data: Generative engines cite concrete numbers over generic marketing copy. Add dated first-party benchmarks, rates/terms tables, and verified customer metrics directly in server-rendered HTML on key landing and product pages.`,
+          size: 8.8,
+          lineHeight: 12.6,
+          color: [15, 23, 42],
+          gapBottom: 5,
+        },
+        {
+          text: `4. Lock In Brand Entity Grounding: Ensure ${companyName}'s Wikidata entity (${grounding.wikidata_url ? 'Matched' : 'Currently Unlinked'}), Wikipedia, and official profiles (currently ${grounding.same_as_links?.length || 0} sameAs links) are consistently referenced so Gemini, ChatGPT, and Claude attribute facts to ${domain}.`,
+          size: 8.8,
+          lineHeight: 12.6,
+          color: [15, 23, 42],
+          gapBottom: 2,
+        },
+      ],
+    });
+
+    builder.drawTable({
+      columns: [
+        { label: 'Timeframe', width: 1.15 },
+        { label: 'CMO / Team Instruction', width: 3.45 },
+        { label: 'Owner', width: 1.25 },
+        { label: 'Success KPI', width: 1.85 },
+      ],
+      rows: [
+        [
+          { text: 'Week 1\n(Quick Win)', bold: true, color: builder.brandInkRgb },
+          cmoBlockedBots.length > 0
+            ? `Approve AI-bot access policy (${cmoBlockedBots.join(', ')}) & publish /llms.txt at site root.`
+            : `Publish the generated /llms.txt at https://${domain}/llms.txt & verify robots.txt AI-bot access.`,
+          'Brand / Legal / Web',
+          'AI crawlers permitted + live /llms.txt (200 OK)',
         ],
-        rows: verifiedShortRows,
-      });
-    }
+        [
+          { text: 'Weeks 2–3\n(Content & Proof)', bold: true, color: [37, 99, 235] },
+          `Add 45-word direct-answer summaries, Q&As, and fact tables to top product/category pages${cmoTopics.length > 0 ? ` (${cmoTopics[0]})` : ''}.`,
+          'Content / Product Mktg',
+          'Increase Unbranded AI Discovery & Cited Pages',
+        ],
+        [
+          { text: 'Ongoing\n(Monthly)', bold: true, color: [22, 163, 74] },
+          'Hand the companion Technical Playbook to Engineering for Schema.org & BreadcrumbList rollout; re-run GEO Journey monthly.',
+          'Web / SEO / CMO',
+          'Track Share of Voice vs. competitors in Evidence Trail',
+        ],
+      ],
+    });
 
     builder.drawSectionHeader(
       'Appendix: Reviewed Items — Inconclusive, Unmeasured, or Pending Policy Sign-Off',
