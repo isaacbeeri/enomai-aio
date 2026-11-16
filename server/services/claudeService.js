@@ -232,6 +232,11 @@ export async function runClaudeGoogleAudit(url, companyName, liveSignals = {}, c
   - Headings: ${JSON.stringify(liveSignals.headings || {})}
   - Landmarks: ${JSON.stringify(liveSignals.landmarks || {})}
   - AIO Signals: ${JSON.stringify(liveSignals.aio_signals || {})}
+  - Site-Wide Crawl Summary: ${JSON.stringify(liveSignals.site_crawl_summary || { pages_audited: 1 })}
+  - Robots.txt AI Policy: ${JSON.stringify(liveSignals.robots_policy || { found: false })}
+  - Sitemap Discovery: ${JSON.stringify(liveSignals.sitemap_discovery || { found: false })}
+
+${RUBRIC_BLOCK}
   `;
 
   const completion = await createClaudeMessage({
