@@ -139,7 +139,9 @@ export const generateGeoJourneyPdf = async ({
   onProgress = null,
   download = true,
   logoLoader = null,
+  reportType = 'executive',
 }) => {
+  const isPlaybook = reportType === 'playbook';
   if (!result) return null;
 
   if (typeof onProgress === 'function') onProgress(1, 3);
@@ -204,7 +206,9 @@ export const generateGeoJourneyPdf = async ({
 
   const builder = new PdfReportBuilder(fonts, {
     brandColor,
-    headerTitle: isTrueMultiModel ? 'Enomai GEO  |  Multi-Engine GEO Audit' : 'Enomai GEO  |  Executive Signal & Engine Audit',
+    headerTitle: isPlaybook
+      ? 'Enomai GEO  |  Technical Implementation Playbook'
+      : (isTrueMultiModel ? 'Enomai GEO  |  Executive GEO Brief (AI Visibility)' : 'Enomai GEO  |  Executive GEO Brief'),
     headerSubtitle: `${domain}  |  ${scopeLabel}  |  ${timestamp}`,
     footerLeft: `enomai.com  |  Executive GEO Audit for ${domain}`,
   });
@@ -312,10 +316,14 @@ export const generateGeoJourneyPdf = async ({
   const isInconclusiveCrawl = crawlQuality === 'inconclusive_thin_dom' || (liveSignals.aio_signals?.is_spa && wordCount < 50);
 
   builder.drawBanner({
-    eyebrow: 'Executive Generative Engine Optimization Audit',
-    title: isTrueMultiModel
-      ? `${companyName} — Multi-Engine GEO Audit`
-      : `${companyName} — Signal & Single-Engine GEO Audit`,
+    eyebrow: isPlaybook
+      ? 'GEO Technical Implementation Playbook (Engineering & Web)'
+      : 'Executive GEO Brief — AI Engine Citability & Visibility',
+    title: isPlaybook
+      ? `${companyName} — GEO Technical Playbook`
+      : (isTrueMultiModel
+        ? `${companyName} — Executive GEO Brief`
+        : `${companyName} — GEO Signal & Visibility Brief`),
     domain: `Audited URL: ${canonicalUrl} (${scopeLabel})`,
     rightKicker: `Audit Date: ${timestamp}`,
     leftLogo,
@@ -682,14 +690,65 @@ export const generateGeoJourneyPdf = async ({
     rows: consensusRows,
   });
 
-  // 10 Google Strength Parameters Multi-Engine Verification Matrix
+  // GEO-focused Signal & Parameter Verification Matrix (inconclusive items moved to Appendix in Executive Brief)
   const resolvedBarParams = Array.isArray(passedBarData) && passedBarData.length > 0
     ? passedBarData
     : googleParams;
-  if (resolvedBarParams.length > 0) {
+  const appendixInconclusiveItems = [];
+  if (isInconclusiveCrawl) {
+    appendixInconclusiveItems.push({
+      item: 'Static HTML Content Depth',
+      status: 'Inconclusive',
+      reason: `Static HTML returned <50 visible words (${wordCount} words); site likely relies on client-side JS rendering.`,
+      howToVerify: 'Run a rendered headless-browser crawl (Playwright/CrUX) to inspect hydrated DOM.',
+    });
+  }
+  appendixInconclusiveItems.push({
+    item: 'Live Core Web Vitals (INP / CLS)',
+    status: 'Unmeasured',
+    reason: 'Static HTML fetch does not execute JS or measure field Core Web Vitals.',
+    howToVerify: 'Check Google PageSpeed Insights / CrUX field telemetry for production URLs.',
+  });
+  if (!evidenceProbes.some((p) => p.citation_basis === 'live_web_search')) {
+    appendixInconclusiveItems.push({
+      item: 'Live Web-Search Grounding',
+      status: 'Parametric Only',
+      reason: 'AI probes in this run used parametric model knowledge without live web-search tool grounding.',
+      howToVerify: 'Enable Google Search Grounding / Perplexity live search probes.',
+    });
+  }
+  if (!grounding.knows_about || grounding.knows_about.length === 0) {
+    appendixInconclusiveItems.push({
+      item: 'Schema.org knowsAbout Topic Vectors',
+      status: 'Needs Owner Input',
+      reason: '0 knowsAbout topics declared in JSON-LD; requires Brand/Legal approval before publishing.',
+      howToVerify: 'Approve 4-6 core industry topics and validate at validator.schema.org.',
+    });
+  }
+
+  const mappedParams = resolvedBarParams.slice(0, 12).map((param, pIdx) => {
+    const es = param.engine_scores || {};
+    const pLabel = relabelStaticHtmlParamName(param.fullName || param.name || param.parameter || `Parameter ${pIdx + 1}`);
+    const isTraditionalSeoOnly = /INP\/CLS not measured|Viewport & Image Alt/i.test(pLabel);
+    const suppressScore = (isInconclusiveCrawl && !/entity|schema/i.test(pLabel)) || isTraditionalSeoOnly;
+    if (suppressScore) {
+      appendixInconclusiveItems.push({
+        item: pLabel,
+        status: isTraditionalSeoOnly ? 'Traditional SEO / Unmeasured' : 'Inconclusive',
+        reason: isTraditionalSeoOnly
+          ? 'Traditional web performance/HTML hygiene metric rather than direct AI-engine citability.'
+          : `Thin static HTML (${wordCount} words) prevented conclusive scoring.`,
+        howToVerify: isPlaybook ? 'See Technical Playbook for implementation steps.' : 'Review in Technical Playbook or PageSpeed Insights.',
+      });
+    }
+    return { param, pIdx, es, pLabel, suppressScore, sNum: Number(param.score) };
+  });
+
+  const visibleParams = isPlaybook ? mappedParams : mappedParams.filter((m) => !m.suppressScore);
+  if (visibleParams.length > 0) {
     builder.drawTable({
       columns: [
-        { label: `10 Google Strength Parameters (Overall: ${googleScore !== null ? `${googleScore}/100` : 'N/A'})`, width: 2.35 },
+        { label: isPlaybook ? `10 Technical & GEO Strength Parameters (Overall: ${googleScore !== null ? `${googleScore}/100` : 'N/A'})` : 'Conclusive GEO Citability & Readiness Signals', width: 2.35 },
         { label: 'Gemini', width: 0.62, align: 'center' },
         { label: 'OpenAI', width: 0.62, align: 'center' },
         { label: 'Claude', width: 0.62, align: 'center' },
@@ -697,29 +756,23 @@ export const generateGeoJourneyPdf = async ({
         { label: 'Score', width: 0.68, align: 'center' },
         { label: 'Status', width: 0.79, align: 'center' },
       ],
-      rows: resolvedBarParams.slice(0, 12).map((param, pIdx) => {
-        const es = param.engine_scores || {};
-        const pLabel = relabelStaticHtmlParamName(param.fullName || param.name || param.parameter || `Parameter ${pIdx + 1}`);
-        const suppressScore = isInconclusiveCrawl && !/entity|schema/i.test(pLabel);
-        const sNum = Number(param.score);
-        return [
-          { text: `${pIdx + 1}. ${pLabel}`, bold: true },
-          es.gemini != null ? String(es.gemini) : '-',
-          es.openai != null ? String(es.openai) : '-',
-          es.claude != null ? String(es.claude) : '-',
-          es.copilot != null ? String(es.copilot) : '-',
-          {
-            text: suppressScore ? 'Inconcl.' : (Number.isFinite(sNum) ? `${sNum}/10` : 'N/A'),
-            bold: true,
-            color: suppressScore ? [180, 83, 9] : builder.brandInkRgb,
-          },
-          {
-            text: suppressScore ? 'Inconclusive' : (sNum >= 8 ? 'Optimal' : 'Verified'),
-            bold: true,
-            color: suppressScore ? [180, 83, 9] : (sNum >= 8 ? [22, 163, 74] : [217, 119, 6]),
-          },
-        ];
-      }),
+      rows: visibleParams.map(({ pIdx, es, pLabel, suppressScore, sNum }) => [
+        { text: `${pIdx + 1}. ${pLabel}`, bold: true },
+        es.gemini != null ? String(es.gemini) : '-',
+        es.openai != null ? String(es.openai) : '-',
+        es.claude != null ? String(es.claude) : '-',
+        es.copilot != null ? String(es.copilot) : '-',
+        {
+          text: suppressScore ? 'Inconcl.' : (Number.isFinite(sNum) ? `${sNum}/10` : 'N/A'),
+          bold: true,
+          color: suppressScore ? [180, 83, 9] : builder.brandInkRgb,
+        },
+        {
+          text: suppressScore ? 'Inconclusive' : (sNum >= 8 ? 'Optimal' : 'Verified'),
+          bold: true,
+          color: suppressScore ? [180, 83, 9] : (sNum >= 8 ? [22, 163, 74] : [217, 119, 6]),
+        },
+      ]),
     });
   }
 
@@ -1112,6 +1165,54 @@ ${pillarExamples.slice(0, 3).map((p, i) => `    {
     }
   });
 
+  if (!isPlaybook) {
+    // Executive Brief: concise verified GEO actions only + Inconclusive/Unmeasured Appendix
+    const verifiedShortRows = detailedRemedies
+      .filter((rem) => !/INP\/CLS not measured|Viewport & Image Alt/i.test(rem.parameterName))
+      .slice(0, 6)
+      .map((rem, idx) => [
+        `#${idx + 1} ${rem.parameterName}`,
+        rem.score !== null ? `${rem.score}/10` : '-',
+        String(rem.recommendation || rem.title || '').slice(0, 140),
+        rem.verified_signals ? String(rem.verified_signals).slice(0, 90) : 'Observed in Site Crawl',
+      ]);
+
+    if (verifiedShortRows.length > 0) {
+      builder.drawTable({
+        columns: [
+          { label: 'GEO Priority Area', width: 1.8 },
+          { label: 'Score', width: 0.65, align: 'center' },
+          { label: 'Verified Action (See Technical Playbook for Code)', width: 3.15 },
+          { label: 'Observed Evidence', width: 2.1 },
+        ],
+        rows: verifiedShortRows,
+      });
+    }
+
+    builder.drawSectionHeader(
+      'Appendix: Reviewed Items — Inconclusive, Unmeasured, or Pending Policy Sign-Off',
+      'Items checked during the audit that were excluded from main scoring due to missing evidence, static-HTML limits, or required owner approval'
+    );
+    builder.drawTable({
+      columns: [
+        { label: 'Reviewed Item', width: 2.0 },
+        { label: 'Status', width: 1.15, align: 'center' },
+        { label: 'Why Excluded from Verified Findings', width: 2.55 },
+        { label: 'How to Validate', width: 2.0 },
+      ],
+      rows: appendixInconclusiveItems.map((ap) => [
+        { text: ap.item, bold: true },
+        { text: ap.status, bold: true, color: [180, 83, 9] },
+        ap.reason,
+        ap.howToVerify,
+      ]),
+    });
+
+    if (typeof onProgress === 'function') onProgress(3, 3);
+    const safeSlug = domain.replace(/[^a-z0-9]/gi, '_');
+    return builder.save(`Enomai_GEO_Executive_Brief_${safeSlug}.pdf`, { download });
+  }
+
   detailedRemedies.forEach((rem, idx) => {
     const combinedCodeForCheck = [rem.example_snippet, rem.draft_schema_code].filter(Boolean).join('\n');
     const provenance = validateRemedySnippetProvenance(combinedCodeForCheck, rem.parameterName, {
@@ -1254,5 +1355,5 @@ ${pillarExamples.slice(0, 3).map((p, i) => `    {
 
   if (typeof onProgress === 'function') onProgress(3, 3);
   const safeSlug = domain.replace(/[^a-z0-9]/gi, '_');
-  return builder.save(`Enomai_GEO_Audit_Report_${safeSlug}.pdf`, { download });
+  return builder.save(isPlaybook ? `Enomai_GEO_Technical_Playbook_${safeSlug}.pdf` : `Enomai_GEO_Executive_Brief_${safeSlug}.pdf`, { download });
 };
