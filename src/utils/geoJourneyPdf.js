@@ -345,6 +345,72 @@ export const generateGeoJourneyPdf = async ({
 
   if (typeof onProgress === 'function') onProgress(2, 3);
 
+  const googleParams = Array.isArray(result.google_parameters) ? result.google_parameters : [];
+  const paramsText = googleParams.map((p) => `${p.parameter || p.name || ''} ${p.explanation || p.finding || ''}`).join(' ');
+  const altMatch = paramsText.match(/(\d+)\s+image\(s\)\s+missing\s+alt/i);
+  const genericLinkMatch = paramsText.match(/(\d+)\s+generic\/empty/i);
+  const missingAlts = liveSignals.images?.without_alt ?? liveSignals.images_missing_alt ?? liveSignals.missing_alt_count ?? liveSignals.aio_signals?.images_missing_alt ?? liveSignals.images?.missing_alt ?? (altMatch ? Number(altMatch[1]) : 'N/A');
+  const genericLinks = liveSignals.generic_anchor_count ?? liveSignals.aio_signals?.generic_anchor_count ?? (genericLinkMatch ? Number(genericLinkMatch[1]) : 'N/A');
+  const missingAltSamples = Array.isArray(liveSignals.images?.missing_alt_samples) ? liveSignals.images.missing_alt_samples : [];
+  const genericAnchorSamples = Array.isArray(liveSignals.aio_signals?.generic_anchor_samples) ? liveSignals.aio_signals.generic_anchor_samples : [];
+  const headings = liveSignals.headings || {};
+  const h1Count = headings.h1_count ?? headings.h1;
+  const h2Count = headings.h2_count ?? headings.h2;
+  const detectedSchemas = liveSignals.schema_types || liveSignals.schemas || result.meta?.schema_types || [];
+  const robotsSummary = robotsPolicy?.found && robotsPolicy.ai_crawlers
+    ? Object.entries(robotsPolicy.ai_crawlers).map(([bot, st]) => `${bot}: ${st}`).join(' | ')
+    : 'robots.txt not fetched or unavailable';
+  const sitemapNote = sitemapDiscovery?.found
+    ? `${sitemapDiscovery.sitemap_url} (${sitemapDiscovery.total_urls_discovered} URLs)`
+    : 'Not found at standard paths';
+
+  if (isPlaybook) {
+    // --- TECHNICAL PLAYBOOK: BRIEF SUMMARY + ADDITIONAL TECHNICAL DETAILS ONLY (NO EXECUTIVE DUPLICATION) ---
+    builder.drawAlertBox({
+      tone: 'info',
+      badge: 'TECHNICAL PLAYBOOK SUMMARY',
+      title: `Engineering & Implementation Reference — ${companyName} (${domain})`,
+      body:
+        `Companion document to the Executive GEO Brief (AI visibility, probes, and multi-engine consensus are in the Executive Brief).\n` +
+        `• Scope: ${scopeLabel} | Sitemap: ${sitemapNote} | Schemas: ${(Array.isArray(detectedSchemas) ? detectedSchemas : []).join(', ') || 'None'}\n` +
+        `• HTML Hygiene: H1: ${h1Count ?? 'N/A'}, H2: ${h2Count ?? 'N/A'}, Missing Alts (homepage): ${missingAlts}, Generic Links: ${genericLinks}\n` +
+        `• robots.txt AI-Bot Policy: ${robotsSummary}`,
+    });
+
+    const playbookParams = Array.isArray(passedBarData) && passedBarData.length > 0 ? passedBarData : googleParams;
+    if (playbookParams.length > 0) {
+      builder.drawSectionHeader(
+        '1. Full 10-Parameter Technical & HTML Audit Matrix',
+        'Detailed technical checks (including HTML hygiene, schema, and unmeasured CWV notes) omitted from the Executive Brief'
+      );
+      builder.drawTable({
+        columns: [
+          { label: `Technical Parameter (Overall: ${googleScore !== null ? `${googleScore}/100` : 'N/A'})`, width: 2.35 },
+          { label: 'Gemini', width: 0.62, align: 'center' },
+          { label: 'OpenAI', width: 0.62, align: 'center' },
+          { label: 'Claude', width: 0.62, align: 'center' },
+          { label: 'Signal', width: 0.62, align: 'center' },
+          { label: 'Score', width: 0.68, align: 'center' },
+          { label: 'Status', width: 0.79, align: 'center' },
+        ],
+        rows: playbookParams.slice(0, 12).map((param, pIdx) => {
+          const es = param.engine_scores || {};
+          const pLabel = relabelStaticHtmlParamName(param.fullName || param.name || param.parameter || `Parameter ${pIdx + 1}`);
+          const suppressScore = isInconclusiveCrawl && !/entity|schema/i.test(pLabel);
+          const sNum = Number(param.score);
+          return [
+            { text: `${pIdx + 1}. ${pLabel}`, bold: true },
+            es.gemini != null ? String(es.gemini) : '-',
+            es.openai != null ? String(es.openai) : '-',
+            es.claude != null ? String(es.claude) : '-',
+            es.copilot != null ? String(es.copilot) : '-',
+            { text: suppressScore ? 'Inconcl.' : (Number.isFinite(sNum) ? `${sNum}/10` : 'N/A'), bold: true, color: suppressScore ? [180, 83, 9] : builder.brandInkRgb },
+            { text: suppressScore ? 'Inconclusive' : (sNum >= 8 ? 'Optimal' : 'Verified'), bold: true, color: suppressScore ? [180, 83, 9] : (sNum >= 8 ? [22, 163, 74] : [217, 119, 6]) },
+          ];
+        }),
+      });
+    }
+  } else {
   // --- 0. EXECUTIVE SUMMARY (MAIN FINDINGS & IMMEDIATE RECOMMENDATIONS) ---
   const execUnbranded = evidenceProbes.filter((p) => p.probe_type === 'unbranded_discovery');
   const execUnbrandedHits = execUnbranded.filter((p) => p.brand_mentioned || p.owned_domain_cited).length;
@@ -383,14 +449,7 @@ export const generateGeoJourneyPdf = async ({
     'Leadership decisions, run provenance, and what was vs. was not tested'
   );
 
-  const googleParams = Array.isArray(result.google_parameters) ? result.google_parameters : [];
-  const paramsText = googleParams.map((p) => `${p.parameter || p.name || ''} ${p.explanation || p.finding || ''}`).join(' ');
-  const altMatch = paramsText.match(/(\d+)\s+image\(s\)\s+missing\s+alt/i);
-  const genericLinkMatch = paramsText.match(/(\d+)\s+generic\/empty/i);
-  const missingAlts = liveSignals.images?.without_alt ?? liveSignals.images_missing_alt ?? liveSignals.missing_alt_count ?? liveSignals.aio_signals?.images_missing_alt ?? liveSignals.images?.missing_alt ?? (altMatch ? Number(altMatch[1]) : 'N/A');
-  const genericLinks = liveSignals.generic_anchor_count ?? liveSignals.aio_signals?.generic_anchor_count ?? (genericLinkMatch ? Number(genericLinkMatch[1]) : 'N/A');
-  const missingAltSamples = Array.isArray(liveSignals.images?.missing_alt_samples) ? liveSignals.images.missing_alt_samples : [];
-  const genericAnchorSamples = Array.isArray(liveSignals.aio_signals?.generic_anchor_samples) ? liveSignals.aio_signals.generic_anchor_samples : [];
+
 
   const traitKeys = Object.keys(TRAIT_LABELS);
   const traitVals = traitKeys.map((k) => Number(traits[k] ?? 0));
@@ -835,23 +894,11 @@ export const generateGeoJourneyPdf = async ({
     },
   ]);
 
-  const headings = liveSignals.headings || {};
-  const h1Count = headings.h1_count ?? headings.h1;
-  const h2Count = headings.h2_count ?? headings.h2;
-  const detectedSchemas = liveSignals.schema_types || liveSignals.schemas || result.meta?.schema_types || [];
-
   const rawTitle = String(liveSignals.title || result.meta?.title || domain).replace(/(?:Loading\.{2,}\s*)+/gi, ' ').replace(/\s+/g, ' ').trim();
   const cleanTitle = rawTitle.length > 95 ? rawTitle.slice(0, 92) + '...' : rawTitle;
 
-  const robotsSummary = robotsPolicy?.found && robotsPolicy.ai_crawlers
-    ? Object.entries(robotsPolicy.ai_crawlers).map(([bot, st]) => `${bot}: ${st}`).join(' | ')
-    : 'robots.txt not fetched or unavailable';
-  const sitemapNote = sitemapDiscovery?.found
-    ? `Sitemap: ${sitemapDiscovery.sitemap_url} (${sitemapDiscovery.total_urls_discovered} URLs discovered)`
-    : 'Sitemap: Not found at standard paths';
-
   builder.drawParagraph(
-    `Audited Scope: ${canonicalUrl} (${scopeLabel})  |  ${sitemapNote}\n` +
+    `Audited Scope: ${canonicalUrl} (${scopeLabel})  |  Sitemap: ${sitemapNote}\n` +
     `Homepage Title: ${cleanTitle}  |  H1: ${h1Count ?? 'N/A'}  |  H2: ${h2Count ?? 'N/A'}\n` +
     `Detected Schemas: ${(Array.isArray(detectedSchemas) ? detectedSchemas : []).join(', ') || 'None'}\n` +
     `Observed robots.txt AI-Bot Policy: ${robotsSummary}`,
@@ -879,7 +926,9 @@ export const generateGeoJourneyPdf = async ({
     });
   }
 
-  // --- 6. INTERNAL ARCHITECTURE & LINK EQUITY ---
+  } // end if (!isPlaybook)
+
+  // --- 6. INTERNAL ARCHITECTURE & LINK EQUITY (TECHNICAL PLAYBOOK ONLY) ---
   const aioSig = liveSignals.aio_signals || {};
   const landmarks = liveSignals.landmarks || {};
   const schemasLower = (Array.isArray(detectedSchemas) ? detectedSchemas : []).map((s) => String(s).toLowerCase());
