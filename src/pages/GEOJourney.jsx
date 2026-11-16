@@ -317,10 +317,15 @@ export default function GEOJourney() {
 
   useEffect(() => {
     if (!loading && !preparingSolutions) return;
-    const queryTarget = activeBrand?.name || result?.company_name || extractCleanDomain(url);
-    if (!queryTarget) return;
+    const currentDomain = extractCleanDomain(url);
+    const activeMatchesUrl = activeBrand?.url && currentDomain && extractCleanDomain(activeBrand.url) === currentDomain;
+    const rawBrand = result?.company_name || (activeMatchesUrl ? activeBrand?.name : '') || currentDomain;
+    const queryTarget = /^(?:home|homepage|welcome|portal)$/i.test(String(rawBrand || '').trim())
+      ? (currentDomain.split('.')[0] || currentDomain)
+      : rawBrand;
+    if (!queryTarget && !currentDomain) return;
     let cancelled = false;
-    fetch(`/api/journey/brand-news?q=${encodeURIComponent(queryTarget)}`)
+    fetch(`/api/journey/brand-news?q=${encodeURIComponent(queryTarget || '')}&domain=${encodeURIComponent(currentDomain || '')}`)
       .then((r) => (r.ok ? r.json() : { items: [] }))
       .then((data) => {
         if (!cancelled && Array.isArray(data?.items)) {
@@ -331,7 +336,7 @@ export default function GEOJourney() {
     return () => {
       cancelled = true;
     };
-  }, [loading, preparingSolutions, url, activeBrand?.name, result?.company_name]);
+  }, [loading, preparingSolutions, url, activeBrand?.name, activeBrand?.url, result?.company_name]);
 
   const handleAudit = async (e) => {
     e.preventDefault();
@@ -340,6 +345,7 @@ export default function GEOJourney() {
     setLoading(true);
     setError('');
     setResult(null);
+    setBrandNews([]);
     setSolutions({});
     setExpandedFullDetails({});
     setPreparingSolutions(false);

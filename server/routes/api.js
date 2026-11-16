@@ -1678,53 +1678,91 @@ ${JSON.stringify(knowsSchemaObj, null, 2)}
 });
 
 // Audit: Get History
-// Live Brand News Ticker for Journey Loading Screen
+// Live Brand News Ticker for Journey Loading Screen (strictly relevant & recent)
 router.get('/journey/brand-news', async (req, res) => {
-  const q = String(req.query.q || '').trim().slice(0, 80);
-  if (!q) return res.json({ items: [] });
+  const rawQ = String(req.query.q || '').trim().slice(0, 80);
+  const rawDomain = String(req.query.domain || '').replace(/^https?:\/\//i, '').replace(/^www\./i, '').split('/')[0].trim().toLowerCase();
+  if (!rawQ && !rawDomain) return res.json({ items: [] });
+
+  const GENERIC_Q_RE = /^(?:home|homepage|welcome|index|main|portal|official|website|site|unknown)$/i;
+  const domainRoot = rawDomain ? rawDomain.split('.')[0] : '';
+  const brandTerm = (!rawQ || GENERIC_Q_RE.test(rawQ)) ? domainRoot : rawQ;
+  if (!brandTerm || brandTerm.length < 2) return res.json({ items: [] });
+
+  const isHebrewOrIl = /[\u0590-\u05FF]/.test(brandTerm) || /\.il$/i.test(rawDomain);
+  const searchQuery = rawDomain && brandTerm.toLowerCase() !== rawDomain && !brandTerm.includes('.')
+    ? `("${brandTerm}" OR "${rawDomain}") when:45d`
+    : `"${brandTerm}" when:45d`;
+
+  const locales = isHebrewOrIl
+    ? [
+        { hl: 'he', gl: 'IL', ceid: 'IL:he' },
+        { hl: 'en-US', gl: 'US', ceid: 'US:en' },
+      ]
+    : [{ hl: 'en-US', gl: 'US', ceid: 'US:en' }];
+
+  const decodeEntities = (s) => String(s || '')
+    .replace(/<!\[CDATA\[|\]\]>/g, '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .trim();
+
+  const matchTokens = [...new Set([brandTerm.toLowerCase(), domainRoot.toLowerCase(), rawDomain].filter((t) => t && t.length >= 3))];
+  const cutoffMs = Date.now() - 45 * 24 * 60 * 60 * 1000;
+  const collected = [];
+  const seenTitles = new Set();
+
   try {
-    const rssUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-US&gl=US&ceid=US:en`;
-    const resp = await fetch(rssUrl, {
-      headers: { 'User-Agent': 'Enomai-GEO-NewsTicker/1.0' },
-      signal: AbortSignal.timeout(3500),
-    });
-    if (!resp.ok) return res.json({ items: [] });
-    const xml = await resp.text();
-    const items = [];
-    const decodeEntities = (s) => String(s || '')
-      .replace(/<!\[CDATA\[|\]\]>/g, '')
-      .replace(/<[^>]+>/g, '')
-      .replace(/&amp;/g, '&')
-      .replace(/&quot;/g, '"')
-      .replace(/&#39;|&apos;/g, "'")
-      .replace(/&lt;/g, '<')
-      .replace(/&gt;/g, '>')
-      .trim();
-    const itemBlockRe = /<item>([\s\S]*?)<\/item>/gi;
-    let m;
-    while ((m = itemBlockRe.exec(xml)) !== null && items.length < 10) {
-      const block = m[1];
-      const title = decodeEntities((block.match(/<title>([\s\S]*?)<\/title>/i) || [])[1]);
-      const link = decodeEntities((block.match(/<link>([\s\S]*?)<\/link>/i) || [])[1]);
-      const source = decodeEntities((block.match(/<source[^>]*>([\s\S]*?)<\/source>/i) || [])[1]);
-      const pubRaw = decodeEntities((block.match(/<pubDate>([\s\S]*?)<\/pubDate>/i) || [])[1]);
-      let publishedAt = '';
-      if (pubRaw) {
-        const d = new Date(pubRaw);
-        if (!Number.isNaN(d.getTime())) {
-          publishedAt = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-        }
-      }
-      if (title && !title.toLowerCase().includes('google news')) {
-        items.push({
+    for (const loc of locales) {
+      if (collected.length >= 8) break;
+      const rssUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(searchQuery)}&hl=${loc.hl}&gl=${loc.gl}&ceid=${loc.ceid}`;
+      const resp = await fetch(rssUrl, {
+        headers: { 'User-Agent': 'Enomai-GEO-NewsTicker/1.0' },
+        signal: AbortSignal.timeout(3500),
+      });
+      if (!resp.ok) continue;
+      const xml = await resp.text();
+      const itemBlockRe = /<item>([\s\S]*?)<\/item>/gi;
+      let m;
+      while ((m = itemBlockRe.exec(xml)) !== null && collected.length < 12) {
+        const block = m[1];
+        const title = decodeEntities((block.match(/<title>([\s\S]*?)<\/title>/i) || [])[1]);
+        const desc = decodeEntities((block.match(/<description>([\s\S]*?)<\/description>/i) || [])[1]);
+        const link = decodeEntities((block.match(/<link>([\s\S]*?)<\/link>/i) || [])[1]);
+        const source = decodeEntities((block.match(/<source[^>]*>([\s\S]*?)<\/source>/i) || [])[1]);
+        const pubRaw = decodeEntities((block.match(/<pubDate>([\s\S]*?)<\/pubDate>/i) || [])[1]);
+
+        if (!title || title.toLowerCase().includes('google news')) continue;
+        const pubDate = pubRaw ? new Date(pubRaw) : null;
+        const pubMs = pubDate && !Number.isNaN(pubDate.getTime()) ? pubDate.getTime() : 0;
+        if (pubMs && pubMs < cutoffMs) continue; // Only actual recent news (last 45 days)
+
+        const haystack = `${title} ${desc}`.toLowerCase();
+        const isRelevant = matchTokens.some((tok) => haystack.includes(tok));
+        if (!isRelevant) continue;
+
+        const dedupKey = title.toLowerCase().slice(0, 70);
+        if (seenTitles.has(dedupKey)) continue;
+        seenTitles.add(dedupKey);
+
+        collected.push({
           title,
           source: source || 'Google News',
           link: /^https?:\/\//i.test(link) ? link : '',
-          published_at: publishedAt,
+          published_at: pubMs ? pubDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '',
+          _pubMs: pubMs,
         });
       }
     }
-    return res.json({ items });
+
+    collected.sort((a, b) => (b._pubMs || 0) - (a._pubMs || 0));
+    return res.json({
+      items: collected.slice(0, 8).map(({ _pubMs, ...rest }) => rest),
+    });
   } catch {
     return res.json({ items: [] });
   }
