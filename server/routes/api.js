@@ -1071,35 +1071,32 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
         }
       })(),
       (async () => {
-        if (geminiKey) {
-          try {
-            const gRes = await runGeminiGoogleAudit(url, meta.company_name, meta.live_signals, meta.crawling_issues);
-            googleAuditSource = 'gemini';
-            return gRes;
-          } catch (geminiGoogleErr) {
-            console.warn('Gemini Google 10-parameter audit failed, failing over:', geminiGoogleErr.message);
-          }
-        }
-        if (openaiKey) {
-          try {
-            const oRes = await runOpenAIGoogleAudit(url, meta.company_name, meta.live_signals, meta.crawling_issues);
-            googleAuditSource = 'openai';
-            return oRes;
-          } catch (openAiGoogleErr) {
-            console.warn('OpenAI Google 10-parameter audit failed:', openAiGoogleErr.message);
-          }
-        }
-        if (anthropicKey) {
-          try {
-            const cRes = await runClaudeGoogleAudit(url, meta.company_name, meta.live_signals, meta.crawling_issues);
-            googleAuditSource = 'claude';
-            return cRes;
-          } catch (claudeGoogleErr) {
-            console.warn('Claude Google 10-parameter audit failed:', claudeGoogleErr.message);
-          }
-        }
-        googleAuditSource = 'dom_heuristic';
-        return normalizeGoogleAuditResult(null, url, meta.company_name, meta.live_signals, meta.crawling_issues);
+        const [gGoogleRes, oGoogleRes, cGoogleRes] = await Promise.all([
+          geminiKey
+            ? runGeminiGoogleAudit(url, meta.company_name, meta.live_signals, meta.crawling_issues).catch((e) => {
+                console.warn('Gemini Google 10-parameter audit failed:', e.message);
+                return null;
+              })
+            : Promise.resolve(null),
+          openaiKey
+            ? runOpenAIGoogleAudit(url, meta.company_name, meta.live_signals, meta.crawling_issues).catch((e) => {
+                console.warn('OpenAI Google 10-parameter audit failed:', e.message);
+                return null;
+              })
+            : Promise.resolve(null),
+          anthropicKey
+            ? runClaudeGoogleAudit(url, meta.company_name, meta.live_signals, meta.crawling_issues).catch((e) => {
+                console.warn('Claude Google 10-parameter audit failed:', e.message);
+                return null;
+              })
+            : Promise.resolve(null),
+        ]);
+        const primaryGoogle = gGoogleRes || oGoogleRes || cGoogleRes || null;
+        googleAuditSource = gGoogleRes ? 'gemini' : (oGoogleRes ? 'openai' : (cGoogleRes ? 'claude' : 'dom_heuristic'));
+        return {
+          primary: primaryGoogle || normalizeGoogleAuditResult(null, url, meta.company_name, meta.live_signals, meta.crawling_issues),
+          byEngine: { gemini: gGoogleRes, openai: oGoogleRes, claude: cGoogleRes },
+        };
       })(),
       (async () => {
         const t0 = Date.now();
@@ -1157,17 +1154,19 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
       })
     ]);
 
-    // 3. Cross-validate Google 10-Parameter Strength across genuinely active engines only
+    // 3. Cross-validate Google 10-Parameter Strength across genuinely active engines
+    const primaryGooglePayload = rawGoogleAudit?.primary ?? rawGoogleAudit;
+    const googleByEngine = rawGoogleAudit?.byEngine || {};
     const googleAudit = normalizeGoogleAuditResult(
-      rawGoogleAudit,
+      primaryGooglePayload,
       url,
       meta.company_name,
       meta.live_signals,
       meta.crawling_issues,
       {
-        gemini: geminiAudit || (googleAuditSource === 'gemini' ? rawGoogleAudit : null),
-        openai: openaiAudit || (googleAuditSource === 'openai' ? rawGoogleAudit : null),
-        claude: claudeAudit || (googleAuditSource === 'claude' ? rawGoogleAudit : null),
+        gemini: googleByEngine.gemini || geminiAudit || (googleAuditSource === 'gemini' ? primaryGooglePayload : null),
+        openai: googleByEngine.openai || openaiAudit || (googleAuditSource === 'openai' ? primaryGooglePayload : null),
+        claude: googleByEngine.claude || claudeAudit || (googleAuditSource === 'claude' ? primaryGooglePayload : null),
         copilot: copilotAudit
       }
     );

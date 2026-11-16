@@ -273,7 +273,7 @@ async function probeWithOpenAI(tasks, apiKey) {
   const results = await Promise.all(
     tasks.map(async (t) => {
       try {
-        const { response, modelUsed } = await chatCompletionWithOpenAIFallback(
+        const { completion, modelUsed } = await chatCompletionWithOpenAIFallback(
           openai,
           {
             messages: [
@@ -285,7 +285,7 @@ async function probeWithOpenAI(tasks, apiKey) {
           },
           'fast'
         );
-        const text = response?.choices?.[0]?.message?.content || '';
+        const text = completion?.choices?.[0]?.message?.content || '';
         return { taskObj: t, raw: text, modelId: modelUsed || 'gpt-4o-mini', ok: true };
       } catch (err) {
         return { taskObj: t, raw: '', modelId: 'openai', ok: false, error: formatAiError(err) };
