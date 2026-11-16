@@ -41,6 +41,8 @@ export async function runOpenAIGeoAudit(url, companyName, crawlingIssues = [], l
   - Entity Grounding & Knowledge Graph Signals: ${JSON.stringify(liveSignals.entity_grounding || {})}
   - Headings: ${JSON.stringify(liveSignals.headings || {})}
   - Landmarks: ${JSON.stringify(liveSignals.landmarks || {})}
+  - Site-Wide Crawl Summary: ${JSON.stringify(liveSignals.site_crawl_summary || { pages_audited: 1 })}
+  - Robots.txt AI Crawler Policy: ${JSON.stringify(liveSignals.robots_policy || { found: false })}
 
   SCHEMA ONTOLOGY RULES:
   - If the site uses an Organization subtype (such as 'NGO', 'Corporation', 'LocalBusiness', 'MedicalOrganization', 'Hospital'), recognize it as a valid Organization schema. Do not report it missing.
@@ -49,21 +51,33 @@ export async function runOpenAIGeoAudit(url, companyName, crawlingIssues = [], l
 
   const strictSchema = makeSchemaStrict(geoResponseSchema);
 
-  const completion = await createDynamicCompletion(openai, {
-    messages: [
-      { role: 'system', content: 'You are an expert GEO auditor applying the Gemini AI-Engine Evaluation Framework. Return strict JSON. Do NOT include example URLs from the analyzed website.' },
-      { role: 'user', content: prompt }
-    ],
-    response_format: {
-      type: "json_schema",
-      json_schema: {
-        name: "geo_traits",
-        schema: strictSchema,
-        strict: true
-      }
-    },
-    temperature: 0.2
-  });
+  let completion;
+  try {
+    completion = await createDynamicCompletion(openai, {
+      messages: [
+        { role: 'system', content: 'You are an expert GEO auditor applying the Gemini AI-Engine Evaluation Framework. Return strict JSON. Do NOT include example URLs from the analyzed website.' },
+        { role: 'user', content: prompt }
+      ],
+      response_format: {
+        type: "json_schema",
+        json_schema: {
+          name: "geo_traits",
+          schema: strictSchema,
+          strict: true
+        }
+      },
+      temperature: 0.2
+    });
+  } catch (strictErr) {
+    completion = await createDynamicCompletion(openai, {
+      messages: [
+        { role: 'system', content: 'You are an expert GEO auditor. Return valid JSON with keys: scores (technical_accessibility, content_snippability, semantic_relevance, topical_authority, brand_mentions as 0-10 numbers), summary_insight, overall_recommendations, top_action_items (array), competitive_insights.' },
+        { role: 'user', content: prompt }
+      ],
+      response_format: { type: "json_object" },
+      temperature: 0.2
+    });
+  }
 
   const parsed = JSON.parse(completion.choices[0].message.content);
   if (parsed && typeof parsed === 'object') parsed.__modelUsed = completion.model || 'openai-latest';

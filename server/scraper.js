@@ -625,13 +625,36 @@ export function extractStructuredPassages($, pageUrl, companyName = '', maxPassa
   return passages;
 }
 
+const SKIP_SUBPAGE_PATH_RE = /\/(?:login|signin|sign-in|signup|register|cart|checkout|wp-login|wp-admin|privacy|cookies|terms|legal|accessibility-statement|feed|rss)(?:\/|$)/i;
+const SKIP_SUBPAGE_EXT_RE = /\.(?:pdf|png|jpe?g|webp|gif|svg|css|js|xml|json|zip|mp4|mp3|ico|woff2?)$/i;
+
+function classifySiteUrl(pathname = '') {
+  const p = decodeURIComponent(String(pathname || '')).toLowerCase();
+  if (!p || p === '/' || /^\/(?:he|en|ar|fr|es|de)\/?$/.test(p)) return 'homepage';
+  if (/\/(?:pricing|plans|packages|tariffs|fees|rates|עמלות|תעריפים|מסלולים)(?:\/|$)/i.test(p)) return 'pricing_plans';
+  if (/\/(?:faq|help|support|contact|customer-service|branches|תמיכה|שאלות|צור-קשר|סניפים|שירות)(?:\/|$)/i.test(p)) return 'support_faq';
+  if (/\/(?:about|company|mission|team|leadership|investors|press|news|trust|security|אודות|משקיעים|קריירה)(?:\/|$)/i.test(p)) return 'about_trust';
+  if (/\/(?:product|products|solutions|services|features|platform|mortgage|mortgages|loan|loans|credit|cards|deposit|deposits|savings|business|biz|commercial|private|personal|משכנתא|משכנתאות|הלוואות|הלוואה|פיקדונות|פקדונות|חסכונות|אשראי|כרטיסי|עסקים|פרטיים|השקעות|מט.?ח|עו.?ש|מוצרים|שירותים)(?:\/|$)/i.test(p)) return 'product_service';
+  if (/\/(?:category|categories|topic|topics|hub|guide|guides|articles|blog|resources|catalog|קטגוריות|מדריכים|מאמרים)(?:\/|$)/i.test(p)) return 'category_hub';
+  return 'other';
+}
+
+function scoreSubpageCandidate(pathname = '', category = 'other') {
+  const p = decodeURIComponent(String(pathname || '')).toLowerCase();
+  const depth = p.split('/').filter(Boolean).length;
+  let score = 10;
+  if (category === 'product_service') score = 45;
+  else if (category === 'pricing_plans') score = 40;
+  else if (category === 'category_hub') score = 35;
+  else if (category === 'support_faq') score = 32;
+  else if (category === 'about_trust') score = 28;
+  // Prefer cleaner, shallower hub/product URLs over deep archive URLs
+  score -= Math.max(0, depth - 3) * 4;
+  return score;
+}
+
 function collectHighValueSubpageUrls($, baseUrl, allowedHost) {
   const baseBare = String(allowedHost || '').replace(/^www\./i, '').toLowerCase();
-  const tier4Pattern = /\/(?:pricing|plans|packages|tariffs)(?:\/|$)/i;
-  const tier3Pattern = /\/(?:about|company|mission|features|product|products|solutions|platform|faq|help|what-is)(?:\/|$)/i;
-  const tier2Pattern = /\/(?:security|trust|docs|guide|services|contact|donate|israel|he|אודות|תרומות|צור-קשר)(?:\/|$)/i;
-  const skipPathPattern = /\/(?:login|signin|sign-in|signup|register|cart|checkout|wp-login|privacy|cookies|terms)/i;
-  const skipExtPattern = /\.(?:pdf|png|jpe?g|webp|gif|svg|css|js|xml|json|zip|mp4|mp3)$/i;
   const scored = [];
   const seen = new Set([baseUrl.replace(/\/+$/, '')]);
 
@@ -643,22 +666,223 @@ function collectHighValueSubpageUrls($, baseUrl, allowedHost) {
       if (!/^https?:$/i.test(resolved.protocol)) return;
       const targetBare = resolved.hostname.replace(/^www\./i, '').toLowerCase();
       if (targetBare !== baseBare) return;
-      if (skipExtPattern.test(resolved.pathname) || skipPathPattern.test(resolved.pathname)) return;
+      if (SKIP_SUBPAGE_EXT_RE.test(resolved.pathname) || SKIP_SUBPAGE_PATH_RE.test(resolved.pathname)) return;
       resolved.hash = '';
       resolved.search = '';
       const canonical = resolved.href.replace(/\/+$/, '');
       if (seen.has(canonical) || resolved.pathname === '/' || resolved.pathname === '') return;
       seen.add(canonical);
-      let priority = 1;
-      if (tier4Pattern.test(resolved.pathname)) priority = 4;
-      else if (tier3Pattern.test(resolved.pathname)) priority = 3;
-      else if (tier2Pattern.test(resolved.pathname)) priority = 2;
-      scored.push({ url: resolved.href, priority });
+      const category = classifySiteUrl(resolved.pathname);
+      if (category === 'homepage') return;
+      const priority = scoreSubpageCandidate(resolved.pathname, category);
+      scored.push({ url: resolved.href, category, priority, source: 'homepage_link' });
     } catch (_) {}
   });
 
   scored.sort((a, b) => b.priority - a.priority);
-  return scored.slice(0, 6).map(s => s.url);
+  return scored.slice(0, 30).map(s => s.url);
+}
+
+function parseRobotsTxtForAiBots(robotsText = '') {
+  const lines = String(robotsText || '').split(/\r?\n/);
+  const agents = new Map();
+  let currentAgents = [];
+  const sitemaps = [];
+
+  for (const rawLine of lines) {
+    const line = rawLine.split('#')[0].trim();
+    if (!line) continue;
+    const colonIdx = line.indexOf(':');
+    if (colonIdx === -1) continue;
+    const key = line.slice(0, colonIdx).trim().toLowerCase();
+    const val = line.slice(colonIdx + 1).trim();
+
+    if (key === 'sitemap' && val) {
+      if (!sitemaps.includes(val)) sitemaps.push(val);
+    } else if (key === 'user-agent') {
+      const agent = val.toLowerCase();
+      if (!agents.has(agent)) agents.set(agent, { allow: [], disallow: [] });
+      currentAgents = [agent];
+    } else if ((key === 'disallow' || key === 'allow') && currentAgents.length > 0) {
+      for (const ag of currentAgents) {
+        agents.get(ag)[key].push(val);
+      }
+    }
+  }
+
+  const evalBot = (botName) => {
+    const rule = agents.get(botName.toLowerCase()) || agents.get('*');
+    if (!rule) return 'not_specified';
+    if (rule.disallow.includes('/')) {
+      return rule.allow.length > 0 ? 'partial' : 'disallowed';
+    }
+    if (rule.disallow.length > 0) return 'partial';
+    return 'allowed';
+  };
+
+  return {
+    sitemaps: sitemaps.slice(0, 5),
+    ai_crawlers: {
+      Googlebot: evalBot('Googlebot'),
+      'Google-Extended': evalBot('Google-Extended'),
+      GPTBot: evalBot('GPTBot'),
+      'OAI-SearchBot': evalBot('OAI-SearchBot'),
+      ClaudeBot: evalBot('ClaudeBot'),
+      PerplexityBot: evalBot('PerplexityBot'),
+      '*': evalBot('*'),
+    },
+  };
+}
+
+async function fetchRobotsAndSitemaps(originUrl, allowedHost) {
+  const baseBare = String(allowedHost || '').replace(/^www\./i, '').toLowerCase();
+  const origin = new URL(originUrl).origin;
+  const headers = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+    'Accept': 'text/plain,application/xml,text/xml,*/*;q=0.8',
+  };
+
+  let robotsPolicy = { found: false, url: `${origin}/robots.txt`, sitemap_urls: [], ai_crawlers: {} };
+  try {
+    const rRes = await safeHttpGet(`${origin}/robots.txt`, headers, 3500);
+    if (rRes.status >= 200 && rRes.status < 300) {
+      const rText = await rRes.text();
+      if (rText && !/<html/i.test(rText.slice(0, 300))) {
+        const parsed = parseRobotsTxtForAiBots(rText);
+        robotsPolicy = {
+          found: true,
+          url: rRes.url || `${origin}/robots.txt`,
+          sitemap_urls: parsed.sitemaps,
+          ai_crawlers: parsed.ai_crawlers,
+        };
+      }
+    }
+  } catch (_) {}
+
+  const candidateSitemaps = [
+    ...robotsPolicy.sitemap_urls,
+    `${origin}/sitemap.xml`,
+    `${origin}/sitemap_index.xml`,
+  ].filter((v, i, a) => v && a.indexOf(v) === i).slice(0, 3);
+
+  const discoveredUrls = [];
+  let sitemapFoundUrl = null;
+
+  const extractLocs = (xmlText) => {
+    const locs = [];
+    const re = /<loc>\s*([^<\s]+)\s*<\/loc>/gi;
+    let m;
+    while ((m = re.exec(xmlText)) !== null) {
+      locs.push(m[1].trim());
+      if (locs.length >= 250) break;
+    }
+    return locs;
+  };
+
+  for (const smUrl of candidateSitemaps) {
+    try {
+      const smRes = await safeHttpGet(smUrl, headers, 4000);
+      if (smRes.status < 200 || smRes.status >= 300) continue;
+      const xml = await smRes.text();
+      if (!xml || !/<(?:urlset|sitemapindex)/i.test(xml)) continue;
+      sitemapFoundUrl = smRes.url || smUrl;
+
+      if (/<sitemapindex/i.test(xml)) {
+        const childSitemaps = extractLocs(xml).slice(0, 2);
+        for (const childUrl of childSitemaps) {
+          try {
+            const cRes = await safeHttpGet(childUrl, headers, 3500);
+            if (cRes.status >= 200 && cRes.status < 300) {
+              const cXml = await cRes.text();
+              discoveredUrls.push(...extractLocs(cXml));
+            }
+          } catch (_) {}
+        }
+      } else {
+        discoveredUrls.push(...extractLocs(xml));
+      }
+      if (discoveredUrls.length > 0) break;
+    } catch (_) {}
+  }
+
+  const cleanSitemapUrls = [];
+  const seen = new Set();
+  for (const raw of discoveredUrls) {
+    try {
+      const u = new URL(raw);
+      if (!/^https?:$/i.test(u.protocol)) continue;
+      const bare = u.hostname.replace(/^www\./i, '').toLowerCase();
+      if (bare !== baseBare) continue;
+      if (SKIP_SUBPAGE_EXT_RE.test(u.pathname) || SKIP_SUBPAGE_PATH_RE.test(u.pathname)) continue;
+      u.hash = '';
+      u.search = '';
+      const canon = u.href.replace(/\/+$/, '');
+      if (seen.has(canon) || u.pathname === '/' || u.pathname === '') continue;
+      seen.add(canon);
+      cleanSitemapUrls.push(u.href);
+    } catch (_) {}
+  }
+
+  return {
+    robotsPolicy,
+    sitemapDiscovery: {
+      found: Boolean(sitemapFoundUrl),
+      sitemap_url: sitemapFoundUrl,
+      total_urls_discovered: cleanSitemapUrls.length,
+    },
+    sitemapUrls: cleanSitemapUrls,
+  };
+}
+
+function selectBalancedSiteUrls(homepageCandidates = [], sitemapUrls = [], canonicalHomeUrl = '', maxSubpages = 14) {
+  const seen = new Set([String(canonicalHomeUrl || '').replace(/\/+$/, '')]);
+  const pool = [];
+
+  for (const u of [...homepageCandidates, ...sitemapUrls]) {
+    try {
+      const parsed = new URL(u);
+      const canon = parsed.href.replace(/\/+$/, '');
+      if (seen.has(canon)) continue;
+      const category = classifySiteUrl(parsed.pathname);
+      if (category === 'homepage') continue;
+      seen.add(canon);
+      pool.push({
+        url: parsed.href,
+        category,
+        priority: scoreSubpageCandidate(parsed.pathname, category),
+      });
+    } catch (_) {}
+  }
+
+  pool.sort((a, b) => b.priority - a.priority);
+
+  // Pick balanced coverage across product_service, category_hub, pricing_plans, support_faq, about_trust, other
+  const selected = [];
+  const selectedSet = new Set();
+  const buckets = ['product_service', 'category_hub', 'pricing_plans', 'support_faq', 'about_trust', 'other'];
+  const bucketCaps = { product_service: 5, category_hub: 3, pricing_plans: 2, support_faq: 2, about_trust: 2, other: 2 };
+
+  for (const bucket of buckets) {
+    let taken = 0;
+    for (const item of pool) {
+      if (selected.length >= maxSubpages) break;
+      if (item.category === bucket && !selectedSet.has(item.url) && taken < bucketCaps[bucket]) {
+        selected.push(item.url);
+        selectedSet.add(item.url);
+        taken++;
+      }
+    }
+  }
+
+  for (const item of pool) {
+    if (selected.length >= maxSubpages) break;
+    if (!selectedSet.has(item.url)) {
+      selected.push(item.url);
+      selectedSet.add(item.url);
+    }
+  }
+
+  return selected;
 }
 
 async function fetchSubpagePassages(urls, companyName, originHost) {
@@ -666,30 +890,75 @@ async function fetchSubpagePassages(urls, companyName, originHost) {
   const cheerioLoad = cheerioMod.load || cheerioMod.default?.load;
   const subPassages = [];
   const crawledPages = [];
+  const concurrency = 5;
 
-  await Promise.all(urls.map(async (subUrl) => {
-    try {
-      const res = await safeHttpGet(
-        subUrl,
-        {
-          'User-Agent': 'Mozilla/5.0 (compatible; Enomai-GEO-Inspector/1.0)',
-          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
-        },
-        4500
-      );
-      if (res.status < 200 || res.status >= 300) return;
-      const finalHost = new URL(res.url || subUrl).hostname.replace(/^www\./i, '').toLowerCase();
-      if (finalHost !== String(originHost || '').replace(/^www\./i, '').toLowerCase()) return;
-      const html = await res.text();
-      if (!html || html.length < 200) return;
-      const sub$ = cheerioLoad(html);
-      const extracted = extractStructuredPassages(sub$, res.url || subUrl, companyName, 10);
-      if (extracted.length > 0) {
-        crawledPages.push({ url: res.url || subUrl, passage_count: extracted.length });
-        subPassages.push(...extracted);
-      }
-    } catch (_) {}
-  }));
+  for (let i = 0; i < urls.length; i += concurrency) {
+    const batch = urls.slice(i, i + concurrency);
+    await Promise.all(batch.map(async (subUrl) => {
+      try {
+        const res = await safeHttpGet(
+          subUrl,
+          {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'Accept-Language': 'he-IL,he;q=0.9,en-US;q=0.8,en;q=0.7',
+          },
+          4500
+        );
+        if (res.status < 200 || res.status >= 300) return;
+        const finalUrl = res.url || subUrl;
+        const finalParsed = new URL(finalUrl);
+        const finalHost = finalParsed.hostname.replace(/^www\./i, '').toLowerCase();
+        if (finalHost !== String(originHost || '').replace(/^www\./i, '').toLowerCase()) return;
+        const html = await res.text();
+        if (!html || html.length < 200) return;
+        const sub$ = cheerioLoad(html);
+        const pageTitle = sub$('title').text().replace(/\s+/g, ' ').trim();
+        const h1Text = sub$('h1').first().text().replace(/\s+/g, ' ').trim();
+        const bodyText = sub$('body').text().replace(/\s+/g, ' ').trim();
+        const wordCount = bodyText ? bodyText.split(' ').filter(Boolean).length : 0;
+
+        const pageSchemas = [];
+        sub$('script[type="application/ld+json"]').each((_, el) => {
+          try {
+            const parsed = JSON.parse(sub$(el).html() || '{}');
+            const items = Array.isArray(parsed) ? parsed : (Array.isArray(parsed['@graph']) ? parsed['@graph'] : [parsed]);
+            for (const it of items) {
+              const t = it?.['@type'];
+              if (Array.isArray(t)) pageSchemas.push(...t);
+              else if (typeof t === 'string') pageSchemas.push(t);
+            }
+          } catch (_) {}
+        });
+
+        let imgTotal = 0;
+        let imgMissingAlt = 0;
+        sub$('img').each((_, img) => {
+          imgTotal++;
+          if (!sub$(img).attr('alt')) imgMissingAlt++;
+        });
+
+        const extracted = extractStructuredPassages(sub$, finalUrl, companyName, 8);
+        const category = classifySiteUrl(finalParsed.pathname);
+        crawledPages.push({
+          url: finalUrl,
+          title: pageTitle.slice(0, 90),
+          h1: h1Text.slice(0, 90),
+          category,
+          word_count: wordCount,
+          schemas: [...new Set(pageSchemas)],
+          has_h1: Boolean(h1Text),
+          has_canonical: Boolean(sub$('link[rel="canonical"]').attr('href')),
+          images_total: imgTotal,
+          missing_alt_count: imgMissingAlt,
+          passage_count: extracted.length,
+        });
+        if (extracted.length > 0) {
+          subPassages.push(...extracted);
+        }
+      } catch (_) {}
+    }));
+  }
 
   return { subPassages, crawledPages };
 }
@@ -749,16 +1018,50 @@ export async function scrapeWebsiteMeta(url) {
       res.live_signals.content_snippet = cleanExtractedText(res.live_signals.content_snippet);
     }
     const basePassages = Array.isArray(res._homePassages) ? res._homePassages : [];
-    const originHost = new URL(res.canonical_url || `https://${res.hostname}`).hostname;
+    const originUrl = res.canonical_url || `https://${res.hostname}`;
+    const originHost = new URL(originUrl).hostname;
+    const homeWordCount = res.live_signals?.aio_signals?.word_count || 0;
+    const homeMissingAlts = res.live_signals?.images?.without_alt || 0;
+    const homeTotalImgs = (res.live_signals?.images?.with_alt || 0) + homeMissingAlts;
     let combinedPassages = [...basePassages];
-    let crawledPages = [{ url: res.canonical_url, passage_count: basePassages.length }];
+    let crawledPages = [{
+      url: originUrl,
+      title: String(res.title || '').slice(0, 90),
+      h1: String(res.live_signals?.aio_signals?.h1_text || '').slice(0, 90),
+      category: 'homepage',
+      word_count: homeWordCount,
+      schemas: res.live_signals?.schemas || [],
+      has_h1: Boolean(res.live_signals?.headings?.h1 > 0 || res.live_signals?.aio_signals?.h1_text),
+      has_canonical: Boolean(res.live_signals?.aio_signals?.has_canonical),
+      images_total: homeTotalImgs,
+      missing_alt_count: homeMissingAlts,
+      passage_count: basePassages.length,
+    }];
 
-    if (Array.isArray(res._subpageCandidates) && res._subpageCandidates.length > 0) {
+    const { robotsPolicy, sitemapDiscovery, sitemapUrls } = await fetchRobotsAndSitemaps(originUrl, originHost);
+    const targetSubpages = selectBalancedSiteUrls(
+      Array.isArray(res._subpageCandidates) ? res._subpageCandidates : [],
+      sitemapUrls,
+      originUrl,
+      14
+    );
+
+    if (targetSubpages.length > 0) {
       const { subPassages, crawledPages: subPages } = await fetchSubpagePassages(
-        res._subpageCandidates,
+        targetSubpages,
         res.company_name,
         originHost
       );
+      if (subPages.length > 0) {
+        const seenPageUrls = new Set(crawledPages.map(p => String(p.url || '').replace(/\/+$/, '').toLowerCase()));
+        for (const sp of subPages) {
+          const norm = String(sp.url || '').replace(/\/+$/, '').toLowerCase();
+          if (norm && !seenPageUrls.has(norm)) {
+            seenPageUrls.add(norm);
+            crawledPages.push(sp);
+          }
+        }
+      }
       if (subPassages.length > 0) {
         const seenText = new Set();
         const deduped = [];
@@ -767,15 +1070,50 @@ export async function scrapeWebsiteMeta(url) {
           if (!k || seenText.has(k)) continue;
           seenText.add(k);
           deduped.push(p);
-          if (deduped.length >= 36) break;
+          if (deduped.length >= 48) break;
         }
         combinedPassages = deduped;
-        crawledPages = [...crawledPages, ...subPages];
+      }
+    }
+
+    const pagesByCategory = {};
+    let totalWords = 0;
+    let pagesWithSchema = 0;
+    let pagesWithH1 = 0;
+    let totalMissingAlts = 0;
+    let totalImages = 0;
+    const discoveredTopics = [];
+
+    for (const pg of crawledPages) {
+      const cat = pg.category || 'other';
+      pagesByCategory[cat] = (pagesByCategory[cat] || 0) + 1;
+      totalWords += Number(pg.word_count || 0);
+      if (Array.isArray(pg.schemas) && pg.schemas.length > 0) pagesWithSchema++;
+      if (pg.has_h1) pagesWithH1++;
+      totalMissingAlts += Number(pg.missing_alt_count || 0);
+      totalImages += Number(pg.images_total || 0);
+      if (pg.category !== 'homepage') {
+        const label = (pg.h1 || pg.title || '').split(/[|\-—–]/)[0].trim();
+        if (label && label.length >= 3 && label.length <= 55 && !discoveredTopics.includes(label)) {
+          discoveredTopics.push(label);
+        }
       }
     }
 
     res.live_signals.passages = combinedPassages;
     res.live_signals.crawled_pages = crawledPages;
+    res.live_signals.robots_policy = robotsPolicy;
+    res.live_signals.sitemap_discovery = sitemapDiscovery;
+    res.live_signals.site_crawl_summary = {
+      pages_audited: crawledPages.length,
+      pages_by_category: pagesByCategory,
+      avg_word_count: crawledPages.length > 0 ? Math.round(totalWords / crawledPages.length) : 0,
+      pages_with_schema: pagesWithSchema,
+      pages_with_h1: pagesWithH1,
+      total_missing_alts: totalMissingAlts,
+      total_images: totalImages,
+      discovered_topics: discoveredTopics.slice(0, 10),
+    };
   }
 
   delete res._homePassages;
