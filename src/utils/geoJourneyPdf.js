@@ -337,6 +337,38 @@ export const generateGeoJourneyPdf = async ({
 
   if (typeof onProgress === 'function') onProgress(2, 3);
 
+  // --- 0. EXECUTIVE SUMMARY (MAIN FINDINGS & IMMEDIATE RECOMMENDATIONS) ---
+  const execUnbranded = evidenceProbes.filter((p) => p.probe_type === 'unbranded_discovery');
+  const execUnbrandedHits = execUnbranded.filter((p) => p.brand_mentioned || p.owned_domain_cited).length;
+  const execLiveWeb = evidenceProbes.filter((p) => p.citation_basis === 'live_web_search');
+  const execLiveWebHits = execLiveWeb.filter((p) => p.owned_domain_cited).length;
+  const blockedBots = robotsPolicy?.ai_crawlers
+    ? Object.entries(robotsPolicy.ai_crawlers).filter(([, st]) => st === 'disallowed').map(([b]) => b)
+    : [];
+
+  const execFindings = [
+    `• Site & Engine Coverage: Audited ${scopeLabel} (avg ${siteCrawlSummary?.avg_word_count || wordCount} words/page) across ${liveEngineCount} live AI engine(s) + DOM heuristic.`,
+    `• Technical GEO vs. AI Visibility: Technical GEO readiness scored ${geoScore !== null ? `${geoScore}/100` : 'N/A'} (HTML Signals: ${googleScore !== null ? `${googleScore}/100` : 'N/A'}); unbranded AI discovery surfaced the brand in ${execUnbranded.length > 0 ? `${execUnbrandedHits}/${execUnbranded.length}` : '0/0'} non-branded queries${execLiveWeb.length > 0 ? ` (${execLiveWebHits}/${execLiveWeb.length} live web citations)` : ''}.`,
+    blockedBots.length > 0
+      ? `• Critical AI Crawler Block: robots.txt currently disallows ${blockedBots.join(', ')} — limiting AI training/retrieval visibility.`
+      : `• AI Crawler Policy & Hygiene: ${robotsPolicy?.found ? 'robots.txt allows/partially allows major AI bots' : 'robots.txt not verified'}; observed ${siteCrawlSummary?.total_missing_alts ?? missingAlts} missing image alt attributes across audited pages.`,
+  ].join('\n');
+
+  const execRecs = [
+    blockedBots.length > 0
+      ? `1. [Policy / Legal] Review robots.txt directives for ${blockedBots.join(', ')} to align AI search visibility with brand policy.`
+      : `1. [CMO / Content] Expand product-level comparison tables & direct Q&A blocks on core product pages where unbranded AI discovery is below 100%.`,
+    `2. [Web / Schema] Add missing BreadcrumbList & FAQPage JSON-LD and declared 'knowsAbout' topics on core product/service pages (currently ${grounding.same_as_links?.length || 0} sameAs profiles, ${grounding.knows_about?.length || 0} knowsAbout topics).`,
+    `3. [Accessibility / SEO] Remediate ${siteCrawlSummary?.total_missing_alts ?? missingAlts} missing alt attributes and generic anchor links across audited pages.`,
+  ].join('\n');
+
+  builder.drawAlertBox({
+    tone: blockedBots.length > 0 || !isTrueMultiModel ? 'warning' : 'info',
+    badge: 'EXECUTIVE SUMMARY',
+    title: `Main Findings & Immediate Recommendations — ${companyName} (${domain})`,
+    body: `MAIN FINDINGS:\n${execFindings}\n\nIMMEDIATE RECOMMENDATIONS:\n${execRecs}`,
+  });
+
   // --- 1. CMO DECISIONS & SCOPE BRIEF (PAGE 1 PRIORITY) ---
   builder.drawSectionHeader(
     '1. Executive Decisions & Audit Scope (CMO Brief)',
@@ -640,7 +672,7 @@ export const generateGeoJourneyPdf = async ({
     columns: [
       { label: 'Core GEO Trait (Consensus Matrix)', width: 1.95 },
       { label: 'Gemini', width: 0.65, align: 'center' },
-      { label: 'GPT-4o', width: 0.65, align: 'center' },
+      { label: 'OpenAI', width: 0.65, align: 'center' },
       { label: 'Claude', width: 0.65, align: 'center' },
       { label: 'Signal', width: 0.65, align: 'center' },
       { label: 'Avg/10', width: 0.65, align: 'center' },
@@ -659,7 +691,7 @@ export const generateGeoJourneyPdf = async ({
       columns: [
         { label: `10 Google Strength Parameters (Overall: ${googleScore !== null ? `${googleScore}/100` : 'N/A'})`, width: 2.35 },
         { label: 'Gemini', width: 0.62, align: 'center' },
-        { label: 'GPT-4o', width: 0.62, align: 'center' },
+        { label: 'OpenAI', width: 0.62, align: 'center' },
         { label: 'Claude', width: 0.62, align: 'center' },
         { label: 'Signal', width: 0.62, align: 'center' },
         { label: 'Score', width: 0.68, align: 'center' },
