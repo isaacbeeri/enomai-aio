@@ -236,7 +236,14 @@ export async function runClaudeGoogleAudit(url, companyName, liveSignals = {}, c
   - Robots.txt AI Policy: ${JSON.stringify(liveSignals.robots_policy || { found: false })}
   - Sitemap Discovery: ${JSON.stringify(liveSignals.sitemap_discovery || { found: false })}
 
-${RUBRIC_BLOCK}
+  SCORING CALIBRATION RULES (DO NOT COLLAPSE ALL PARAMETERS TO ONE FLOOR SCORE):
+  - Evaluate each of the 10 parameters INDEPENDENTLY based on its specific observed evidence:
+    * Technical Crawlability (#6): Award 7.0-9.0 if HTTP 200 + canonical tag + sitemap_discovery.found + Googlebot allowed; deduct only for actual crawl/robots blocks.
+    * Internal Architecture (#7): Award 6.5-8.5 if descriptive internal links > 10 and <nav> landmark is present, even if BreadcrumbList schema is missing.
+    * Mobile Usability & Viewport (#9): Award 7.0-9.0 if has_viewport is true and most images have alt text; deduct proportionally for missing alt attributes.
+    * Structured Schema (#10): Award 6.0-8.5 if valid Organization/WebSite/WebPage schemas exist across pages_with_schema; deduct for missing FAQPage/BreadcrumbList.
+    * AIO Extractability (#1) & Information Gain (#2): Evaluate across BOTH homepage and site_crawl_summary (avg_word_count, tables, lists across audited pages).
+  - Never return identical placeholder scores across unrelated technical parameters.
   `;
 
   const completion = await createClaudeMessage({
