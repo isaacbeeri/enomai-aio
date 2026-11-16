@@ -2208,6 +2208,321 @@ ${JSON.stringify(unifiedGraph, null, 2)}
               </div>
             </div>
 
+            <div className="glass-panel rounded-2xl p-6 space-y-6">
+              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-slate-200 dark:border-white/10 pb-4">
+                <div>
+                  <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-wide flex items-center gap-2">
+                    <Layers className="w-5 h-5 text-primary" />
+                    Multi-Engine Cross-Validation & Consensus Verification Log
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    {(() => {
+                      const t = result.engine_telemetry || {};
+                      const liveCount = ['gemini', 'openai', 'claude'].filter(k => t[k]?.status === 'live_api').length;
+                      return liveCount > 0
+                        ? `Real-time telemetry across ${liveCount} active foundation AI API(s) and live DOM signal benchmarking. Missing models are omitted from averages.`
+                        : `Signal-grounded DOM heuristic audit. All external AI API statuses and failures are reported candidly below.`;
+                    })()}
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 shrink-0">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Telemetry Verified
+                </span>
+              </div>
+
+              {/* 4 Engine Audit Cards */}
+              {(() => {
+                const cv = result.cross_validation || {};
+                const traits = result.geo_traits || {};
+                const keys = ['technical_accessibility', 'content_snippability', 'semantic_relevance', 'topical_authority', 'brand_mentions'];
+                const traitLabels = {
+                  technical_accessibility: 'Technical Accessibility',
+                  content_snippability: 'Content Snippability',
+                  semantic_relevance: 'Semantic Relevance',
+                  topical_authority: 'Topical Authority',
+                  brand_mentions: 'Brand Mentions & Citations'
+                };
+
+                const telem = result.engine_telemetry || {};
+                const extractReal = (engScores) => {
+                  if (!engScores || typeof engScores !== 'object') return null;
+                  const res = {};
+                  let hasVal = false;
+                  keys.forEach((k) => {
+                    if (typeof engScores[k] === 'number' && !Number.isNaN(engScores[k])) {
+                      res[k] = engScores[k];
+                      hasVal = true;
+                    } else {
+                      res[k] = null;
+                    }
+                  });
+                  return hasVal ? res : null;
+                };
+
+                const avgObj = (engScores) => {
+                  if (!engScores) return null;
+                  const vals = Object.values(engScores).filter((v) => typeof v === 'number');
+                  return vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+                };
+
+                const gScores = extractReal(cv.gemini);
+                const oScores = extractReal(cv.openai);
+                const cScores = extractReal(cv.claude);
+                const copScores = extractReal(cv.bing_copilot || cv.copilot);
+
+                const engines = [
+                  { name: 'Google Gemini', badge: telem.gemini?.model || 'Knowledge Graph & JSON-LD', status: telem.gemini?.status || (gScores ? 'live_api' : 'unavailable'), scores: gScores, color: 'text-blue-500' },
+                  { name: 'OpenAI ChatGPT', badge: telem.openai?.model || 'Snippability & Synthesis', status: telem.openai?.status || (oScores ? 'live_api' : 'unavailable'), scores: oScores, color: 'text-emerald-500' },
+                  { name: 'Anthropic Claude', badge: telem.claude?.model || 'Semantic Hierarchy & Depth', status: telem.claude?.status || (cScores ? 'live_api' : 'unavailable'), scores: cScores, color: 'text-amber-500' },
+                  { name: 'Signal Benchmark', badge: telem.copilot?.model || 'dom-signal-benchmark', status: telem.copilot?.status || (copScores ? 'heuristic_benchmark' : 'unavailable'), scores: copScores, color: 'text-purple-500' }
+                ];
+
+                const engAvgs = [avgObj(gScores), avgObj(oScores), avgObj(cScores), avgObj(copScores)];
+                const validEngAvgs = engAvgs.filter((v) => typeof v === 'number');
+                const overallEngAvg = validEngAvgs.length > 0
+                  ? (validEngAvgs.reduce((a, b) => a + b, 0) / validEngAvgs.length).toFixed(1)
+                  : '—';
+                const liveEngineCount = engines.filter((e) => e.status === 'live_api').length;
+                const activeEngineCount = engines.filter((e) => e.scores !== null).length;
+
+                return (
+                  <div className="space-y-6">
+                    <div className="grid md:grid-cols-4 gap-4 text-xs">
+                      {engines.map((eng, eIdx) => {
+                        const avgNum = avgObj(eng.scores);
+                        const avg = avgNum !== null ? avgNum.toFixed(1) : '—';
+                        const statusLabel = eng.status === 'live_api'
+                          ? 'Live API'
+                          : eng.status === 'heuristic_benchmark'
+                            ? 'DOM Benchmark'
+                            : 'Unavailable';
+                        const statusBadgeCls = eng.status === 'live_api'
+                          ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                          : eng.status === 'heuristic_benchmark'
+                            ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/20'
+                            : 'bg-slate-200/70 dark:bg-slate-800 text-slate-500 border-slate-300 dark:border-white/10';
+                        return (
+                          <div key={eIdx} className="bg-slate-50 dark:bg-slate-900/40 p-4 rounded-xl border border-slate-200 dark:border-white/5 space-y-2.5">
+                            <div className="flex justify-between items-start border-b border-slate-200/60 dark:border-white/5 pb-2 gap-1.5">
+                              <div className="min-w-0">
+                                <div className="font-bold text-slate-900 dark:text-slate-100 truncate">{eng.name}</div>
+                                <div className="text-[10px] text-slate-500 truncate">{eng.badge}</div>
+                              </div>
+                              <span className={`text-xs font-black ${eng.color} bg-white dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-white/5 shrink-0`}>
+                                {avg === '—' ? '—' : `${avg}/10`}
+                              </span>
+                            </div>
+                            <div>
+                              <span className={`inline-block px-2 py-0.5 rounded border text-[9px] font-bold uppercase tracking-wider ${statusBadgeCls}`}>
+                                {statusLabel}
+                              </span>
+                            </div>
+                            <div className="space-y-1.5">
+                              {keys.map(k => (
+                                <div key={k} className="flex justify-between text-slate-600 dark:text-slate-400">
+                                  <span className="truncate pr-2">{traitLabels[k]}</span>
+                                  <span className="font-bold text-slate-900 dark:text-white shrink-0">
+                                    {eng.scores && eng.scores[k] !== null ? `${eng.scores[k]}/10` : '—'}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Mobile Consensus Trait Cards */}
+                    <div className="block md:hidden space-y-2.5">
+                      {keys.map((k) => {
+                        const vals = [gScores?.[k], oScores?.[k], cScores?.[k], copScores?.[k]].filter((v) => typeof v === 'number');
+                        const avgNum = vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+                        const avg = avgNum !== null ? avgNum.toFixed(1) : '—';
+                        const traitScore = typeof traits[k] === 'number' ? traits[k] : (avgNum !== null ? Math.round(avgNum * 10) : null);
+                        return (
+                          <div key={`m-${k}`} className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900/40 p-3 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-xs text-slate-900 dark:text-slate-100">{traitLabels[k]}</span>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <span className="px-2 py-0.5 rounded bg-primary/10 text-primary font-mono text-xs font-bold">{traitScore !== null ? `${traitScore}/100` : '—'}</span>
+                                <span className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">{vals.length}/4 Scored</span>
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                              <div className="flex justify-between rounded bg-slate-50 dark:bg-slate-800/50 px-2 py-1"><span>Gemini</span><span className="font-mono">{gScores && gScores[k] !== null ? gScores[k] : '—'}</span></div>
+                              <div className="flex justify-between rounded bg-slate-50 dark:bg-slate-800/50 px-2 py-1"><span>GPT-4o</span><span className="font-mono">{oScores && oScores[k] !== null ? oScores[k] : '—'}</span></div>
+                              <div className="flex justify-between rounded bg-slate-50 dark:bg-slate-800/50 px-2 py-1"><span>Claude</span><span className="font-mono">{cScores && cScores[k] !== null ? cScores[k] : '—'}</span></div>
+                              <div className="flex justify-between rounded bg-slate-50 dark:bg-slate-800/50 px-2 py-1"><span>Signal Bench</span><span className="font-mono">{copScores && copScores[k] !== null ? copScores[k] : '—'}</span></div>
+                            </div>
+                            <div className="flex items-center justify-between text-[11px] text-slate-500 pt-0.5">
+                              <span>Active Engine Avg</span>
+                              <span className="font-mono font-bold text-primary">{avg}/10</span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                      <div className="rounded-xl border border-primary/30 bg-primary/5 p-3 flex items-center justify-between text-xs font-bold">
+                        <span>Observed Engine Consensus ({liveEngineCount} Live / {activeEngineCount} Active)</span>
+                        <span className="px-2.5 py-1 rounded bg-primary text-white font-mono">
+                          {result.geo_overall_score != null ? `${result.geo_overall_score}/100` : '—'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Desktop Consensus Verification Matrix Table */}
+                    <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-200 dark:border-white/10">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-slate-100 dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-white/10">
+                          <tr>
+                            <th className="p-3">Core GEO Trait</th>
+                            <th className="p-3 text-center">Gemini (/10)</th>
+                            <th className="p-3 text-center">GPT-4o (/10)</th>
+                            <th className="p-3 text-center">Claude (/10)</th>
+                            <th className="p-3 text-center">Signal Bench (/10)</th>
+                            <th className="p-3 text-center">Active Avg (/10)</th>
+                            <th className="p-3 text-center">Trait Score (/100)</th>
+                            <th className="p-3 text-right">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200 dark:divide-white/5 bg-white dark:bg-slate-900/30">
+                          {keys.map(k => {
+                            const vals = [gScores?.[k], oScores?.[k], cScores?.[k], copScores?.[k]].filter((v) => typeof v === 'number');
+                            const avgNum = vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+                            const avg = avgNum !== null ? avgNum.toFixed(1) : '—';
+                            const traitScore = typeof traits[k] === 'number' ? traits[k] : (avgNum !== null ? Math.round(avgNum * 10) : null);
+                            return (
+                              <tr key={k} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors">
+                                <td className="p-3 font-semibold text-slate-900 dark:text-slate-200">
+                                  {traitLabels[k]}
+                                </td>
+                                <td className="p-3 text-center font-mono text-slate-700 dark:text-slate-300">{gScores && gScores[k] !== null ? gScores[k] : '—'}</td>
+                                <td className="p-3 text-center font-mono text-slate-700 dark:text-slate-300">{oScores && oScores[k] !== null ? oScores[k] : '—'}</td>
+                                <td className="p-3 text-center font-mono text-slate-700 dark:text-slate-300">{cScores && cScores[k] !== null ? cScores[k] : '—'}</td>
+                                <td className="p-3 text-center font-mono text-slate-700 dark:text-slate-300">{copScores && copScores[k] !== null ? copScores[k] : '—'}</td>
+                                <td className="p-3 text-center font-mono font-bold text-primary">{avg}</td>
+                                <td className="p-3 text-center font-bold text-slate-900 dark:text-white">
+                                  <span className="px-2 py-0.5 rounded bg-primary/10 text-primary font-mono">{traitScore !== null ? `${traitScore}/100` : '—'}</span>
+                                </td>
+                                <td className="p-3 text-right">
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+                                    <CheckCircle2 className="w-3 h-3" /> {vals.length}/4 Scored
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                        <tfoot className="bg-slate-50 dark:bg-slate-800/40 font-bold border-t border-slate-200 dark:border-white/10 text-slate-900 dark:text-white">
+                          <tr>
+                            <td className="p-3">Observed Engine Consensus</td>
+                            {engAvgs.map((a, idx) => (
+                              <td key={idx} className="p-3 text-center font-mono">
+                                {a !== null ? a.toFixed(1) : '—'}
+                              </td>
+                            ))}
+                            <td className="p-3 text-center font-mono text-primary">
+                              {overallEngAvg}
+                            </td>
+                            <td className="p-3 text-center">
+                              <span className="px-2.5 py-1 rounded bg-primary text-white text-xs font-mono font-bold">
+                                {result.geo_overall_score != null ? `${result.geo_overall_score}/100` : '—'}
+                              </span>
+                            </td>
+                            <td className="p-3 text-right">
+                              <span className="inline-flex items-center gap-1 text-[11px] text-indigo-600 dark:text-indigo-400">
+                                <ShieldCheck className="w-3.5 h-3.5" /> {liveEngineCount} Live API / {activeEngineCount} Active
+                              </span>
+                            </td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+
+                    {/* 10 Google Strength Parameters Multi-Engine Verification Matrix */}
+                    <div className="space-y-2 pt-2">
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
+                          10 Google Strength Parameters • Multi-Engine Verification Matrix
+                        </h4>
+                        <span className="text-[11px] font-bold text-primary">
+                          Google Overall Rating: {result.google_overall_score}/100
+                        </span>
+                      </div>
+                      <div className="block md:hidden space-y-2.5">
+                        {barData.map((param, pIdx) => {
+                          const es = param.engine_scores || {};
+                          return (
+                            <div
+                              key={`m-param-${param.id || pIdx}`}
+                              onClick={() => { setSelectedParamRemedy(param); if (param?.id) setExpandedFullDetails(prev => ({ ...prev, [`aio-param-${param.id}`]: true, [`selected-param-${param.id}`]: true })); }}
+                              className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900/40 p-3 space-y-2 cursor-pointer"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <span className="font-semibold text-xs text-slate-900 dark:text-slate-100 leading-snug">
+                                  {pIdx + 1}. {param.fullName || param.name}
+                                </span>
+                                <span className="shrink-0 px-2 py-0.5 rounded bg-primary/10 text-primary font-mono text-xs font-bold">
+                                  {param.score}/10
+                                </span>
+                              </div>
+                              <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                                <div className="flex justify-between rounded bg-slate-50 dark:bg-slate-800/50 px-2 py-1"><span>Gemini</span><span className="font-mono">{es.gemini != null ? es.gemini : '—'}</span></div>
+                                <div className="flex justify-between rounded bg-slate-50 dark:bg-slate-800/50 px-2 py-1"><span>GPT-4o</span><span className="font-mono">{es.openai != null ? es.openai : '—'}</span></div>
+                                <div className="flex justify-between rounded bg-slate-50 dark:bg-slate-800/50 px-2 py-1"><span>Claude</span><span className="font-mono">{es.claude != null ? es.claude : '—'}</span></div>
+                                <div className="flex justify-between rounded bg-slate-50 dark:bg-slate-800/50 px-2 py-1"><span>Signal Bench</span><span className="font-mono">{es.copilot != null ? es.copilot : '—'}</span></div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                      <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-200 dark:border-white/10">
+                        <table className="w-full text-left text-xs">
+                          <thead className="bg-slate-100 dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-white/10">
+                            <tr>
+                              <th className="p-3">Google Strength Parameter</th>
+                              <th className="p-3 text-center">Gemini (/10)</th>
+                              <th className="p-3 text-center">GPT-4o (/10)</th>
+                              <th className="p-3 text-center">Claude (/10)</th>
+                              <th className="p-3 text-center">Signal Bench (/10)</th>
+                              <th className="p-3 text-center">Verified Score (/10)</th>
+                              <th className="p-3 text-right">Status</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-200 dark:divide-white/5 bg-white dark:bg-slate-900/30">
+                            {barData.map((param, pIdx) => {
+                              const es = param.engine_scores || {};
+                              return (
+                                <tr
+                                  key={param.id || pIdx}
+                                  onClick={() => { setSelectedParamRemedy(param); if (param?.id) setExpandedFullDetails(prev => ({ ...prev, [`aio-param-${param.id}`]: true, [`selected-param-${param.id}`]: true })); }}
+                                  className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors cursor-pointer"
+                                >
+                                  <td className="p-2.5 px-3 font-semibold text-slate-900 dark:text-slate-200">
+                                    {pIdx + 1}. {param.fullName || param.name}
+                                  </td>
+                                  <td className="p-2.5 text-center font-mono text-slate-700 dark:text-slate-300">{es.gemini != null ? es.gemini : '—'}</td>
+                                  <td className="p-2.5 text-center font-mono text-slate-700 dark:text-slate-300">{es.openai != null ? es.openai : '—'}</td>
+                                  <td className="p-2.5 text-center font-mono text-slate-700 dark:text-slate-300">{es.claude != null ? es.claude : '—'}</td>
+                                  <td className="p-2.5 text-center font-mono text-slate-700 dark:text-slate-300">{es.copilot != null ? es.copilot : '—'}</td>
+                                  <td className="p-2.5 text-center font-mono font-bold text-primary">{param.score}/10</td>
+                                  <td className="p-2.5 px-3 text-right">
+                                    <span className={`inline-flex items-center gap-1 text-[11px] font-semibold ${param.score >= 8 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                                      <CheckCircle2 className="w-3 h-3" /> {param.score >= 8 ? 'Optimal' : 'Verified'}
+                                    </span>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+
             {/* Section 2: Top Action Items & Prescribed Remedies */}
             <div className="glass-panel rounded-2xl p-6 space-y-6">
               <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 border-b border-slate-200 dark:border-white/10 pb-4">
@@ -2759,320 +3074,6 @@ ${pillarExamples.slice(0, 3).map((p, i) => `    {
               );
             })()}
 
-            <div className="glass-panel rounded-2xl p-6 space-y-6">
-              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-slate-200 dark:border-white/10 pb-4">
-                <div>
-                  <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-wide flex items-center gap-2">
-                    <Layers className="w-5 h-5 text-primary" />
-                    Multi-Engine Cross-Validation & Consensus Verification Log
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    {(() => {
-                      const t = result.engine_telemetry || {};
-                      const liveCount = ['gemini', 'openai', 'claude'].filter(k => t[k]?.status === 'live_api').length;
-                      return liveCount > 0
-                        ? `Real-time telemetry across ${liveCount} active foundation AI API(s) and live DOM signal benchmarking. Missing models are omitted from averages.`
-                        : `Signal-grounded DOM heuristic audit. All external AI API statuses and failures are reported candidly below.`;
-                    })()}
-                  </p>
-                </div>
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 shrink-0">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  Telemetry Verified
-                </span>
-              </div>
-
-              {/* 4 Engine Audit Cards */}
-              {(() => {
-                const cv = result.cross_validation || {};
-                const traits = result.geo_traits || {};
-                const keys = ['technical_accessibility', 'content_snippability', 'semantic_relevance', 'topical_authority', 'brand_mentions'];
-                const traitLabels = {
-                  technical_accessibility: 'Technical Accessibility',
-                  content_snippability: 'Content Snippability',
-                  semantic_relevance: 'Semantic Relevance',
-                  topical_authority: 'Topical Authority',
-                  brand_mentions: 'Brand Mentions & Citations'
-                };
-
-                const telem = result.engine_telemetry || {};
-                const extractReal = (engScores) => {
-                  if (!engScores || typeof engScores !== 'object') return null;
-                  const res = {};
-                  let hasVal = false;
-                  keys.forEach((k) => {
-                    if (typeof engScores[k] === 'number' && !Number.isNaN(engScores[k])) {
-                      res[k] = engScores[k];
-                      hasVal = true;
-                    } else {
-                      res[k] = null;
-                    }
-                  });
-                  return hasVal ? res : null;
-                };
-
-                const avgObj = (engScores) => {
-                  if (!engScores) return null;
-                  const vals = Object.values(engScores).filter((v) => typeof v === 'number');
-                  return vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
-                };
-
-                const gScores = extractReal(cv.gemini);
-                const oScores = extractReal(cv.openai);
-                const cScores = extractReal(cv.claude);
-                const copScores = extractReal(cv.bing_copilot || cv.copilot);
-
-                const engines = [
-                  { name: 'Google Gemini', badge: telem.gemini?.model || 'Knowledge Graph & JSON-LD', status: telem.gemini?.status || (gScores ? 'live_api' : 'unavailable'), scores: gScores, color: 'text-blue-500' },
-                  { name: 'OpenAI ChatGPT', badge: telem.openai?.model || 'Snippability & Synthesis', status: telem.openai?.status || (oScores ? 'live_api' : 'unavailable'), scores: oScores, color: 'text-emerald-500' },
-                  { name: 'Anthropic Claude', badge: telem.claude?.model || 'Semantic Hierarchy & Depth', status: telem.claude?.status || (cScores ? 'live_api' : 'unavailable'), scores: cScores, color: 'text-amber-500' },
-                  { name: 'Signal Benchmark', badge: telem.copilot?.model || 'dom-signal-benchmark', status: telem.copilot?.status || (copScores ? 'heuristic_benchmark' : 'unavailable'), scores: copScores, color: 'text-purple-500' }
-                ];
-
-                const engAvgs = [avgObj(gScores), avgObj(oScores), avgObj(cScores), avgObj(copScores)];
-                const validEngAvgs = engAvgs.filter((v) => typeof v === 'number');
-                const overallEngAvg = validEngAvgs.length > 0
-                  ? (validEngAvgs.reduce((a, b) => a + b, 0) / validEngAvgs.length).toFixed(1)
-                  : '—';
-                const liveEngineCount = engines.filter((e) => e.status === 'live_api').length;
-                const activeEngineCount = engines.filter((e) => e.scores !== null).length;
-
-                return (
-                  <div className="space-y-6">
-                    <div className="grid md:grid-cols-4 gap-4 text-xs">
-                      {engines.map((eng, eIdx) => {
-                        const avgNum = avgObj(eng.scores);
-                        const avg = avgNum !== null ? avgNum.toFixed(1) : '—';
-                        const statusLabel = eng.status === 'live_api'
-                          ? 'Live API'
-                          : eng.status === 'heuristic_benchmark'
-                            ? 'DOM Benchmark'
-                            : 'Unavailable';
-                        const statusBadgeCls = eng.status === 'live_api'
-                          ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
-                          : eng.status === 'heuristic_benchmark'
-                            ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/20'
-                            : 'bg-slate-200/70 dark:bg-slate-800 text-slate-500 border-slate-300 dark:border-white/10';
-                        return (
-                          <div key={eIdx} className="bg-slate-50 dark:bg-slate-900/40 p-4 rounded-xl border border-slate-200 dark:border-white/5 space-y-2.5">
-                            <div className="flex justify-between items-start border-b border-slate-200/60 dark:border-white/5 pb-2 gap-1.5">
-                              <div className="min-w-0">
-                                <div className="font-bold text-slate-900 dark:text-slate-100 truncate">{eng.name}</div>
-                                <div className="text-[10px] text-slate-500 truncate">{eng.badge}</div>
-                              </div>
-                              <span className={`text-xs font-black ${eng.color} bg-white dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-white/5 shrink-0`}>
-                                {avg === '—' ? '—' : `${avg}/10`}
-                              </span>
-                            </div>
-                            <div>
-                              <span className={`inline-block px-2 py-0.5 rounded border text-[9px] font-bold uppercase tracking-wider ${statusBadgeCls}`}>
-                                {statusLabel}
-                              </span>
-                            </div>
-                            <div className="space-y-1.5">
-                              {keys.map(k => (
-                                <div key={k} className="flex justify-between text-slate-600 dark:text-slate-400">
-                                  <span className="truncate pr-2">{traitLabels[k]}</span>
-                                  <span className="font-bold text-slate-900 dark:text-white shrink-0">
-                                    {eng.scores && eng.scores[k] !== null ? `${eng.scores[k]}/10` : '—'}
-                                  </span>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    {/* Mobile Consensus Trait Cards */}
-                    <div className="block md:hidden space-y-2.5">
-                      {keys.map((k) => {
-                        const vals = [gScores?.[k], oScores?.[k], cScores?.[k], copScores?.[k]].filter((v) => typeof v === 'number');
-                        const avgNum = vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
-                        const avg = avgNum !== null ? avgNum.toFixed(1) : '—';
-                        const traitScore = typeof traits[k] === 'number' ? traits[k] : (avgNum !== null ? Math.round(avgNum * 10) : null);
-                        return (
-                          <div key={`m-${k}`} className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900/40 p-3 space-y-2">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-semibold text-xs text-slate-900 dark:text-slate-100">{traitLabels[k]}</span>
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <span className="px-2 py-0.5 rounded bg-primary/10 text-primary font-mono text-xs font-bold">{traitScore !== null ? `${traitScore}/100` : '—'}</span>
-                                <span className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">{vals.length}/4 Scored</span>
-                              </div>
-                            </div>
-                            <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                              <div className="flex justify-between rounded bg-slate-50 dark:bg-slate-800/50 px-2 py-1"><span>Gemini</span><span className="font-mono">{gScores && gScores[k] !== null ? gScores[k] : '—'}</span></div>
-                              <div className="flex justify-between rounded bg-slate-50 dark:bg-slate-800/50 px-2 py-1"><span>GPT-4o</span><span className="font-mono">{oScores && oScores[k] !== null ? oScores[k] : '—'}</span></div>
-                              <div className="flex justify-between rounded bg-slate-50 dark:bg-slate-800/50 px-2 py-1"><span>Claude</span><span className="font-mono">{cScores && cScores[k] !== null ? cScores[k] : '—'}</span></div>
-                              <div className="flex justify-between rounded bg-slate-50 dark:bg-slate-800/50 px-2 py-1"><span>Signal Bench</span><span className="font-mono">{copScores && copScores[k] !== null ? copScores[k] : '—'}</span></div>
-                            </div>
-                            <div className="flex items-center justify-between text-[11px] text-slate-500 pt-0.5">
-                              <span>Active Engine Avg</span>
-                              <span className="font-mono font-bold text-primary">{avg}/10</span>
-                            </div>
-                          </div>
-                        );
-                      })}
-                      <div className="rounded-xl border border-primary/30 bg-primary/5 p-3 flex items-center justify-between text-xs font-bold">
-                        <span>Observed Engine Consensus ({liveEngineCount} Live / {activeEngineCount} Active)</span>
-                        <span className="px-2.5 py-1 rounded bg-primary text-white font-mono">
-                          {result.geo_overall_score != null ? `${result.geo_overall_score}/100` : '—'}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Desktop Consensus Verification Matrix Table */}
-                    <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-200 dark:border-white/10">
-                      <table className="w-full text-left text-xs">
-                        <thead className="bg-slate-100 dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-white/10">
-                          <tr>
-                            <th className="p-3">Core GEO Trait</th>
-                            <th className="p-3 text-center">Gemini (/10)</th>
-                            <th className="p-3 text-center">GPT-4o (/10)</th>
-                            <th className="p-3 text-center">Claude (/10)</th>
-                            <th className="p-3 text-center">Signal Bench (/10)</th>
-                            <th className="p-3 text-center">Active Avg (/10)</th>
-                            <th className="p-3 text-center">Trait Score (/100)</th>
-                            <th className="p-3 text-right">Status</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-200 dark:divide-white/5 bg-white dark:bg-slate-900/30">
-                          {keys.map(k => {
-                            const vals = [gScores?.[k], oScores?.[k], cScores?.[k], copScores?.[k]].filter((v) => typeof v === 'number');
-                            const avgNum = vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
-                            const avg = avgNum !== null ? avgNum.toFixed(1) : '—';
-                            const traitScore = typeof traits[k] === 'number' ? traits[k] : (avgNum !== null ? Math.round(avgNum * 10) : null);
-                            return (
-                              <tr key={k} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors">
-                                <td className="p-3 font-semibold text-slate-900 dark:text-slate-200">
-                                  {traitLabels[k]}
-                                </td>
-                                <td className="p-3 text-center font-mono text-slate-700 dark:text-slate-300">{gScores && gScores[k] !== null ? gScores[k] : '—'}</td>
-                                <td className="p-3 text-center font-mono text-slate-700 dark:text-slate-300">{oScores && oScores[k] !== null ? oScores[k] : '—'}</td>
-                                <td className="p-3 text-center font-mono text-slate-700 dark:text-slate-300">{cScores && cScores[k] !== null ? cScores[k] : '—'}</td>
-                                <td className="p-3 text-center font-mono text-slate-700 dark:text-slate-300">{copScores && copScores[k] !== null ? copScores[k] : '—'}</td>
-                                <td className="p-3 text-center font-mono font-bold text-primary">{avg}</td>
-                                <td className="p-3 text-center font-bold text-slate-900 dark:text-white">
-                                  <span className="px-2 py-0.5 rounded bg-primary/10 text-primary font-mono">{traitScore !== null ? `${traitScore}/100` : '—'}</span>
-                                </td>
-                                <td className="p-3 text-right">
-                                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
-                                    <CheckCircle2 className="w-3 h-3" /> {vals.length}/4 Scored
-                                  </span>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                        <tfoot className="bg-slate-50 dark:bg-slate-800/40 font-bold border-t border-slate-200 dark:border-white/10 text-slate-900 dark:text-white">
-                          <tr>
-                            <td className="p-3">Observed Engine Consensus</td>
-                            {engAvgs.map((a, idx) => (
-                              <td key={idx} className="p-3 text-center font-mono">
-                                {a !== null ? a.toFixed(1) : '—'}
-                              </td>
-                            ))}
-                            <td className="p-3 text-center font-mono text-primary">
-                              {overallEngAvg}
-                            </td>
-                            <td className="p-3 text-center">
-                              <span className="px-2.5 py-1 rounded bg-primary text-white text-xs font-mono font-bold">
-                                {result.geo_overall_score != null ? `${result.geo_overall_score}/100` : '—'}
-                              </span>
-                            </td>
-                            <td className="p-3 text-right">
-                              <span className="inline-flex items-center gap-1 text-[11px] text-indigo-600 dark:text-indigo-400">
-                                <ShieldCheck className="w-3.5 h-3.5" /> {liveEngineCount} Live API / {activeEngineCount} Active
-                              </span>
-                            </td>
-                          </tr>
-                        </tfoot>
-                      </table>
-                    </div>
-
-                    {/* 10 Google Strength Parameters Multi-Engine Verification Matrix */}
-                    <div className="space-y-2 pt-2">
-                      <div className="flex items-center justify-between">
-                        <h4 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
-                          10 Google Strength Parameters • Multi-Engine Verification Matrix
-                        </h4>
-                        <span className="text-[11px] font-bold text-primary">
-                          Google Overall Rating: {result.google_overall_score}/100
-                        </span>
-                      </div>
-                      <div className="block md:hidden space-y-2.5">
-                        {barData.map((param, pIdx) => {
-                          const es = param.engine_scores || {};
-                          return (
-                            <div
-                              key={`m-param-${param.id || pIdx}`}
-                              onClick={() => { setSelectedParamRemedy(param); if (param?.id) setExpandedFullDetails(prev => ({ ...prev, [`aio-param-${param.id}`]: true, [`selected-param-${param.id}`]: true })); }}
-                              className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900/40 p-3 space-y-2 cursor-pointer"
-                            >
-                              <div className="flex items-start justify-between gap-2">
-                                <span className="font-semibold text-xs text-slate-900 dark:text-slate-100 leading-snug">
-                                  {pIdx + 1}. {param.fullName || param.name}
-                                </span>
-                                <span className="shrink-0 px-2 py-0.5 rounded bg-primary/10 text-primary font-mono text-xs font-bold">
-                                  {param.score}/10
-                                </span>
-                              </div>
-                              <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                                <div className="flex justify-between rounded bg-slate-50 dark:bg-slate-800/50 px-2 py-1"><span>Gemini</span><span className="font-mono">{es.gemini != null ? es.gemini : '—'}</span></div>
-                                <div className="flex justify-between rounded bg-slate-50 dark:bg-slate-800/50 px-2 py-1"><span>GPT-4o</span><span className="font-mono">{es.openai != null ? es.openai : '—'}</span></div>
-                                <div className="flex justify-between rounded bg-slate-50 dark:bg-slate-800/50 px-2 py-1"><span>Claude</span><span className="font-mono">{es.claude != null ? es.claude : '—'}</span></div>
-                                <div className="flex justify-between rounded bg-slate-50 dark:bg-slate-800/50 px-2 py-1"><span>Signal Bench</span><span className="font-mono">{es.copilot != null ? es.copilot : '—'}</span></div>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                      <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-200 dark:border-white/10">
-                        <table className="w-full text-left text-xs">
-                          <thead className="bg-slate-100 dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-white/10">
-                            <tr>
-                              <th className="p-3">Google Strength Parameter</th>
-                              <th className="p-3 text-center">Gemini (/10)</th>
-                              <th className="p-3 text-center">GPT-4o (/10)</th>
-                              <th className="p-3 text-center">Claude (/10)</th>
-                              <th className="p-3 text-center">Signal Bench (/10)</th>
-                              <th className="p-3 text-center">Verified Score (/10)</th>
-                              <th className="p-3 text-right">Status</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-200 dark:divide-white/5 bg-white dark:bg-slate-900/30">
-                            {barData.map((param, pIdx) => {
-                              const es = param.engine_scores || {};
-                              return (
-                                <tr
-                                  key={param.id || pIdx}
-                                  onClick={() => { setSelectedParamRemedy(param); if (param?.id) setExpandedFullDetails(prev => ({ ...prev, [`aio-param-${param.id}`]: true, [`selected-param-${param.id}`]: true })); }}
-                                  className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors cursor-pointer"
-                                >
-                                  <td className="p-2.5 px-3 font-semibold text-slate-900 dark:text-slate-200">
-                                    {pIdx + 1}. {param.fullName || param.name}
-                                  </td>
-                                  <td className="p-2.5 text-center font-mono text-slate-700 dark:text-slate-300">{es.gemini != null ? es.gemini : '—'}</td>
-                                  <td className="p-2.5 text-center font-mono text-slate-700 dark:text-slate-300">{es.openai != null ? es.openai : '—'}</td>
-                                  <td className="p-2.5 text-center font-mono text-slate-700 dark:text-slate-300">{es.claude != null ? es.claude : '—'}</td>
-                                  <td className="p-2.5 text-center font-mono text-slate-700 dark:text-slate-300">{es.copilot != null ? es.copilot : '—'}</td>
-                                  <td className="p-2.5 text-center font-mono font-bold text-primary">{param.score}/10</td>
-                                  <td className="p-2.5 px-3 text-right">
-                                    <span className={`inline-flex items-center gap-1 text-[11px] font-semibold ${param.score >= 8 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
-                                      <CheckCircle2 className="w-3 h-3" /> {param.score >= 8 ? 'Optimal' : 'Verified'}
-                                    </span>
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })()}
-            </div>
 
           </div>
         </div>
