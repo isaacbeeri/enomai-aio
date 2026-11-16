@@ -364,6 +364,8 @@ export const generateGeoJourneyPdf = async ({
     ? `${sitemapDiscovery.sitemap_url} (${sitemapDiscovery.total_urls_discovered} URLs)`
     : 'Not found at standard paths';
 
+  const appendixInconclusiveItems = [];
+
   if (isPlaybook) {
     // --- TECHNICAL PLAYBOOK: BRIEF SUMMARY + ADDITIONAL TECHNICAL DETAILS ONLY (NO EXECUTIVE DUPLICATION) ---
     builder.drawAlertBox({
@@ -753,7 +755,6 @@ export const generateGeoJourneyPdf = async ({
   const resolvedBarParams = Array.isArray(passedBarData) && passedBarData.length > 0
     ? passedBarData
     : googleParams;
-  const appendixInconclusiveItems = [];
   if (isInconclusiveCrawl) {
     appendixInconclusiveItems.push({
       item: 'Static HTML Content Depth',
