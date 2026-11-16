@@ -112,11 +112,13 @@ export default function GEOJourney() {
 
   const { user, setUser, logout } = useAuth();
 
+  const [downloadingTech, setDownloadingTech] = useState(false);
+
   const handleDownloadFullReport = async () => {
     if (!result || downloadingPdf) return;
     setDownloadingPdf(true);
     try {
-      const sharedArgs = {
+      await generateGeoJourneyPdf({
         result,
         url,
         user,
@@ -127,15 +129,42 @@ export default function GEOJourney() {
         internalArchData,
         expandedFullDetails,
         selectedParamRemedy,
-      };
-      await generateGeoJourneyPdf({ ...sharedArgs, reportType: 'executive' });
-      await new Promise((r) => setTimeout(r, 400));
-      await generateGeoJourneyPdf({ ...sharedArgs, reportType: 'playbook' });
+        reportType: 'executive',
+      });
     } catch (err) {
-      console.error('Error generating PDF report:', err);
-      alert('Error generating PDF: ' + err.message);
+      console.error('Error generating Executive Brief PDF:', err);
+      alert('Error generating Executive Brief PDF: ' + err.message);
     } finally {
       setDownloadingPdf(false);
+    }
+  };
+
+  const handleDownloadTechnicalPackage = async () => {
+    if (!result || downloadingTech) return;
+    setDownloadingTech(true);
+    try {
+      await generateGeoJourneyPdf({
+        result,
+        url,
+        user,
+        activeBrand,
+        solutions,
+        actionItems,
+        barData,
+        internalArchData,
+        expandedFullDetails,
+        selectedParamRemedy,
+        reportType: 'playbook',
+      });
+      await new Promise((r) => setTimeout(r, 350));
+      handleExportEvidenceTrail();
+      await new Promise((r) => setTimeout(r, 350));
+      handleGenerateLlmsTxt();
+    } catch (err) {
+      console.error('Error generating Technical Summary package:', err);
+      alert('Error generating Technical Summary: ' + err.message);
+    } finally {
+      setDownloadingTech(false);
     }
   };
 
@@ -1832,21 +1861,15 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                 className="w-full bg-primary hover:bg-primary/95 disabled:opacity-75 disabled:cursor-wait text-white font-bold text-xs py-2.5 rounded-xl shadow-md shadow-primary/15 transition-all flex items-center justify-center gap-1.5"
               >
                 {downloadingPdf ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-                <span>{downloadingPdf ? 'Generating Executive Brief & Playbook...' : 'Download Executive Brief & Playbook (2 PDFs)'}</span>
+                <span>{downloadingPdf ? 'Generating Executive Brief...' : '1. Executive Brief (CMO PDF)'}</span>
               </button>
               <button
-                onClick={handleExportEvidenceTrail}
-                className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs py-2 rounded-xl shadow-sm transition-all flex items-center justify-center gap-1.5"
+                onClick={handleDownloadTechnicalPackage}
+                disabled={downloadingTech}
+                className="w-full bg-slate-800 hover:bg-slate-700 dark:bg-white dark:hover:bg-slate-200 disabled:opacity-75 disabled:cursor-wait text-white dark:text-slate-900 font-bold text-xs py-2.5 rounded-xl shadow-md transition-all flex items-center justify-center gap-1.5"
               >
-                <Download className="w-3.5 h-3.5" />
-                <span>Export Full Evidence Trail (JSON)</span>
-              </button>
-              <button
-                onClick={handleGenerateLlmsTxt}
-                className="w-full bg-slate-800 hover:bg-slate-700 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-900 font-bold text-xs py-2.5 rounded-xl shadow-md transition-all flex items-center justify-center gap-1.5"
-              >
-                <Download className="w-4 h-4" />
-                <span>Download llms.txt (Agent Ready)</span>
+                {downloadingTech ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+                <span>{downloadingTech ? 'Generating Technical Summary...' : '2. Technical Summary (Playbook + Evidence + llms.txt)'}</span>
               </button>
             </div>
           </div>
