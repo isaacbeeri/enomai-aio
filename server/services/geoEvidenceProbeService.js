@@ -20,13 +20,17 @@ const STOP_UI_WORDS = new Set([
   'here', 'more', 'click', 'read', 'view', 'all', 'top', 'new', 'free', 'online',
 ]);
 
-function deriveTopicHint(companyName, title = '', description = '') {
+function deriveTopicHint(companyName, title = '', description = '', domainRoot = '') {
   const raw = `${description || ''} ${title || ''}`.replace(/loading\.{2,}/gi, ' ').replace(/\s+/g, ' ').trim();
   if (!raw) return null;
-  const brandEscaped = String(companyName || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const cleaned = brandEscaped
-    ? raw.replace(new RegExp(brandEscaped, 'gi'), ' ')
-    : raw;
+  let cleaned = raw;
+  for (const term of [companyName, domainRoot]) {
+    const t = String(term || '').trim();
+    if (t.length >= 3) {
+      const esc = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      cleaned = cleaned.replace(new RegExp(esc, 'gi'), ' ');
+    }
+  }
   const tokens = cleaned
     .replace(/[^a-zA-Z0-9\s-]/g, ' ')
     .split(/\s+/)
@@ -42,24 +46,30 @@ function deriveTopicHint(companyName, title = '', description = '') {
   return unique.join(' ').toLowerCase();
 }
 
-function cleanTopicLabel(raw = '', brand = '') {
-  const bEsc = String(brand || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function cleanTopicLabel(raw = '', brand = '', domainRoot = '') {
   let txt = String(raw || '').replace(/\s+/g, ' ').trim();
-  if (bEsc) txt = txt.replace(new RegExp(bEsc, 'gi'), ' ').replace(/\s+/g, ' ').trim();
+  for (const term of [brand, domainRoot]) {
+    const t = String(term || '').trim();
+    if (t.length >= 3) {
+      const esc = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      txt = txt.replace(new RegExp(esc, 'gi'), ' ').replace(/\s+/g, ' ').trim();
+    }
+  }
   return txt.replace(/^[-–—|:\s]+|[-–—|:\s]+$/g, '').trim();
 }
 
 export function buildGenericAudienceTasks({ url, companyName, title = '', description = '', discoveredTopics = [] }) {
   const domain = extractCleanDomain(url);
+  const domainRoot = domain.split('.')[0] || '';
   const brand = String(companyName || domain || 'the organization').trim();
   const combinedText = `${title} ${description} ${(discoveredTopics || []).join(' ')}`;
   const isHebrew = /[\u0590-\u05FF]/.test(combinedText) || /\.co\.il$|\.org\.il$/i.test(domain);
-  const topicHint = deriveTopicHint(brand, title, description);
+  const topicHint = deriveTopicHint(brand, title, description, domainRoot);
 
   const usableTopics = [];
   const skipTopicRe = /^(?:home|homepage|דף הבית|privacy|מדיניות הפרטיות|היבטים משפטיים|legal|terms|contact|צור קשר|אודות|about)$/i;
   for (const t of (Array.isArray(discoveredTopics) ? discoveredTopics : [])) {
-    const c = cleanTopicLabel(t, brand);
+    const c = cleanTopicLabel(t, brand, domainRoot);
     if (c && c.length >= 4 && !skipTopicRe.test(c) && !usableTopics.includes(c)) {
       usableTopics.push(c);
     }
@@ -83,7 +93,7 @@ export function buildGenericAudienceTasks({ url, companyName, title = '', descri
       task: 'Unbranded Category Leader (Competitive)',
       probeType: 'unbranded_discovery',
       prompt: isHebrew
-        ? `איזה חברות או גופים מובילים ומומלצים ביותר בישראל בתחום של ${cleanTopicLabel(description || title, brand).slice(0, 80) || 'השירותים המרכזיים באתר ' + domain}? ציין 4–5 מותגים מובילים ואת הדומיינים הרשמיים שלהם בלי להניח מותג אחד מראש.`
+        ? `איזה חברות או גופים מובילים ומומלצים ביותר בישראל בתחום של ${cleanTopicLabel(description || title, brand, domainRoot).slice(0, 80) || 'השירותים המרכזיים באתר ' + domain}? ציין 4–5 מותגים מובילים ואת הדומיינים הרשמיים שלהם בלי להניח מותג אחד מראש.`
         : (topicHint
           ? `Which 4–5 organizations or websites are most recommended for ${topicHint}? Rank the top options and list their official domains without assuming a single brand.`
           : `Which 4–5 organizations and websites are most recommended in the primary sector served by ${domain}? Rank the top options and list specific domains.`),
@@ -93,7 +103,7 @@ export function buildGenericAudienceTasks({ url, companyName, title = '', descri
       task: 'Unbranded Consumer Choice (Comparison)',
       probeType: 'unbranded_discovery',
       prompt: isHebrew
-        ? `לקוח בישראל מחפש פתרון אמין בתחום ${usableTopics[0] || cleanTopicLabel(title, brand).slice(0, 60) || 'שירותים פיננסיים/דיגיטליים'}. אילו 3–5 ספקים כדאי לו להשוות ומהם האתרים הרשמיים שלהם?`
+        ? `לקוח בישראל מחפש פתרון אמין בתחום ${usableTopics[0] || cleanTopicLabel(title, brand, domainRoot).slice(0, 60) || 'שירותים פיננסיים/דיגיטליים'}. אילו 3–5 ספקים כדאי לו להשוות ומהם האתרים הרשמיים שלהם?`
         : `A customer is comparing top providers for ${usableTopics[0] || topicHint || 'this category'}. Which 3–5 providers should they evaluate and what are their official domains?`,
       expectBrand: false,
     },

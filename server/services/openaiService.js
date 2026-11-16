@@ -2,7 +2,15 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 import { createOpenAIClient } from './aiClients.js';
-import { getCandidateOpenAIModels } from './modelRegistry.js';
+import { getCandidateOpenAIModels, chatCompletionWithOpenAIFallback } from './modelRegistry.js';
+
+async function createDynamicCompletion(openai, params, tier = 'fast') {
+  const { completion, modelUsed } = await chatCompletionWithOpenAIFallback(openai, params, tier);
+  if (completion && !completion.model && modelUsed) {
+    completion.model = modelUsed;
+  }
+  return completion;
+}
 import { geoResponseSchema, googleResponseSchema, qaResponseSchema, normalizeGoogleAuditResult } from './geminiService.js';
 
 const getOpenAI = () => createOpenAIClient(process.env.OPENAI_API_KEY);

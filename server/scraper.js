@@ -102,10 +102,17 @@ function cleanTitleToName(title, hostname) {
     }
   }
 
+  const GENERIC_TITLE_BRAND_RE = /^(?:home|homepage|welcome|index|main|default|portal|official\s+(?:site|website)|דף הבית|ראשי)$/i;
   let t = title.replace(/\s*[|\-·—–].*$/, '').trim();
-  if (!t || t.length > 40 || t.includes(',')) {
-    if (hostRoot) {
-      return hostRoot.charAt(0).toUpperCase() + hostRoot.slice(1);
+  if (GENERIC_TITLE_BRAND_RE.test(t) && parts.length > 1) {
+    const nonGeneric = parts.find(p => !GENERIC_TITLE_BRAND_RE.test(p) && p.length >= 2 && p.length <= 40);
+    if (nonGeneric) t = nonGeneric;
+  }
+  if (!t || GENERIC_TITLE_BRAND_RE.test(t) || t.length > 40 || t.includes(',')) {
+    const cleanParts = bareHost.split('.').filter(Boolean);
+    const chosenRoot = (GENERIC_TITLE_BRAND_RE.test(cleanParts[0] || '') && cleanParts.length >= 2) ? cleanParts[1] : hostRoot;
+    if (chosenRoot) {
+      return chosenRoot.charAt(0).toUpperCase() + chosenRoot.slice(1);
     }
     t = bareHost;
   }
@@ -1172,7 +1179,9 @@ async function _scrapeWebsiteMetaCore(url) {
     };
   }
 
-  const rawBrand = hostname.replace(/^www\./, '').split('.')[0];
+  const hostParts = hostname.replace(/^www\./, '').split('.').filter(Boolean);
+  const GENERIC_SUBDOMAIN_RE = /^(?:home|www|portal|app|shop|store|blog|news|support|help|docs|mail|login)$/i;
+  const rawBrand = (GENERIC_SUBDOMAIN_RE.test(hostParts[0] || '') && hostParts.length >= 2) ? hostParts[1] : (hostParts[0] || '');
   const formattedBrand = rawBrand.charAt(0).toUpperCase() + rawBrand.slice(1);
 
   const result = {
