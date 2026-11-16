@@ -189,9 +189,17 @@ export const generateGeoJourneyPdf = async ({
   const liveEngineCount = liveAiEngines.length;
   const isTrueMultiModel = liveEngineCount >= 2;
 
+  const crawledPagesFromSignals = Array.isArray(liveSignals.crawled_pages) && liveSignals.crawled_pages.length > 0
+    ? liveSignals.crawled_pages
+    : [];
   const sampledPages = Array.isArray(result.sampled_pages) && result.sampled_pages.length > 0
     ? result.sampled_pages
-    : [{ url: canonicalUrl, status: result.meta?.verified_dom_extracted ? '200 OK' : 'Partial', type: 'Homepage' }];
+    : (crawledPagesFromSignals.length > 0
+      ? crawledPagesFromSignals
+      : [{ url: canonicalUrl, status: result.meta?.verified_dom_extracted ? '200 OK' : 'Partial', category: 'homepage' }]);
+  const siteCrawlSummary = liveSignals.site_crawl_summary || null;
+  const robotsPolicy = liveSignals.robots_policy || null;
+  const sitemapDiscovery = liveSignals.sitemap_discovery || null;
   const scopeLabel = sampledPages.length === 1 ? 'Homepage Only (1 URL)' : `${sampledPages.length} Pages Audited`;
 
   const builder = new PdfReportBuilder(fonts, {
@@ -363,7 +371,7 @@ export const generateGeoJourneyPdf = async ({
       : `Scope: ${scopeLabel} | Static HTML | ${promptCount} Prompts`,
     body:
       `${isInconclusiveCrawl ? 'WARNING: Static HTML returned fewer than 50 visible words (likely client-rendered SPA shell); HTML scores are INCONCLUSIVE. ' : ''}${scoreCalcNote} Telemetry: ${engineScopeSummary}. ${provLine}\n` +
-      `NOT TESTED in this run: ${promptCount === 0 ? 'Consumer AI prompts & live citation share (0 prompts run — see Sec. 2), ' : ''}${sampledPages.length === 1 ? 'inner category/article/support pages (homepage only), ' : ''}live CrUX Core Web Vitals (INP/CLS), rendered JS-only DOM, and live web-search grounding.`,
+      `NOT TESTED in this run: ${promptCount === 0 ? 'Consumer AI prompts & live citation share (0 prompts run — see Sec. 2), ' : ''}${sampledPages.length === 1 ? 'inner category/article/support pages (homepage only), ' : ''}live CrUX Core Web Vitals (INP/CLS) and rendered JS-only DOM${evidenceProbes.some(p => p.citation_basis === 'live_web_search') ? '.' : ', and live web-search grounding.'}`,
   });
 
   const mentionCount = evidenceProbes.filter((p) => p.brand_mentioned).length;
@@ -418,28 +426,30 @@ export const generateGeoJourneyPdf = async ({
   );
 
   if (evidenceProbes.length > 0) {
-    const usefulCount = evidenceProbes.filter((p) => p.answer_useful === 'Useful' || p.useful_answer).length;
     const promptedProbes = evidenceProbes.filter((p) => p.probe_type !== 'unbranded_discovery');
     const unbrandedProbes = evidenceProbes.filter((p) => p.probe_type === 'unbranded_discovery');
+    const promptedMentions = promptedProbes.filter((p) => p.brand_mentioned).length;
     const unbrandedCited = unbrandedProbes.filter((p) => p.owned_domain_cited || p.brand_mentioned).length;
+    const liveSearchProbes = evidenceProbes.filter((p) => p.citation_basis === 'live_web_search');
+    const liveSearchCited = liveSearchProbes.filter((p) => p.owned_domain_cited).length;
     builder.drawKpiGrid([
       { label: 'AI Probes Executed', value: `${promptCount}`, sub: `${promptedProbes.length} prompted / ${unbrandedProbes.length} unbranded`, color: builder.brandInkRgb },
-      { label: 'Brand Recall (Prompted)', value: `${Math.round((mentionCount / promptCount) * 100)}%`, sub: `${mentionCount}/${promptCount} named brand`, color: mentionCount > 0 ? [22, 163, 74] : [185, 28, 28] },
-      { label: 'Domain in Output (Parametric)', value: `${Math.round((citedCount / promptCount) * 100)}%`, sub: `${citedCount}/${promptCount} (not web-search citation)`, color: citedCount > 0 ? [22, 163, 74] : [217, 119, 6] },
-      { label: 'Unbranded Discovery', value: unbrandedProbes.length > 0 ? `${unbrandedCited}/${unbrandedProbes.length}` : 'N/A', sub: 'Brand surfaced without naming', color: [37, 99, 235] },
+      { label: 'Prompted Recall', value: promptedProbes.length > 0 ? `${Math.round((promptedMentions / promptedProbes.length) * 100)}%` : 'N/A', sub: `${promptedMentions}/${promptedProbes.length} named brand`, color: promptedMentions > 0 ? [22, 163, 74] : [185, 28, 28] },
+      { label: 'Unbranded Discovery', value: unbrandedProbes.length > 0 ? `${Math.round((unbrandedCited / unbrandedProbes.length) * 100)}%` : 'N/A', sub: `${unbrandedCited}/${unbrandedProbes.length} surfaced without naming`, color: [37, 99, 235] },
+      { label: 'Live Web Citations', value: liveSearchProbes.length > 0 ? `${liveSearchCited}/${liveSearchProbes.length}` : 'Parametric', sub: liveSearchProbes.length > 0 ? 'Google Search Grounding' : 'No live web search in run', color: liveSearchCited > 0 ? [22, 163, 74] : [217, 119, 6] },
     ]);
 
     builder.drawTable({
       columns: [
-        { label: 'Task & Prompt', width: 1.85 },
-        { label: 'Engine / Date', width: 1.1 },
-        { label: 'Brand', width: 0.55, align: 'center' },
-        { label: 'Entity', width: 0.85, align: 'center' },
+        { label: 'Task & Prompt', width: 1.8 },
+        { label: 'Engine / Basis', width: 1.15 },
+        { label: 'Brand', width: 0.5, align: 'center' },
+        { label: 'Entity', width: 0.8, align: 'center' },
         { label: 'Useful', width: 0.65, align: 'center' },
-        { label: 'Output URLs (Parametric)', width: 1.2 },
+        { label: 'Cited Domains', width: 1.3 },
         { label: 'Answer Excerpt', width: 1.5 },
       ],
-      rows: evidenceProbes.slice(0, 12).map((ep) => {
+      rows: evidenceProbes.slice(0, 18).map((ep) => {
         const citedList = Array.isArray(ep.cited_domains) && ep.cited_domains.length > 0
           ? ep.cited_domains.slice(0, 4).join(', ')
           : (Array.isArray(ep.cited_urls) && ep.cited_urls.length > 0 ? ep.cited_urls.slice(0, 2).join(', ') : 'Not observed');
@@ -447,7 +457,7 @@ export const generateGeoJourneyPdf = async ({
         const isMentioned = Boolean(ep.brand_mentioned ?? ep.brand_named);
         return [
           `${ep.audience_task || 'Audience Task'}: ${String(ep.prompt || '').slice(0, 85)}`,
-          `${ep.engine || 'Engine'}\n(${shortDate})`,
+          `${ep.engine || 'Engine'}\n[${ep.citation_basis === 'live_web_search' ? 'Live Web' : 'Parametric'}]`,
           { text: isMentioned ? 'Yes' : 'No', bold: true, color: isMentioned ? [22, 163, 74] : [185, 28, 28] },
           ep.entity_correct || (ep.correct_company ? 'Observed' : 'Not observed'),
           ep.answer_useful || (ep.useful_answer ? 'Useful' : 'Not observed'),
@@ -493,7 +503,7 @@ export const generateGeoJourneyPdf = async ({
     {
       label: 'AIO / Info Gain (HTML)',
       value: isInconclusiveCrawl ? 'Inconclusive' : `${aioScore !== null ? `${aioScore}%` : 'N/A'} / ${infoGainScore !== null ? `${infoGainScore}%` : 'N/A'}`,
-      sub: isInconclusiveCrawl ? 'Static body unread (<50 words)' : 'DOM structure heuristic (1 URL)',
+      sub: isInconclusiveCrawl ? 'Static body unread (<50 words)' : `DOM heuristic (${scopeLabel})`,
       color: isInconclusiveCrawl ? [180, 83, 9] : [37, 99, 235],
     },
   ]);
@@ -549,7 +559,7 @@ export const generateGeoJourneyPdf = async ({
       const statusLabel = status === 'live_api'
         ? 'Live AI API'
         : (status === 'heuristic_benchmark' ? 'Heuristic Benchmark'
-          : (status === 'unavailable' ? `Unavailable (${tel.reason || 'reason not recorded'})` : 'Recorded Audit'));
+          : (status === 'unavailable' ? `Unavailable (${tel.reason || tel.error || 'engine did not respond'})` : 'Recorded Audit'));
       const statusColor = status === 'live_api'
         ? [22, 163, 74]
         : (status === 'unavailable' ? [185, 28, 28] : [217, 119, 6]);
@@ -733,10 +743,10 @@ export const generateGeoJourneyPdf = async ({
       color: [15, 23, 42],
     },
     {
-      label: 'Topics / sameAs',
-      value: `${grounding.knows_about?.length || 0} / ${grounding.same_as_links?.length || 0}`,
-      sub: 'knowsAbout / sameAs links',
-      color: builder.brandInkRgb,
+      label: 'sameAs & Topics',
+      value: `${grounding.same_as_links?.length || 0} Profiles`,
+      sub: `${grounding.knows_about?.length || 0} knowsAbout topics in schema`,
+      color: (grounding.same_as_links?.length || 0) > 0 ? [22, 163, 74] : builder.brandInkRgb,
     },
   ]);
 
@@ -748,13 +758,41 @@ export const generateGeoJourneyPdf = async ({
   const rawTitle = String(liveSignals.title || result.meta?.title || domain).replace(/(?:Loading\.{2,}\s*)+/gi, ' ').replace(/\s+/g, ' ').trim();
   const cleanTitle = rawTitle.length > 95 ? rawTitle.slice(0, 92) + '...' : rawTitle;
 
+  const robotsSummary = robotsPolicy?.found && robotsPolicy.ai_crawlers
+    ? Object.entries(robotsPolicy.ai_crawlers).map(([bot, st]) => `${bot}: ${st}`).join(' | ')
+    : 'robots.txt not fetched or unavailable';
+  const sitemapNote = sitemapDiscovery?.found
+    ? `Sitemap: ${sitemapDiscovery.sitemap_url} (${sitemapDiscovery.total_urls_discovered} URLs discovered)`
+    : 'Sitemap: Not found at standard paths';
+
   builder.drawParagraph(
-    `Audited URL: ${canonicalUrl} (${scopeLabel})\n` +
-    `Title: ${cleanTitle}  |  H1: ${h1Count ?? 'N/A'}  |  H2: ${h2Count ?? 'N/A'}\n` +
+    `Audited Scope: ${canonicalUrl} (${scopeLabel})  |  ${sitemapNote}\n` +
+    `Homepage Title: ${cleanTitle}  |  H1: ${h1Count ?? 'N/A'}  |  H2: ${h2Count ?? 'N/A'}\n` +
     `Detected Schemas: ${(Array.isArray(detectedSchemas) ? detectedSchemas : []).join(', ') || 'None'}\n` +
-    `Control Levers: (1) Owned pages & visible facts (full control); (2) Wikipedia/Wikidata (subject to community editorial rules); (3) AI crawler robots.txt rules (Brand/Legal policy decision — Google AI features use Googlebot + snippet controls, while Google-Extended is a separate AI training control).`,
+    `Observed robots.txt AI-Bot Policy: ${robotsSummary}`,
     { fontSize: 8.8, lineHeight: 13, gapAfter: 8 }
   );
+
+  if (sampledPages.length > 1) {
+    builder.drawTable({
+      columns: [
+        { label: 'Audited Site Page URL', width: 2.9 },
+        { label: 'Category', width: 1.1 },
+        { label: 'Words', width: 0.65, align: 'center' },
+        { label: 'Schemas', width: 0.7, align: 'center' },
+        { label: 'H1', width: 0.5, align: 'center' },
+        { label: 'Missing Alt', width: 0.85, align: 'center' },
+      ],
+      rows: sampledPages.slice(0, 15).map((pg) => [
+        String(pg.url || '').slice(0, 62),
+        String(pg.category || 'page').replace(/_/g, ' '),
+        String(pg.word_count ?? '-'),
+        String(Array.isArray(pg.schemas) ? pg.schemas.length : '-'),
+        pg.has_h1 === true ? 'Yes' : (pg.has_h1 === false ? 'No' : '-'),
+        String(pg.missing_alt_count ?? '-'),
+      ]),
+    });
+  }
 
   // --- 6. INTERNAL ARCHITECTURE & LINK EQUITY ---
   const aioSig = liveSignals.aio_signals || {};

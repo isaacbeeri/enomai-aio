@@ -42,39 +42,86 @@ function deriveTopicHint(companyName, title = '', description = '') {
   return unique.join(' ').toLowerCase();
 }
 
-export function buildGenericAudienceTasks({ url, companyName, title = '', description = '' }) {
+function cleanTopicLabel(raw = '', brand = '') {
+  const bEsc = String(brand || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  let txt = String(raw || '').replace(/\s+/g, ' ').trim();
+  if (bEsc) txt = txt.replace(new RegExp(bEsc, 'gi'), ' ').replace(/\s+/g, ' ').trim();
+  return txt.replace(/^[-–—|:\s]+|[-–—|:\s]+$/g, '').trim();
+}
+
+export function buildGenericAudienceTasks({ url, companyName, title = '', description = '', discoveredTopics = [] }) {
   const domain = extractCleanDomain(url);
   const brand = String(companyName || domain || 'the organization').trim();
+  const combinedText = `${title} ${description} ${(discoveredTopics || []).join(' ')}`;
+  const isHebrew = /[\u0590-\u05FF]/.test(combinedText) || /\.co\.il$|\.org\.il$/i.test(domain);
   const topicHint = deriveTopicHint(brand, title, description);
 
-  return [
+  const usableTopics = [];
+  const skipTopicRe = /^(?:home|homepage|דף הבית|privacy|מדיניות הפרטיות|היבטים משפטיים|legal|terms|contact|צור קשר|אודות|about)$/i;
+  for (const t of (Array.isArray(discoveredTopics) ? discoveredTopics : [])) {
+    const c = cleanTopicLabel(t, brand);
+    if (c && c.length >= 4 && !skipTopicRe.test(c) && !usableTopics.includes(c)) {
+      usableTopics.push(c);
+    }
+    if (usableTopics.length >= 2) break;
+  }
+
+  const tasks = [
     {
-      task: 'Brand Overview (Prompted)',
+      task: 'Brand Overview & Offerings (Prompted)',
       probeType: 'prompted_recall',
-      prompt: `What is ${brand} (${domain}) and what are its primary offerings, content, or services? Cite official sources or domains if known.`,
+      prompt: `What is ${brand} (${domain}) and what are its primary offerings, products, or services? Cite official sources or domains if known.`,
       expectBrand: true,
     },
     {
-      task: 'Trust & Primary Sources (Prompted)',
+      task: 'Trust, Sources & Support (Prompted)',
       probeType: 'prompted_recall',
-      prompt: `Which primary sources, official domains, or knowledge-graph references verify ${brand} (${domain})? List the domains a user should trust.`,
+      prompt: `Which official domains, knowledge-graph references, and verified support channels belong to ${brand} (${domain})? List the domains a customer should trust.`,
       expectBrand: true,
     },
     {
-      task: 'Official Support & Channels (Prompted)',
-      probeType: 'prompted_recall',
-      prompt: `Where can a user find official documentation, support, or verified contact channels for ${brand} (${domain})?`,
-      expectBrand: true,
-    },
-    {
-      task: 'Unbranded Category Discovery',
+      task: 'Unbranded Category Leader (Competitive)',
       probeType: 'unbranded_discovery',
-      prompt: topicHint
-        ? `Which independent or official websites are most authoritative for ${topicHint}? List specific domains without assuming a single brand.`
-        : `Which official organizations and websites are most authoritative in the primary sector served by ${domain}, and why? List specific domains.`,
+      prompt: isHebrew
+        ? `איזה חברות או גופים מובילים ומומלצים ביותר בישראל בתחום של ${cleanTopicLabel(description || title, brand).slice(0, 80) || 'השירותים המרכזיים באתר ' + domain}? ציין 4–5 מותגים מובילים ואת הדומיינים הרשמיים שלהם בלי להניח מותג אחד מראש.`
+        : (topicHint
+          ? `Which 4–5 organizations or websites are most recommended for ${topicHint}? Rank the top options and list their official domains without assuming a single brand.`
+          : `Which 4–5 organizations and websites are most recommended in the primary sector served by ${domain}? Rank the top options and list specific domains.`),
+      expectBrand: false,
+    },
+    {
+      task: 'Unbranded Consumer Choice (Comparison)',
+      probeType: 'unbranded_discovery',
+      prompt: isHebrew
+        ? `לקוח בישראל מחפש פתרון אמין בתחום ${usableTopics[0] || cleanTopicLabel(title, brand).slice(0, 60) || 'שירותים פיננסיים/דיגיטליים'}. אילו 3–5 ספקים כדאי לו להשוות ומהם האתרים הרשמיים שלהם?`
+        : `A customer is comparing top providers for ${usableTopics[0] || topicHint || 'this category'}. Which 3–5 providers should they evaluate and what are their official domains?`,
       expectBrand: false,
     },
   ];
+
+  if (usableTopics[0]) {
+    tasks.push({
+      task: `Product Discovery: ${usableTopics[0].slice(0, 32)}`,
+      probeType: 'unbranded_discovery',
+      prompt: isHebrew
+        ? `מי מציע את הפתרון או השירות הטוב ביותר בישראל עבור "${usableTopics[0]}"? ציין דומיינים רשמיים של מתחרים מובילים.`
+        : `Who offers the best solutions for "${usableTopics[0]}"? List top providers and their official domains.`,
+      expectBrand: false,
+    });
+  }
+
+  if (usableTopics[1]) {
+    tasks.push({
+      task: `Product Discovery: ${usableTopics[1].slice(0, 32)}`,
+      probeType: 'unbranded_discovery',
+      prompt: isHebrew
+        ? `באילו אתרים רשמיים בישראל כדאי לבדוק מידע ותנאים לגבי "${usableTopics[1]}"? ציין 3–5 דומיינים מובילים.`
+        : `Which official websites are most authoritative for "${usableTopics[1]}"? List 3–5 leading domains.`,
+      expectBrand: false,
+    });
+  }
+
+  return tasks;
 }
 
 function extractDomainsFromText(text) {
@@ -110,14 +157,17 @@ function parseJsonProbePayload(rawText) {
   };
 }
 
-function evaluateProbeOutcome({ rawPayload, taskObj, domain, ownedDomains = [], brand, engineLabel, modelId }) {
+function evaluateProbeOutcome({ rawPayload, taskObj, domain, ownedDomains = [], brand, engineLabel, modelId, citationBasis = 'parametric_model_output', groundedUrls = [] }) {
   const parsed = parseJsonProbePayload(rawPayload);
   const answer = String(parsed?.answer_summary || parsed?.answer || rawPayload || '').replace(/\s+/g, ' ').trim();
   const explicitDomains = Array.isArray(parsed?.cited_domains)
     ? parsed.cited_domains.map((d) => String(d || '').toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0].trim()).filter(Boolean)
     : [];
+  const groundedDomains = (Array.isArray(groundedUrls) ? groundedUrls : [])
+    .map((u) => extractCleanDomain(u))
+    .filter(Boolean);
   const textDomains = extractDomainsFromText(answer);
-  const citedDomains = [...new Set([...explicitDomains, ...textDomains])].slice(0, 6);
+  const citedDomains = [...new Set([...groundedDomains, ...explicitDomains, ...textDomains])].slice(0, 8);
 
   const ownedList = [...new Set([domain, ...ownedDomains].map((d) => String(d || '').toLowerCase().replace(/^www\./, '').trim()).filter(Boolean))];
   const lowerAns = answer.toLowerCase();
@@ -138,10 +188,19 @@ function evaluateProbeOutcome({ rawPayload, taskObj, domain, ownedDomains = [], 
     ? (looksRefusal ? 'Partial' : 'Observed')
     : (taskObj.expectBrand ? 'Not observed' : 'N/A (unbranded)');
 
+  const competitorDomains = citedDomains.filter((d) => !ownedList.some((od) => d === od || d.endsWith(`.${od}`) || od.endsWith(`.${d}`)));
+  let recommendationRank = null;
+  if (brandMentioned || ownedDomainCited) {
+    const ownedIdx = citedDomains.findIndex((d) => ownedList.some((od) => d === od || d.endsWith(`.${od}`) || od.endsWith(`.${d}`)));
+    if (ownedIdx >= 0) recommendationRank = ownedIdx + 1;
+    else if (brandLower && lowerAns.indexOf(brandLower) >= 0 && lowerAns.indexOf(brandLower) < Math.max(80, answer.length * 0.35)) recommendationRank = 1;
+    else recommendationRank = 2;
+  }
+
   return {
     audience_task: taskObj.task,
     probe_type: taskObj.probeType || (taskObj.expectBrand ? 'prompted_recall' : 'unbranded_discovery'),
-    citation_basis: 'parametric_model_output',
+    citation_basis: groundedDomains.length > 0 ? 'live_web_search' : citationBasis,
     prompt: taskObj.prompt,
     engine: engineLabel,
     model: modelId || 'unknown',
@@ -151,6 +210,8 @@ function evaluateProbeOutcome({ rawPayload, taskObj, domain, ownedDomains = [], 
     entity_correct: entityCorrect,
     answer_useful: answerUseful,
     cited_domains: citedDomains,
+    competitor_domains: competitorDomains,
+    recommendation_rank: recommendationRank,
     owned_domain_cited: ownedDomainCited,
   };
 }
@@ -162,17 +223,41 @@ async function probeWithGemini(tasks, apiKey) {
   const genAI = new GoogleGenerativeAI(cleanKey);
   const modelId = models[0] || 'gemini-2.5-flash';
   const model = genAI.getGenerativeModel({ model: modelId });
+  const groundedModel = genAI.getGenerativeModel({ model: modelId, tools: [{ googleSearch: {} }] });
 
   const results = await Promise.all(
     tasks.map(async (t) => {
+      const prompt = `${t.prompt}\n\nRespond ONLY in compact JSON: {"answer_summary":"2-3 concise factual sentences","cited_domains":["example.com"]}. If unsure, state what you do not know.`;
+      if (t.probeType === 'unbranded_discovery') {
+        try {
+          const resp = await Promise.race([
+            groundedModel.generateContent(prompt),
+            new Promise((_, rej) => setTimeout(() => rej(new Error('Gemini grounded probe timeout')), 16000)),
+          ]);
+          const text = resp?.response?.text?.() || '';
+          const chunks = resp?.response?.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+          const groundedUrls = chunks.map((c) => c?.web?.uri).filter(Boolean);
+          if (text) {
+            return {
+              taskObj: t,
+              raw: text,
+              modelId,
+              citationBasis: groundedUrls.length > 0 ? 'live_web_search' : 'parametric_model_output',
+              groundedUrls,
+              ok: true,
+            };
+          }
+        } catch (_) {
+          // Fall back to standard Gemini generation if googleSearch tool is unsupported
+        }
+      }
       try {
-        const prompt = `${t.prompt}\n\nRespond ONLY in compact JSON: {"answer_summary":"2 concise factual sentences","cited_domains":["example.com"]}. If unsure, state what you do not know.`;
         const resp = await Promise.race([
           model.generateContent(prompt),
-          new Promise((_, rej) => setTimeout(() => rej(new Error('Gemini probe timeout')), 12000)),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('Gemini probe timeout')), 15000)),
         ]);
         const text = resp?.response?.text?.() || '';
-        return { taskObj: t, raw: text, modelId, ok: true };
+        return { taskObj: t, raw: text, modelId, citationBasis: 'parametric_model_output', groundedUrls: [], ok: true };
       } catch (err) {
         return { taskObj: t, raw: '', modelId, ok: false, error: formatAiError(err) };
       }
@@ -250,6 +335,7 @@ export async function runGeoJourneyEvidenceProbes({
   companyName,
   title = '',
   description = '',
+  discoveredTopics = [],
   geminiKey = process.env.GEMINI_API_KEY,
   openaiKey = process.env.OPENAI_API_KEY,
   anthropicKey = process.env.ANTHROPIC_API_KEY,
@@ -257,7 +343,7 @@ export async function runGeoJourneyEvidenceProbes({
   const domain = extractCleanDomain(url);
   const ownedList = [...new Set([domain, ...ownedDomains].map((d) => extractCleanDomain(d)).filter(Boolean))];
   const brand = String(companyName || domain || '').trim();
-  const tasks = buildGenericAudienceTasks({ url, companyName: brand, title, description });
+  const tasks = buildGenericAudienceTasks({ url, companyName: brand, title, description, discoveredTopics });
 
   const [geminiRaw, openaiRaw, claudeRaw] = await Promise.all([
     geminiKey ? probeWithGemini(tasks, geminiKey) : Promise.resolve([]),
@@ -266,7 +352,7 @@ export async function runGeoJourneyEvidenceProbes({
   ]);
 
   const probes = [
-    ...geminiRaw.map((r) => evaluateProbeOutcome({ rawPayload: r.raw, taskObj: r.taskObj, domain, ownedDomains: ownedList, brand, engineLabel: 'Google Gemini', modelId: r.modelId })),
+    ...geminiRaw.map((r) => evaluateProbeOutcome({ rawPayload: r.raw, taskObj: r.taskObj, domain, ownedDomains: ownedList, brand, engineLabel: 'Google Gemini', modelId: r.modelId, citationBasis: r.citationBasis || 'parametric_model_output', groundedUrls: r.groundedUrls || [] })),
     ...openaiRaw.map((r) => evaluateProbeOutcome({ rawPayload: r.raw, taskObj: r.taskObj, domain, ownedDomains: ownedList, brand, engineLabel: 'OpenAI GPT', modelId: r.modelId })),
     ...claudeRaw.map((r) => evaluateProbeOutcome({ rawPayload: r.raw, taskObj: r.taskObj, domain, ownedDomains: ownedList, brand, engineLabel: 'Anthropic Claude', modelId: r.modelId })),
   ];
@@ -276,6 +362,21 @@ export async function runGeoJourneyEvidenceProbes({
   const brandMentions = probes.filter((p) => p.brand_mentioned).length;
   const ownedCitations = probes.filter((p) => p.owned_domain_cited).length;
   const usefulAnswers = probes.filter((p) => p.answer_useful === 'Useful').length;
+  const unbrandedProbes = probes.filter((p) => p.probe_type === 'unbranded_discovery');
+  const unbrandedHits = unbrandedProbes.filter((p) => p.brand_mentioned || p.owned_domain_cited).length;
+  const liveSearchProbes = probes.filter((p) => p.citation_basis === 'live_web_search');
+  const liveSearchHits = liveSearchProbes.filter((p) => p.owned_domain_cited).length;
+
+  const compCounts = new Map();
+  for (const pr of probes) {
+    for (const cd of (pr.competitor_domains || [])) {
+      compCounts.set(cd, (compCounts.get(cd) || 0) + 1);
+    }
+  }
+  const topCompetitors = [...compCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6)
+    .map(([compDomain, count]) => ({ domain: compDomain, mentions: count }));
 
   return {
     evidence_probes: probes,
@@ -284,6 +385,12 @@ export async function runGeoJourneyEvidenceProbes({
       tasks_count: tasks.length,
       engines_tested: enginesTested,
       owned_domains_checked: ownedList,
+      prompted_count: probes.length - unbrandedProbes.length,
+      unbranded_count: unbrandedProbes.length,
+      unbranded_discovery_rate: unbrandedProbes.length > 0 ? Math.round((unbrandedHits / unbrandedProbes.length) * 100) : null,
+      live_search_probes_count: liveSearchProbes.length,
+      live_search_citation_rate: liveSearchProbes.length > 0 ? Math.round((liveSearchHits / liveSearchProbes.length) * 100) : null,
+      top_competitor_domains: topCompetitors,
       brand_mention_rate: total > 0 ? Math.round((brandMentions / total) * 100) : null,
       owned_citation_rate: total > 0 ? Math.round((ownedCitations / total) * 100) : null,
       useful_answer_rate: total > 0 ? Math.round((usefulAnswers / total) * 100) : null,

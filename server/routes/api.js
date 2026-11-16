@@ -1065,7 +1065,8 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
           return out;
         } catch (e) {
           console.warn('Gemini GEO audit failed:', e.message);
-          engineTelemetry.gemini = { status: 'unavailable', model: 'gemini-2.5-flash', error: formatAiError(e), latency_ms: Date.now() - t0 };
+          const reason = formatAiError(e);
+          engineTelemetry.gemini = { status: 'unavailable', model: 'gemini-2.5-flash', error: reason, reason, latency_ms: Date.now() - t0 };
           return null;
         }
       })(),
@@ -1112,7 +1113,8 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
           return out;
         } catch (e) {
           console.warn('OpenAI cross-audit failed:', e.message);
-          engineTelemetry.openai = { status: 'unavailable', model: 'gpt-4o', error: formatAiError(e), latency_ms: Date.now() - t0 };
+          const reason = formatAiError(e);
+          engineTelemetry.openai = { status: 'unavailable', model: 'gpt-4o', error: reason, reason, latency_ms: Date.now() - t0 };
           return null;
         }
       })(),
@@ -1128,7 +1130,8 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
           return out;
         } catch (e) {
           console.warn('Claude cross-audit failed:', e.message);
-          engineTelemetry.claude = { status: 'unavailable', model: CLAUDE_FALLBACK_MODELS[0], error: formatAiError(e), latency_ms: Date.now() - t0 };
+          const reason = formatAiError(e);
+          engineTelemetry.claude = { status: 'unavailable', model: CLAUDE_FALLBACK_MODELS[0], error: reason, reason, latency_ms: Date.now() - t0 };
           return null;
         }
       })(),
@@ -1144,6 +1147,7 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
         companyName: meta.company_name,
         title: meta.title,
         description: meta.description,
+        discoveredTopics: meta?.live_signals?.site_crawl_summary?.discovered_topics || [],
         geminiKey,
         openaiKey,
         anthropicKey,

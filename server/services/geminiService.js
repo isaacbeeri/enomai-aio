@@ -1008,6 +1008,8 @@ export async function runGeminiGeoAudit(url, companyName, crawlingIssues = [], l
   - Headings: ${JSON.stringify(liveSignals.headings || {})}
   - Semantic Landmarks: ${JSON.stringify(liveSignals.landmarks || {})}
   - Images (Accessibility): ${JSON.stringify(liveSignals.images || {})}
+  - Site-Wide Crawl Summary: ${JSON.stringify(liveSignals.site_crawl_summary || { pages_audited: 1 })}
+  - Robots.txt AI Crawler Policy: ${JSON.stringify(liveSignals.robots_policy || { found: false })}
   - Page Content Snippet: ${liveSignals.content_snippet ? liveSignals.content_snippet.substring(0, 1000) : ''}...
 
   CRITICAL SCHEMA ONTOLOGY & ENTITY GROUNDING RULES:
@@ -1018,7 +1020,19 @@ export async function runGeminiGeoAudit(url, companyName, crawlingIssues = [], l
   5. Do NOT include any fake or unverified URLs from ${url}. ONLY reference working, well-known external URLs (e.g., schema.org, wikidata.org, google documentation) if examples are needed.
   `;
 
-  const result = await generateContentWithGeminiFallback(genAI, config, prompt);
+  let result;
+  try {
+    result = await generateContentWithGeminiFallback(genAI, config, prompt);
+  } catch (schemaErr) {
+    const fallbackConfig = {
+      generationConfig: {
+        temperature: 0.2,
+        maxOutputTokens: 8192,
+        responseMimeType: 'application/json',
+      },
+    };
+    result = await generateContentWithGeminiFallback(genAI, fallbackConfig, prompt + '\nReturn valid JSON with keys: scores (technical_accessibility, content_snippability, semantic_relevance, topical_authority, brand_mentions as 0-10 numbers), summary_insight, overall_recommendations, top_action_items (array), competitive_insights.');
+  }
   const parsed = safeParseJson(result.response.text());
   if (parsed && typeof parsed === 'object' && result.__modelUsed) {
     parsed.__modelUsed = result.__modelUsed;
