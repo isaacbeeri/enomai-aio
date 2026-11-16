@@ -1,5 +1,6 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { cleanApiKey } from './aiClients.js';
+import { getCandidateGeminiModels } from './modelRegistry.js';
 import dotenv from 'dotenv';
 dotenv.config();
 
