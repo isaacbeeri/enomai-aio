@@ -463,7 +463,7 @@ export default function Landing() {
       <div className="absolute top-1/4 left-1/4 w-[400px] h-[400px] bg-primary/10 rounded-full blur-[100px] pointer-events-none" />
       <div className="absolute bottom-1/4 right-1/4 w-[400px] h-[400px] bg-indigo-500/5 rounded-full blur-[100px] pointer-events-none" />
 
-      <div className="w-full max-w-5xl flex flex-col items-center justify-start relative z-10 py-8 gap-8">
+      <main id="main-content" role="main" className="w-full max-w-5xl flex flex-col items-center justify-start relative z-10 py-8 gap-8">
         {/* Centered Single Line Header */}
         <div className="w-full flex flex-col items-center justify-center text-center space-y-4">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary text-xs font-semibold tracking-wide w-fit">
@@ -475,11 +475,11 @@ export default function Landing() {
           </h1>
         </div>
 
-        <main className="w-full grid md:grid-cols-12 gap-8 items-center">
+        <section aria-label="Enomai AIO Overview and Sign In" className="w-full grid md:grid-cols-12 gap-8 items-center">
           <div className="md:col-span-7 flex flex-col justify-center text-left space-y-5">
 
-          <p className="text-slate-600 dark:text-slate-400 text-base md:text-lg max-w-xl font-normal leading-relaxed">
-            Enomai AIO evaluates your brand's presence across the five core GEO traits, simulates model search visibility, and generates factual, optimized Q&As that search engines love to cite. Enomai AIO translates raw LLM citations into direct marketing analytics, safeguarding your competitive Share of Voice inside digital assistant interfaces.
+          <p className="aio-direct-answer text-slate-600 dark:text-slate-400 text-base md:text-lg max-w-xl font-normal leading-relaxed">
+            <strong className="text-slate-900 dark:text-white font-semibold">Enomai AIO is</strong> a specialized Generative Engine Optimization (GEO) audit platform that measures and improves brand visibility across leading AI search engines—analyzing ChatGPT, Gemini, Claude, Perplexity, and Microsoft Copilot for actionable citation, sentiment, and Share of Voice (SOV) insights across five core GEO traits.
           </p>
 
           <div className="flex flex-wrap items-center gap-3">
@@ -971,7 +971,7 @@ export default function Landing() {
             )}
           </div>
         </div>
-      </main>
+      </section>
 
       {/* 2. Interactive Brand GEO Audit Showcase (Full Width) */}
       <div className="w-full max-w-4xl space-y-6 relative z-10 mt-6 animate-fade-in">
@@ -1542,6 +1542,71 @@ export default function Landing() {
         </p>
       </div>
 
+      {/* 5b. Enomai AIO Core Capabilities Matrix (Extractable & Natively Styled) */}
+      <section
+        className="aio-extractable-summary w-full max-w-4xl space-y-4 relative z-10 mt-6"
+        aria-label="Enomai AIO Platform Overview"
+      >
+        <div className="text-center md:text-left">
+          <h2 className="text-xl md:text-2xl font-bold text-slate-800 dark:text-slate-200 tracking-tight">
+            Enomai AIO Core Capabilities
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
+            Structured overview of tracked AI engines, verification signals, and brand outcomes.
+          </p>
+        </div>
+
+        <div className="aio-table-container overflow-x-auto rounded-2xl border border-slate-200 dark:border-white/10 bg-white/90 dark:bg-slate-900/70 shadow-xl backdrop-blur-sm">
+          <table className="aio-feature-matrix w-full text-left text-xs sm:text-sm text-slate-700 dark:text-slate-300 border-collapse">
+            <caption className="sr-only">
+              Enomai AIO Generative Engine Optimization (GEO) Core Capabilities
+            </caption>
+            <thead>
+              <tr className="bg-slate-100/80 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100">
+                <th scope="col" className="px-4 py-3.5 font-semibold">GEO Capability</th>
+                <th scope="col" className="px-4 py-3.5 font-semibold">Tracked AI Engines &amp; Signals</th>
+                <th scope="col" className="px-4 py-3.5 font-semibold">Primary Brand Outcome</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60 font-sans">
+              <tr className="hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors">
+                <td className="px-4 py-3.5 font-semibold text-slate-900 dark:text-white">
+                  Multi-Model AI Verification Audits
+                </td>
+                <td className="px-4 py-3.5">
+                  OpenAI ChatGPT, Google Gemini, Anthropic Claude, Perplexity AI, Microsoft Copilot
+                </td>
+                <td className="px-4 py-3.5">
+                  Real-time baseline of generative footprint and cross-model citation accuracy
+                </td>
+              </tr>
+              <tr className="hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors">
+                <td className="px-4 py-3.5 font-semibold text-slate-900 dark:text-white">
+                  AI Share of Voice (SOV) Tracking
+                </td>
+                <td className="px-4 py-3.5">
+                  Brand mention frequency, sentiment polarity, and competitive comparison scores
+                </td>
+                <td className="px-4 py-3.5">
+                  Data-driven content adjustments that increase recommendation rate in AI answers
+                </td>
+              </tr>
+              <tr className="hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors">
+                <td className="px-4 py-3.5 font-semibold text-slate-900 dark:text-white">
+                  Knowledge Graph &amp; Schema Grounding
+                </td>
+                <td className="px-4 py-3.5">
+                  Schema.org JSON-LD validation, verified FAQPage generation, and entity disambiguation
+                </td>
+                <td className="px-4 py-3.5">
+                  Enhanced RAG extractability and authoritative source selection by LLMs
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
       {/* 6. Compare GEO Platforms - Semantic Comparison Table */}
       <div id="enomai-aio-geo-comparison-table" className="w-full max-w-4xl space-y-4 relative z-10 mt-6 mb-8">
         <div className="text-center md:text-left">
@@ -1619,8 +1684,8 @@ export default function Landing() {
 
       {/* Carousel moved above walkthrough */}
 
-      {/* Closing div for container */}
-      </div>
+      {/* Closing main landmark container */}
+      </main>
 
 
       {/* Glassmorphic Authorization Popups for SSO */}
@@ -1687,7 +1752,7 @@ export default function Landing() {
       )}
 
       {/* Footer */}
-      <footer className="w-full max-w-5xl mt-12 pt-8 pb-4 border-t border-slate-200/50 dark:border-white/5 flex flex-col items-center gap-6 relative z-10">
+      <footer role="contentinfo" className="w-full max-w-5xl mt-12 pt-8 pb-4 border-t border-slate-200/50 dark:border-white/5 flex flex-col items-center gap-6 relative z-10">
         <div className="w-full flex flex-col md:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-2">
             <img src="/logo.png" alt="Logo" className="w-6 h-6 rounded object-contain shrink-0" onError={(e) => { e.currentTarget.style.display = 'none'; }} />

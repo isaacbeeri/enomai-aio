@@ -1,18 +1,4 @@
-User-agent: GPTBot
-Allow: /
-
-User-agent: OAI-SearchBot
-Allow: /
-
-User-agent: ClaudeBot
-Allow: /
-
-User-agent: PerplexityBot
-Allow: /
-
-User-agent: Google-Extended
-Allow: /
-
+# Enomai AIO robots.txt
 User-agent: *
 Allow: /
 Allow: /journey
@@ -24,7 +10,57 @@ Allow: /research/state-of-geo-2024
 Allow: /blog
 Allow: /about
 Allow: /contact
+Allow: /privacy
+Allow: /terms
 Disallow: /admin
 Disallow: /history
+
+# OpenAI Search & ChatGPT Retrieval Agents
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: GPTBot
+Allow: /
+
+# Perplexity AI Real-Time Citation & Indexing Agents
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Perplexity-User
+Allow: /
+
+# Anthropic Claude Retrieval & Model Agents
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: Claude-Web
+Allow: /
+
+User-agent: anthropic-ai
+Allow: /
+
+# Google Search, Gemini Grounding & AdSense Agents
+User-agent: Googlebot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+User-agent: Mediapartners-Google
+Allow: /
+
+# Microsoft Copilot / Bing Indexing
+User-agent: bingbot
+Allow: /
+
+# Apple Intelligence & Siri Grounding
+User-agent: Applebot
+Allow: /
+
+User-agent: Applebot-Extended
+Allow: /
 
 Sitemap: https://enomai.com/sitemap.xml
