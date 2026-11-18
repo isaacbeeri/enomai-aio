@@ -684,10 +684,6 @@ router.post('/journey/preview', async (req, res) => {
   if (!url) return res.status(400).json({ error: 'URL is required' });
 
   try {
-    const userRow = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]);
-    if ((userRow?.tokens_remaining ?? 0) < 1) {
-      return res.status(402).json({ error: 'Insufficient tokens (1 token required for Q&A generation). Please top up your balance.' });
-    }
     let meta;
     try {
       meta = await scrapeWebsiteMeta(url);
@@ -1916,6 +1912,10 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
   if (!url) return res.status(400).json({ error: 'URL is required' });
 
   try {
+    const userRow = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]);
+    if ((userRow?.tokens_remaining ?? 0) < 1 && !req.user.is_premium) {
+      return res.status(402).json({ error: 'Insufficient tokens (1 token required for Q&A generation). Please top up your balance.' });
+    }
     let meta;
     try {
       meta = await scrapeWebsiteMeta(url);
@@ -2286,7 +2286,7 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
     const finalPairs = await Promise.all(insertPromises);
 
     let tokensRemainingAfter = (await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]))?.tokens_remaining;
-    if (finalPairs.length > 0) {
+    if (finalPairs.length > 0 && !req.user.is_premium) {
       const deducted = await deductTokenAtomic(req.user.id);
       if (deducted) {
         const refreshed = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]);
