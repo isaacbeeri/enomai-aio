@@ -541,7 +541,10 @@ export default function Landing() {
                     src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
                       `otpauth://totp/Enomai%20AIO:${encodeURIComponent(email || 'User')}?secret=${mfaSecret}&issuer=Enomai%20AIO&algorithm=SHA1&digits=6&period=30`
                     )}&ecc=M`}
-                    alt="MFA QR Code" 
+                    alt="Enomai AIO Two-Factor Authentication (MFA) Setup QR Code" 
+                    width="160"
+                    height="160"
+                    decoding="async"
                     className="w-40 h-40 object-contain"
                   />
                   <span className="text-[9px] text-slate-500 mt-2 font-bold font-sans">Scan with Microsoft or Google Authenticator</span>
@@ -1033,7 +1036,10 @@ export default function Landing() {
                 <div className="w-16 h-16 rounded-full bg-white dark:bg-slate-900 border border-primary shadow-lg flex items-center justify-center overflow-hidden p-1 z-10">
                   <img 
                     src={showcaseFavicon || '/logo.png'} 
-                    alt="Favicon" 
+                    alt="Enomai AIO - Brand Audit Loading Icon" 
+                    width="48"
+                    height="48"
+                    decoding="async"
                     className="w-12 h-12 object-contain animate-pulse"
                     onError={(e) => { e.currentTarget.src = '/logo.png'; }}
                   />
@@ -1062,7 +1068,10 @@ export default function Landing() {
                   <div className="w-12 h-12 rounded-xl border border-slate-200 dark:border-white/10 p-1.5 bg-white dark:bg-slate-900 flex items-center justify-center shadow-sm">
                     <img 
                       src={showcaseFavicon || '/logo.png'} 
-                      alt={`${showcaseResult.company_name} logo`} 
+                      alt={`${showcaseResult.company_name} - GEO Brand Visibility Logo`} 
+                      width="36"
+                      height="36"
+                      decoding="async"
                       className="w-9 h-9 object-contain"
                       onError={(e) => { e.currentTarget.src = '/logo.png'; }}
                     />
@@ -1090,7 +1099,10 @@ export default function Landing() {
                     <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-14 h-14 rounded-full bg-white dark:bg-slate-900 border border-slate-250 dark:border-white/10 shadow-lg flex items-center justify-center overflow-hidden z-20">
                       <img 
                         src={showcaseFavicon || '/logo.png'} 
-                        alt="Center Logo" 
+                        alt={`${showcaseResult.company_name} - GEO Radar Center Logo`} 
+                        width="40"
+                        height="40"
+                        decoding="async"
                         className="w-10 h-10 object-contain animate-spin"
                         style={{ animationDuration: '10s' }}
                         onError={(e) => { e.currentTarget.src = '/logo.png'; }}
@@ -1283,7 +1295,10 @@ export default function Landing() {
                 {recentAudits[currentAuditIndex].logo_url ? (
                   <img 
                     src={recentAudits[currentAuditIndex].logo_url} 
-                    alt={recentAudits[currentAuditIndex].company_name} 
+                    alt={`${recentAudits[currentAuditIndex].company_name} - Audited Brand Logo`} 
+                    width="48"
+                    height="48"
+                    decoding="async"
                     className="w-12 h-12 object-contain animate-spin" style={{ animationDuration: '8s' }}
                     onError={(e) => {
                       e.currentTarget.style.display = 'none';
@@ -1507,7 +1522,11 @@ export default function Landing() {
               >
                 <img
                   src={slideSrc}
-                  alt={`Slideshow Screen ${idx + 2}`}
+                  alt={`Enomai AIO Platform Preview Screen ${idx + 2} - Generative Engine Optimization Dashboard`}
+                  width="640"
+                  height="400"
+                  loading="lazy"
+                  decoding="async"
                   className="max-w-full max-h-full object-contain rounded-lg"
                 />
               </div>
@@ -1515,18 +1534,21 @@ export default function Landing() {
           </div>
 
           {/* Navigation Indicators */}
-          <div className="flex items-center justify-center gap-2 mt-4">
+          <div className="flex items-center justify-center gap-1 mt-2">
             {[0, 1, 2].map((idx) => (
               <button
                 key={idx}
                 type="button"
+                aria-label={`View platform preview slide ${idx + 1}`}
                 onClick={() => setCurrentSlideIndex(idx)}
-                className={`w-2 h-2 rounded-full transition-all ${
-                  currentSlideIndex === idx ? 'bg-primary w-4' : 'bg-slate-500 hover:bg-slate-400'
-                }`}
-              />
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center"
+              >
+                <span className={`h-2 rounded-full transition-all ${
+                  currentSlideIndex === idx ? 'bg-primary w-4' : 'bg-slate-500 hover:bg-slate-400 w-2'
+                }`} />
+              </button>
             ))}
-        </div>
+          </div>
       </div>
     </div>
 
@@ -1755,13 +1777,13 @@ export default function Landing() {
       <footer role="contentinfo" className="w-full max-w-5xl mt-12 pt-8 pb-4 border-t border-slate-200/50 dark:border-white/5 flex flex-col items-center gap-6 relative z-10">
         <div className="w-full flex flex-col md:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-2">
-            <img src="/logo.png" alt="Logo" className="w-6 h-6 rounded object-contain shrink-0" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+            <img src="/logo.png" alt="Enomai AIO - Generative Engine Optimization Platform Logo" width="24" height="24" loading="lazy" decoding="async" className="w-6 h-6 rounded object-contain shrink-0" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
             <span className="text-xs font-bold text-slate-800 dark:text-slate-200">Enomai AIO</span>
           </div>
 
           {/* Partnership Badge with Tooltip Balloon */}
           <div className="relative group flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-50 dark:bg-white/5 border border-slate-200/50 dark:border-white/5 cursor-pointer transition-colors hover:bg-slate-100 dark:hover:bg-white/10 select-none">
-            <img src="/score-logo.png" alt="Score Logo" className="h-3.5 object-contain" />
+            <img src="/score-logo.png" alt="Score-Worldwide - Enomai AIO Strategic Partner Logo" width="53" height="14" loading="lazy" decoding="async" className="h-3.5 object-contain" />
             <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
               Enomai is a proud partner of{' '}
               <a 
