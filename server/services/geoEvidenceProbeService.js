@@ -257,8 +257,8 @@ async function probeWithGemini(tasks, apiKey) {
               ok: true,
             };
           }
-        } catch (_) {
-          // Fall back to standard Gemini generation if googleSearch tool is unsupported
+        } catch (err) {
+          console.warn(`[geoEvidenceProbeService] Gemini googleSearch grounding fell back to parametric (${modelId}):`, formatAiError(err));
         }
       }
       try {

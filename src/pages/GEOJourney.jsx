@@ -39,6 +39,7 @@ import {
 import { jsPDF } from 'jspdf';
 import CompanyLogo, { OrbitalAnalysisLogo, extractCleanDomain } from '../components/CompanyLogo';
 import { generateGeoJourneyPdf } from '../utils/geoJourneyPdf';
+import { hasHebrewContent } from '../utils/pdfEngine';
 import { appendDownloadTimestamp } from '../utils/pdfEngine';
 
 const getBase64Image = (imgUrl) => {
@@ -113,9 +114,10 @@ export default function GEOJourney() {
   const { user, setUser, logout } = useAuth();
 
   const [downloadingTech, setDownloadingTech] = useState(false);
+  const hasHebrewReport = React.useMemo(() => hasHebrewContent(result), [result]);
 
   const handleDownloadFullReport = async () => {
-    if (!result || downloadingPdf) return;
+    if (!result || downloadingPdf || hasHebrewReport) return;
     setDownloadingPdf(true);
     try {
       await generateGeoJourneyPdf({
@@ -143,20 +145,22 @@ export default function GEOJourney() {
     if (!result || downloadingTech) return;
     setDownloadingTech(true);
     try {
-      await generateGeoJourneyPdf({
-        result,
-        url,
-        user,
-        activeBrand,
-        solutions,
-        actionItems,
-        barData,
-        internalArchData,
-        expandedFullDetails,
-        selectedParamRemedy,
-        reportType: 'playbook',
-      });
-      await new Promise((r) => setTimeout(r, 350));
+      if (!hasHebrewReport) {
+        await generateGeoJourneyPdf({
+          result,
+          url,
+          user,
+          activeBrand,
+          solutions,
+          actionItems,
+          barData,
+          internalArchData,
+          expandedFullDetails,
+          selectedParamRemedy,
+          reportType: 'playbook',
+        });
+        await new Promise((r) => setTimeout(r, 350));
+      }
       handleExportEvidenceTrail();
       await new Promise((r) => setTimeout(r, 350));
       handleGenerateLlmsTxt();
@@ -1863,11 +1867,12 @@ ${JSON.stringify(unifiedGraph, null, 2)}
               </div>
               <button
                 onClick={handleDownloadFullReport}
-                disabled={downloadingPdf}
-                className="w-full bg-primary hover:bg-primary/95 disabled:opacity-75 disabled:cursor-wait text-white font-bold text-xs py-2.5 rounded-xl shadow-md shadow-primary/15 transition-all flex items-center justify-center gap-1.5"
+                disabled={downloadingPdf || hasHebrewReport}
+                title={hasHebrewReport ? 'Hebrew PDF export is temporarily gated while RTL PDF text-layer encoding is upgraded' : 'Download Executive Brief (CMO PDF)'}
+                className="w-full bg-primary hover:bg-primary/95 disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold text-xs py-2.5 rounded-xl shadow-md shadow-primary/15 transition-all flex items-center justify-center gap-1.5"
               >
                 {downloadingPdf ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-                <span>{downloadingPdf ? 'Generating Executive Brief...' : '1. Executive Brief (CMO PDF)'}</span>
+                <span>{hasHebrewReport ? '1. Executive Brief (PDF Gated for Hebrew RTL)' : (downloadingPdf ? 'Generating Executive Brief...' : '1. Executive Brief (CMO PDF)')}</span>
               </button>
               <button
                 onClick={handleDownloadTechnicalPackage}
@@ -1875,8 +1880,13 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                 className="w-full bg-slate-800 hover:bg-slate-700 dark:bg-white dark:hover:bg-slate-200 disabled:opacity-75 disabled:cursor-wait text-white dark:text-slate-900 font-bold text-xs py-2.5 rounded-xl shadow-md transition-all flex items-center justify-center gap-1.5"
               >
                 {downloadingTech ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-                <span>{downloadingTech ? 'Generating Technical Summary...' : '2. Technical Summary (Playbook + Evidence + llms.txt)'}</span>
+                <span>{downloadingTech ? 'Generating Technical Summary...' : (hasHebrewReport ? '2. Technical Data (Evidence JSON + llms.txt)' : '2. Technical Summary (Playbook + Evidence + llms.txt)')}</span>
               </button>
+              {hasHebrewReport && (
+                <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-700 dark:text-amber-300 leading-relaxed">
+                  Hebrew PDF export is temporarily gated while RTL PDF text-layer encoding is upgraded. All Hebrew insights remain available on-screen and via Evidence JSON / llms.txt.
+                </div>
+              )}
             </div>
           </div>
 
@@ -2293,7 +2303,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                         const avgNum = avgObj(eng.scores);
                         const avg = avgNum !== null ? avgNum.toFixed(1) : '—';
                         const statusLabel = eng.status === 'live_api'
-                          ? 'Live API'
+                          ? 'Live Model API (Parametric)'
                           : eng.status === 'heuristic_benchmark'
                             ? 'DOM Benchmark'
                             : 'Unavailable';
@@ -2431,7 +2441,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                             </td>
                             <td className="p-3 text-right">
                               <span className="inline-flex items-center gap-1 text-[11px] text-indigo-600 dark:text-indigo-400">
-                                <ShieldCheck className="w-3.5 h-3.5" /> {liveEngineCount} Live API / {activeEngineCount} Active
+                                <ShieldCheck className="w-3.5 h-3.5" /> {liveEngineCount} Live Model API (Parametric) / {activeEngineCount} Active
                               </span>
                             </td>
                           </tr>

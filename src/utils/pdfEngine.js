@@ -178,6 +178,31 @@ export function containsHebrew(text) {
   return /[\u0590-\u05FF]/.test(String(text || ''));
 }
 
+export function hasHebrewContent(value) {
+  const visited = new Set();
+  let steps = 0;
+  const walk = (node, depth) => {
+    if (node == null || depth > 6 || steps > 600) return false;
+    steps += 1;
+    if (typeof node === 'string') return containsHebrew(node);
+    if (typeof node !== 'object') return false;
+    if (visited.has(node)) return false;
+    visited.add(node);
+    if (Array.isArray(node)) {
+      for (let i = 0; i < node.length && i < 100; i += 1) {
+        if (walk(node[i], depth + 1)) return true;
+      }
+      return false;
+    }
+    const vals = Object.values(node);
+    for (let i = 0; i < vals.length && i < 80; i += 1) {
+      if (walk(vals[i], depth + 1)) return true;
+    }
+    return false;
+  };
+  return walk(value, 0);
+}
+
 export function detectTextDirection(text, forcedDir = 'auto') {
   if (forcedDir === 'rtl' || forcedDir === 'ltr') return forcedDir;
   const s = String(text || '').trim();
