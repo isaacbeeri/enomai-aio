@@ -10,7 +10,7 @@ export default function Footer() {
         {/* Col 1: Brand Info */}
         <div className="space-y-3">
           <div className="flex items-center gap-2">
-            <img src="/logo.png" alt="Enomai Logo" className="w-6 h-6 object-contain rounded" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+            <img src="/logo.png" alt="Enomai AIO - Generative Engine Optimization Platform Logo" width="24" height="24" loading="lazy" decoding="async" className="w-6 h-6 object-contain rounded" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
             <span className="font-extrabold text-white text-sm tracking-tight">Enomai AIO</span>
           </div>
           <p className="text-slate-400 leading-relaxed">

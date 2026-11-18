@@ -130,13 +130,13 @@ export default function Home() {
       {/* Footer */}
       <footer role="contentinfo" className="w-full mt-12 pt-8 pb-4 border-t border-slate-200/50 dark:border-white/5 flex flex-col md:flex-row items-center justify-between gap-4 relative z-10">
         <div className="flex items-center gap-2">
-          <img src="/logo.png" alt="Logo" className="w-6 h-6 rounded object-contain shrink-0" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+          <img src="/logo.png" alt="Enomai AIO - Generative Engine Optimization Platform Logo" width="24" height="24" loading="lazy" decoding="async" className="w-6 h-6 rounded object-contain shrink-0" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
           <span className="text-xs font-bold text-slate-800 dark:text-slate-200">Enomai AIO</span>
         </div>
 
         {/* Partnership Badge with Tooltip Balloon */}
         <div className="relative group flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-50 dark:bg-white/5 border border-slate-200/50 dark:border-white/5 cursor-pointer transition-colors hover:bg-slate-100 dark:hover:bg-white/10 select-none">
-          <img src="/score-logo.png" alt="Score Logo" className="h-3.5 object-contain" />
+          <img src="/score-logo.png" alt="Score-Worldwide - Enomai AIO Strategic Partner Logo" width="53" height="14" loading="lazy" decoding="async" className="h-3.5 object-contain" />
           <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
             Enomai is a proud partner of{' '}
             <a 

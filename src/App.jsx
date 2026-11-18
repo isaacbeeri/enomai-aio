@@ -170,7 +170,11 @@ function AuthenticatedLayout({ children }) {
             ) : (
               <img 
                 src="/logo.png" 
-                alt="Enomai Logo" 
+                alt="Enomai AIO - Generative Engine Optimization (GEO) & AI Search Visibility Platform" 
+                width="32"
+                height="32"
+                loading="eager"
+                decoding="async"
                 className="w-8 h-8 rounded-lg object-contain shrink-0"
                 onError={(e) => { e.currentTarget.style.display = 'none'; }}
               />
@@ -310,7 +314,11 @@ function AuthenticatedLayout({ children }) {
 
           <img 
             src="/logo.png" 
-            alt="Logo" 
+            alt="Enomai AIO - Generative Engine Optimization Platform Logo" 
+            width="32"
+            height="32"
+            loading="eager"
+            decoding="async"
             className="w-8 h-8 rounded-lg object-contain shrink-0" 
             onError={(e) => { e.currentTarget.style.display = 'none'; }}
           />
@@ -333,7 +341,11 @@ function UnauthenticatedLayout({ children }) {
         <Link to="/" className="flex items-center gap-3" aria-label="Enomai AIO Home">
           <img 
             src="/logo.png" 
-            alt="Logo" 
+            alt="Enomai AIO - Generative Engine Optimization Platform Logo" 
+            width="32"
+            height="32"
+            loading="eager"
+            decoding="async"
             className="w-8 h-8 rounded-lg object-contain shrink-0" 
             onError={(e) => { e.currentTarget.style.display = 'none'; }}
           />
