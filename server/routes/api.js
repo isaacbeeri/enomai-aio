@@ -9,7 +9,7 @@ import { runGeminiGeoAudit, runGeminiGoogleAudit, normalizeGoogleAuditResult, CA
   probeRealEngineReferral, resolveBrandProfileContext, resolveSafeSchemaOrgType } from '../services/geminiService.js';
 import { runOpenAIGeoAudit, runOpenAIGoogleAudit, runOpenAICrossEngineAudit, validateQAPair, checkOpenAIEngineReferral, generateOpenAIActionSolution } from '../services/openaiService.js';
 import { generateMultiEngineQA, isProviderCreditOrAuthError } from '../services/qaService.js';
-import { runClaudeGeoAudit, runClaudeGoogleAudit, CLAUDE_FALLBACK_MODELS, createClaudeMessage } from '../services/claudeService.js';
+import { runClaudeGeoAudit, runClaudeGoogleAudit, CLAUDE_FALLBACK_MODELS, createClaudeMessage, validateClaudeQAPair } from '../services/claudeService.js';
 import { fetchSearchSnippet, simulateEngineSearch } from '../services/searchService.js';
 import { logUserAction } from '../services/auditService.js';
 import { generateMfaSecret, verifyTotp, buildOtpAuthUrl } from '../services/mfaService.js';
@@ -684,6 +684,10 @@ router.post('/journey/preview', async (req, res) => {
   if (!url) return res.status(400).json({ error: 'URL is required' });
 
   try {
+    const userRow = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]);
+    if ((userRow?.tokens_remaining ?? 0) < 1) {
+      return res.status(402).json({ error: 'Insufficient tokens (1 token required for Q&A generation). Please top up your balance.' });
+    }
     let meta;
     try {
       meta = await scrapeWebsiteMeta(url);
@@ -2150,6 +2154,7 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
       return ranked.slice(0, 6).map(({ ps }) => `[${ps.url}]: ${ps.text}`).join(' | ');
     };
     const referralStartTime = Date.now();
+    const validationErrors = [];
 
     const validationResults = await mapWithConcurrency(deduplicatedPairs, 6, async (pair, idx) => {
       let validation = null;
@@ -2162,6 +2167,8 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
         try {
           validation = await validateQAPair(url, meta.company_name, pair.question, pair.answer, evPayload);
         } catch (e) {
+          console.warn('[qa/generate] OpenAI validation error:', formatAiError(e));
+          validationErrors.push(`openai: ${formatAiError(e)}`);
           if (isProviderCreditOrAuthError(e)) skippedProviders.add('openai');
         }
       }
@@ -2169,7 +2176,18 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
         try {
           validation = await validateGeminiQAPair(url, meta.company_name, pair.question, pair.answer, evPayload);
         } catch (e) {
+          console.warn('[qa/generate] Gemini validation error:', formatAiError(e));
+          validationErrors.push(`gemini: ${formatAiError(e)}`);
           if (isProviderCreditOrAuthError(e)) skippedProviders.add('gemini');
+        }
+      }
+      if (!validation && cleanEnvKey('ANTHROPIC_API_KEY') && !skippedProviders.has('claude')) {
+        try {
+          validation = await validateClaudeQAPair(url, meta.company_name, pair.question, pair.answer, evPayload);
+        } catch (e) {
+          console.warn('[qa/generate] Claude validation error:', formatAiError(e));
+          validationErrors.push(`claude: ${formatAiError(e)}`);
+          if (isProviderCreditOrAuthError(e)) skippedProviders.add('claude');
         }
       }
 
@@ -2267,9 +2285,19 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
 
     const finalPairs = await Promise.all(insertPromises);
 
+    let tokensRemainingAfter = (await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]))?.tokens_remaining;
+    if (finalPairs.length > 0) {
+      const deducted = await deductTokenAtomic(req.user.id);
+      if (deducted) {
+        const refreshed = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]);
+        tokensRemainingAfter = refreshed?.tokens_remaining;
+      }
+    }
+
     await logUserAction(req.user.id, req.user.email, 'QA_GENERATE', {
       website_url: url,
-      count: finalPairs.length
+      count: finalPairs.length,
+      tokens_charged: finalPairs.length > 0 ? 1 : 0
     });
 
     const verifiedCount = finalPairs.filter(fp => fp.validated).length;
@@ -2288,7 +2316,9 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
       shortfall_reason: shortfallReason,
       deduplicated_count: droppedCount,
       skipped_target_questions: skippedTargetQuestions,
-      providers_used: Array.from(usedProviders).filter(Boolean)
+      providers_used: Array.from(usedProviders).filter(Boolean),
+      tokens_remaining: tokensRemainingAfter,
+      validation_unavailable_reason: verifiedCount === 0 && validationErrors.length > 0 ? validationErrors[0] : null
     });
 
   } catch (err) {

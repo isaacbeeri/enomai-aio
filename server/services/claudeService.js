@@ -305,3 +305,26 @@ export async function generateClaudeQA(url, companyName, numQuestions, focusArea
   if (completion.__modelUsed) pairs.__modelUsed = completion.__modelUsed;
   return pairs;
 }
+
+
+export async function validateClaudeQAPair(url, companyName, question, answer, evidence = {}) {
+  const evidenceBlock = evidence?.sourceQuote
+    ? `\n  VERIFIED CRAWLED PASSAGE (${evidence.sourceUrl || url}):\n  "${evidence.sourceQuote}"\n  Cross-Lingual Rule: The Q&A may be localized/translated while the crawled quote is in its original language. Set is_valid=true and sources_found=true if the answer accurately conveys the facts in the crawled passage for "${companyName}" without invented numbers or competitor confusion.`
+    : (evidence?.evidenceDigest ? `\n  CRAWLED SITE CONTEXT:\n  ${String(evidence.evidenceDigest).slice(0, 1200)}` : '');
+
+  const prompt = `Validate this Q&A about the company "${companyName}" at website ${url}.
+  Evaluate whether the question is clear and the answer is factual, specific, and grounded in this brand and domain.${evidenceBlock}
+
+  Question: ${question}
+  Answer: ${answer}`;
+
+  const completion = await createClaudeMessage({
+    model: CLAUDE_FALLBACK_MODELS[0],
+    max_tokens: 600,
+    system: 'You are an expert Q&A validator. Return ONLY a raw JSON object (no markdown formatting) with keys: is_valid (boolean), reasoning (string), sources_found (boolean), domain_match (boolean), company_match (boolean).',
+    messages: [{ role: 'user', content: prompt }],
+    temperature: 0.1
+  });
+
+  return parseClaudeJson(completion.content[0].text);
+}

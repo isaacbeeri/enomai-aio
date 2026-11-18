@@ -524,7 +524,7 @@ export const generateGeoJourneyPdf = async ({
   // --- 2. REAL AI ANSWER & CITATION EVIDENCE ---
   builder.drawSectionHeader(
     '2. AI Model Answer & Recall Evidence (Prompted vs. Unbranded)',
-    `Parametric model responses (not live web-search citations) | Owned domains checked: ${ownedChecked.join(', ')}`
+    `Parametric AI Brand Memory (model training recall — no live web search in run) | Owned domains checked: ${ownedChecked.join(', ')}`
   );
 
   if (evidenceProbes.length > 0) {
@@ -538,14 +538,14 @@ export const generateGeoJourneyPdf = async ({
       { label: 'AI Probes Executed', value: `${promptCount}`, sub: `${promptedProbes.length} prompted / ${unbrandedProbes.length} unbranded`, color: builder.brandInkRgb },
       { label: 'Prompted Recall', value: promptedProbes.length > 0 ? `${Math.round((promptedMentions / promptedProbes.length) * 100)}%` : 'N/A', sub: `${promptedMentions}/${promptedProbes.length} named brand`, color: promptedMentions > 0 ? [22, 163, 74] : [185, 28, 28] },
       { label: 'Unbranded Discovery', value: unbrandedProbes.length > 0 ? `${Math.round((unbrandedCited / unbrandedProbes.length) * 100)}%` : 'N/A', sub: `${unbrandedCited}/${unbrandedProbes.length} surfaced without naming`, color: [37, 99, 235] },
-      { label: 'Live Web Citations', value: liveSearchProbes.length > 0 ? `${liveSearchCited}/${liveSearchProbes.length}` : 'Parametric', sub: liveSearchProbes.length > 0 ? 'Google Search Grounding' : 'No live web search in run', color: liveSearchCited > 0 ? [22, 163, 74] : [217, 119, 6] },
+      { label: 'Live Web Citations', value: liveSearchProbes.length > 0 ? `${liveSearchCited}/${liveSearchProbes.length}` : 'Parametric', sub: liveSearchProbes.length > 0 ? 'Google Search Grounding' : 'AI Brand Memory (no live web search)', color: liveSearchCited > 0 ? [22, 163, 74] : [217, 119, 6] },
     ]);
 
     builder.drawTable({
       columns: [
-        { label: 'Task & Prompt', width: 1.8 },
+        { label: 'Task & Prompt', width: 1.65 },
         { label: 'Engine / Basis', width: 1.15 },
-        { label: 'Brand', width: 0.5, align: 'center' },
+        { label: 'Brand / Domain', width: 0.65, align: 'center' },
         { label: 'Entity', width: 0.8, align: 'center' },
         { label: 'Useful', width: 0.65, align: 'center' },
         { label: 'Cited Domains', width: 1.3 },
@@ -557,10 +557,13 @@ export const generateGeoJourneyPdf = async ({
           : (Array.isArray(ep.cited_urls) && ep.cited_urls.length > 0 ? ep.cited_urls.slice(0, 2).join(', ') : 'Not observed');
         const shortDate = ep.tested_at ? String(ep.tested_at).slice(0, 10) : (ep.probed_at || timestamp);
         const isMentioned = Boolean(ep.brand_mentioned ?? ep.brand_named);
+        const isDomainCited = Boolean(ep.owned_domain_cited);
+        const hitLabel = isMentioned ? 'Yes' : (isDomainCited ? 'Yes (Domain)' : 'No');
+        const isHit = isMentioned || isDomainCited;
         return [
           `${ep.audience_task || 'Audience Task'}: ${String(ep.prompt || '').slice(0, 85)}`,
           `${ep.engine || 'Engine'}\n[${ep.citation_basis === 'live_web_search' ? 'Live Web' : 'Parametric'}]`,
-          { text: isMentioned ? 'Yes' : 'No', bold: true, color: isMentioned ? [22, 163, 74] : [185, 28, 28] },
+          { text: hitLabel, bold: true, color: isHit ? [22, 163, 74] : [185, 28, 28] },
           ep.entity_correct || (ep.correct_company ? 'Observed' : 'Not observed'),
           ep.answer_useful || (ep.useful_answer ? 'Useful' : 'Not observed'),
           citedList,
@@ -659,7 +662,7 @@ export const generateGeoJourneyPdf = async ({
 
       const status = tel.status || (scoresObj ? 'legacy_or_heuristic' : 'unavailable');
       const statusLabel = status === 'live_api'
-        ? 'Live AI API'
+        ? 'Live Model API (Parametric)'
         : (status === 'heuristic_benchmark' ? 'Heuristic Benchmark'
           : (status === 'unavailable' ? `Unavailable (${tel.reason || tel.error || 'engine did not respond'})` : 'Recorded Audit'));
       const statusColor = status === 'live_api'

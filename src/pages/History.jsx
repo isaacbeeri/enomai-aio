@@ -24,6 +24,7 @@ import { useAuth } from '../App';
 import CompanyLogo, { extractCleanDomain } from '../components/CompanyLogo';
 import { generateBrandSafetyPdf } from '../utils/brandSafetyPdf';
 import { generateGeoJourneyPdf } from '../utils/geoJourneyPdf';
+import { hasHebrewContent } from '../utils/pdfEngine';
 import { generateQaCompliancePdf } from '../utils/qaCompliancePdf';
 
 export default function HistoryPage() {
@@ -425,16 +426,20 @@ export default function HistoryPage() {
                         {hasJourneyData(activeAudit) ? `${activeAudit.geo_overall_score}/100` : 'N/A'}
                       </span>
                     </div>
-                    {hasJourneyData(activeAudit) && (
-                      <button
-                        onClick={() => handleDownloadHistoryJourneyPdf(activeAudit)}
-                        disabled={downloadingPdf}
-                        className="px-3.5 py-2 rounded-xl bg-primary hover:bg-primary/90 text-white font-bold text-xs transition-all shadow-md flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
-                      >
-                        {downloadingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-                        <span>Download Report (PDF)</span>
-                      </button>
-                    )}
+                    {hasJourneyData(activeAudit) && (() => {
+                      const auditHasHebrew = hasHebrewContent(activeAudit);
+                      return (
+                        <button
+                          onClick={() => !auditHasHebrew && handleDownloadHistoryJourneyPdf(activeAudit)}
+                          disabled={downloadingPdf || auditHasHebrew}
+                          title={auditHasHebrew ? 'Hebrew PDF export is temporarily gated while RTL PDF text-layer encoding is upgraded' : 'Download Report (PDF)'}
+                          className="px-3.5 py-2 rounded-xl bg-primary hover:bg-primary/90 text-white font-bold text-xs transition-all shadow-md flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                        >
+                          {downloadingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                          <span>{auditHasHebrew ? 'PDF Gated (Hebrew RTL)' : 'Download Report (PDF)'}</span>
+                        </button>
+                      );
+                    })()}
                   </div>
 
                   {!hasJourneyData(activeAudit) && (
@@ -535,7 +540,7 @@ export default function HistoryPage() {
                         const telem = activeAudit.engine_telemetry || {};
                         const liveCount = Object.values(telem).filter((t) => t?.status === 'live_api').length;
                         const benchCount = Object.values(telem).filter((t) => t?.status === 'heuristic_benchmark').length;
-                        const label = liveCount > 0 ? `${liveCount} Live API${benchCount ? ` + ${benchCount} Benchmark` : ''}` : 'Engine Telemetry';
+                        const label = liveCount > 0 ? `${liveCount} Live Model API${benchCount ? ` + ${benchCount} Benchmark` : ''}` : 'Engine Telemetry';
                         return (
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-500/10 px-2 py-0.5 rounded-full border border-indigo-500/20">
                             <CheckCircle2 className="w-3 h-3" /> {label}
@@ -586,7 +591,7 @@ export default function HistoryPage() {
                               const vals = eng.scores ? Object.values(eng.scores).filter((v) => typeof v === 'number') : [];
                               const avg = vals.length > 0 ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : '—';
                               const statusTag = eng.telemetry?.status === 'live_api'
-                                ? 'Live API'
+                                ? 'Live Model API (Parametric)'
                                 : eng.telemetry?.status === 'heuristic_benchmark'
                                   ? 'DOM Bench'
                                   : (eng.scores ? 'Recorded' : 'Unavailable');
