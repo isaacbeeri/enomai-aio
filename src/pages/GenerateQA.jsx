@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuth, useBrandTheme } from '../App';
 import { generateQaCompliancePdf } from '../utils/qaCompliancePdf';
 import { hasHebrewContent } from '../utils/pdfEngine';
+import { triggerBlobDownload } from '../utils/downloadHelper';
 import { classifyQaItem, buildAndValidateFaqJsonLd } from '../utils/qaAuditAnalyzer';
 import { 
   BrainCircuit, 
@@ -41,6 +42,7 @@ export default function GenerateQA() {
   const isPremium = user?.is_premium === 1;
   const maxQuestions = isPremium ? 50 : 30;
 
+  const inFlightRef = useRef(false);
   const [url, setUrl] = useState('');
   const [targetLogo, setTargetLogo] = useState('');
   const [companyName, setCompanyName] = useState('');
@@ -209,7 +211,11 @@ export default function GenerateQA() {
 
   const handleGenerate = async (e) => {
     e.preventDefault();
-    if (!url) return;
+    if (!url || inFlightRef.current || loading) return;
+    inFlightRef.current = true;
+    const idempotencyKey = (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
+      ? crypto.randomUUID()
+      : `qa-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
     setLoading(true);
     setQas([]);
@@ -249,7 +255,8 @@ export default function GenerateQA() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
+          'Authorization': `Bearer ${token}`,
+          'X-Idempotency-Key': idempotencyKey
         },
         body: JSON.stringify({
           url,
@@ -297,6 +304,7 @@ export default function GenerateQA() {
     } catch (err) {
       setError(err.message);
     } finally {
+      inFlightRef.current = false;
       setLoading(false);
     }
   };
@@ -371,23 +379,13 @@ export default function GenerateQA() {
     }
 
     const blob = new Blob([schemaCheck.jsonString], { type: 'application/json' });
-    const blobUrl = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = blobUrl;
-    a.download = getExportFileName('json');
-    a.click();
-    URL.revokeObjectURL(blobUrl);
+    triggerBlobDownload(blob, getExportFileName('json'));
   };
 
   const handleExportText = () => {
     const content = qas.map((q, idx) => `Q${idx+1}: ${q.question}\nA${idx+1}: ${q.answer}\n`).join('\n---\n\n');
     const blob = new Blob([content], { type: 'text/plain' });
-    const blobUrl = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = blobUrl;
-    a.download = getExportFileName('txt');
-    a.click();
-    URL.revokeObjectURL(blobUrl);
+    triggerBlobDownload(blob, getExportFileName('txt'));
   };
 
   const handleDownloadFullReport = async () => {
@@ -440,10 +438,11 @@ export default function GenerateQA() {
                 <input
                   type="text"
                   required
+                  disabled={loading}
                   value={url}
                   onChange={(e) => setUrl(e.target.value)}
                   placeholder="e.g. stripe.com"
-                  className="w-full bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-white/10 rounded-xl py-2.5 px-4 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:border-primary"
+                  className="w-full bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-white/10 rounded-xl py-2.5 px-4 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:border-primary disabled:opacity-60 disabled:cursor-not-allowed"
                 />
               </div>
 

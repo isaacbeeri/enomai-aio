@@ -203,6 +203,84 @@ export function hasHebrewContent(value) {
   return walk(value, 0);
 }
 
+/**
+ * Determines whether a GEO report contains substantive Hebrew prose in PDF-rendered sections
+ * (ignoring isolated language-switcher tokens such as "עברית" or raw hidden DOM blobs).
+ */
+export function shouldGatePdfForHebrew(report) {
+  if (!report || typeof report !== 'object') return false;
+
+  const meta = report.meta || {};
+  const liveSignals = meta.live_signals || {};
+  const aioSignals = liveSignals.aio_signals || {};
+
+  const candidates = [
+    report.company_name,
+    meta.title,
+    meta.description,
+    report.summary_insight,
+    report.overall_recommendations,
+    report.competitive_insights,
+    aioSignals.h1_text,
+    ...(Array.isArray(aioSignals.h2_texts) ? aioSignals.h2_texts.slice(0, 12) : []),
+    typeof liveSignals.content_snippet === 'string' ? liveSignals.content_snippet.slice(0, 1000) : '',
+  ];
+
+  if (Array.isArray(report.top_action_items)) {
+    for (const item of report.top_action_items.slice(0, 15)) {
+      if (typeof item === 'string') {
+        candidates.push(item);
+      } else if (item && typeof item === 'object') {
+        candidates.push(item.title, item.action, item.recommendation, item.explanation);
+      }
+    }
+  }
+
+  if (Array.isArray(report.google_parameters)) {
+    for (const param of report.google_parameters.slice(0, 12)) {
+      if (!param || typeof param !== 'object') continue;
+      candidates.push(param.explanation, param.recommendation, param.verified_signals);
+    }
+  }
+
+  let totalHebChars = 0;
+  let totalLetters = 0;
+  const distinctHebWords = new Set();
+  let hasNarrativeField = false;
+
+  for (const raw of candidates) {
+    if (!raw || typeof raw !== 'string') continue;
+    const rawHebCount = (raw.match(/[\u0590-\u05FF]/g) || []).length;
+    // Strip isolated language-picker token ("עברית") from mostly non-Hebrew titles/snippets
+    const cleaned = rawHebCount <= 10
+      ? raw.replace(/(?:^|[\s|/•\-–,.;:()[\]])עברית(?=$|[\s|/•\-–,.;:()[\]])/g, ' ').trim()
+      : raw;
+
+    const hebMatches = cleaned.match(/[\u0590-\u05FF]/g) || [];
+    const letterMatches = cleaned.match(/[A-Za-z\u0590-\u05FF]/g) || [];
+    const hebCount = hebMatches.length;
+    const letterCount = letterMatches.length;
+
+    if (hebCount === 0) continue;
+    totalHebChars += hebCount;
+    totalLetters += letterCount;
+
+    const hebWords = cleaned.match(/[\u0590-\u05FF]{2,}/g) || [];
+    for (const w of hebWords) {
+      distinctHebWords.add(w);
+    }
+
+    if (hebCount >= 12 && letterCount > 0 && (hebCount / letterCount) >= 0.15) {
+      hasNarrativeField = true;
+    }
+  }
+
+  if (hasNarrativeField) return true;
+  if (distinctHebWords.size >= 5) return true;
+  if (totalHebChars >= 20 && totalLetters > 0 && (totalHebChars / totalLetters) >= 0.08) return true;
+  return false;
+}
+
 export function detectTextDirection(text, forcedDir = 'auto') {
   if (forcedDir === 'rtl' || forcedDir === 'ltr') return forcedDir;
   const s = String(text || '').trim();

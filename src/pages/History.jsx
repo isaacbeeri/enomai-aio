@@ -24,7 +24,8 @@ import { useAuth } from '../App';
 import CompanyLogo, { extractCleanDomain } from '../components/CompanyLogo';
 import { generateBrandSafetyPdf } from '../utils/brandSafetyPdf';
 import { generateGeoJourneyPdf } from '../utils/geoJourneyPdf';
-import { hasHebrewContent } from '../utils/pdfEngine';
+import { shouldGatePdfForHebrew } from '../utils/pdfEngine';
+import { downloadEvidenceTrailJson, downloadLlmsTxt } from '../utils/downloadHelper';
 import { generateQaCompliancePdf } from '../utils/qaCompliancePdf';
 
 export default function HistoryPage() {
@@ -108,7 +109,8 @@ export default function HistoryPage() {
 
   const handleDownloadHistoryJourneyPdf = async (audit) => {
     const isBlockedAudit = Boolean(audit?.crawl_blocked || audit?.crawl_status === 'blocked');
-    if (!hasJourneyData(audit) && !isBlockedAudit) {
+    const isInsufficientAudit = Boolean(audit?.crawl_insufficient || audit?.crawl_status === 'insufficient_data');
+    if (!hasJourneyData(audit) && !isBlockedAudit && !isInsufficientAudit) {
       alert('No audit scorecard data available for this report.');
       return;
     }
@@ -308,7 +310,11 @@ export default function HistoryPage() {
 
                       {/* Sub-text indicating content preview */}
                       <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-2 truncate">
-                        {item.type === 'journey' && ((item.crawl_blocked || item.crawl_status === 'blocked') ? 'Crawl Blocked — 0 Tokens Charged' : `GEO Overall Score: ${normalizeAudit(item).geo_overall_score != null ? `${normalizeAudit(item).geo_overall_score}/100` : '—'}`)}
+                        {item.type === 'journey' && ((item.crawl_blocked || item.crawl_status === 'blocked')
+                          ? 'Crawl Blocked — 0 Tokens Charged'
+                          : (item.crawl_insufficient || item.crawl_status === 'insufficient_data')
+                            ? 'Insufficient Crawlable Data — 0 Tokens Charged'
+                            : `GEO Overall Score: ${normalizeAudit(item).geo_overall_score != null ? `${normalizeAudit(item).geo_overall_score}/100` : '—'}`)}
                         {item.type === 'qa' && `Question: ${item.question}`}
                         {item.type === 'competitive' && `Engine Query: "${item.query}"`}
                         {item.type === 'brand_safety' && `Safety Score: ${item.safety_score != null ? `${item.safety_score}%` : 'N/A'} (${item.hallucinations_detected} hallucinations)`}
@@ -416,8 +422,49 @@ export default function HistoryPage() {
                 </div>
               )}
 
+              {/* RENDER VIEW: INSUFFICIENT DATA CRAWL REPORT */}
+              {activeAudit.type === 'journey' && !(activeAudit.crawl_blocked || activeAudit.crawl_status === 'blocked') && (activeAudit.crawl_insufficient || activeAudit.crawl_status === 'insufficient_data') && (
+                <div className="space-y-4 p-5 rounded-2xl bg-amber-50/75 dark:bg-amber-950/25 border border-amber-500/35">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300 font-bold text-sm">
+                      <AlertCircle className="w-5 h-5 shrink-0" />
+                      <span>Insufficient Crawlable Data (Login Wall / Thin Static DOM)</span>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full bg-slate-900 text-white text-[10px] font-bold">
+                      0 TOKENS CHARGED
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                    {activeAudit.crawl_insufficient_reason || activeAudit.meta?.crawl_insufficient_reason || 'The target domain returned an authentication wall or minimal static DOM. No GEO scores were fabricated for this run.'}
+                  </p>
+                  {activeAudit.crawl_metrics?.word_count !== undefined && (
+                    <div className="p-3 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-amber-200 dark:border-amber-900/40 text-xs text-slate-600 dark:text-slate-300">
+                      HTTP {activeAudit.crawl_metrics.http_status || 200} • {activeAudit.crawl_metrics.word_count} words • {activeAudit.crawl_metrics.headings_count || 0} headings
+                    </div>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      onClick={() => handleDownloadHistoryJourneyPdf(activeAudit)}
+                      disabled={downloadingPdf}
+                      className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-900 text-white font-bold text-xs transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                    >
+                      {downloadingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                      <span>Download Diagnostic PDF</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => downloadEvidenceTrailJson(activeAudit, activeAudit.website_url)}
+                      className="px-3 py-2 rounded-xl bg-white hover:bg-slate-100 dark:bg-slate-900 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-white/10 font-bold text-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Evidence JSON</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* RENDER VIEW: GEO JOURNEY REPORT */}
-              {activeAudit.type === 'journey' && !(activeAudit.crawl_blocked || activeAudit.crawl_status === 'blocked') && (
+              {activeAudit.type === 'journey' && !(activeAudit.crawl_blocked || activeAudit.crawl_status === 'blocked' || activeAudit.crawl_insufficient || activeAudit.crawl_status === 'insufficient_data') && (
                 <div className="space-y-6">
                   <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-slate-50 dark:bg-slate-900/60 p-4 rounded-xl border border-slate-200 dark:border-white/5 gap-3">
                     <div>
@@ -427,17 +474,35 @@ export default function HistoryPage() {
                       </span>
                     </div>
                     {hasJourneyData(activeAudit) && (() => {
-                      const auditHasHebrew = hasHebrewContent(activeAudit);
+                      const auditHasHebrew = shouldGatePdfForHebrew(activeAudit);
                       return (
-                        <button
-                          onClick={() => !auditHasHebrew && handleDownloadHistoryJourneyPdf(activeAudit)}
-                          disabled={downloadingPdf || auditHasHebrew}
-                          title={auditHasHebrew ? 'Hebrew PDF export is temporarily gated while RTL PDF text-layer encoding is upgraded' : 'Download Report (PDF)'}
-                          className="px-3.5 py-2 rounded-xl bg-primary hover:bg-primary/90 text-white font-bold text-xs transition-all shadow-md flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                        >
-                          {downloadingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-                          <span>{auditHasHebrew ? 'PDF Gated (Hebrew RTL)' : 'Download Report (PDF)'}</span>
-                        </button>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            onClick={() => !auditHasHebrew && handleDownloadHistoryJourneyPdf(activeAudit)}
+                            disabled={downloadingPdf || auditHasHebrew}
+                            title={auditHasHebrew ? 'Hebrew PDF export is temporarily gated while RTL PDF text-layer encoding is upgraded' : 'Download Report (PDF)'}
+                            className="px-3.5 py-2 rounded-xl bg-primary hover:bg-primary/90 text-white font-bold text-xs transition-all shadow-md flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                          >
+                            {downloadingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                            <span>{auditHasHebrew ? 'PDF Gated (Hebrew RTL)' : 'Download Report (PDF)'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => downloadEvidenceTrailJson(activeAudit, activeAudit.website_url)}
+                            className="px-3 py-2 rounded-xl bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-white/10 font-bold text-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Evidence JSON</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => downloadLlmsTxt(activeAudit, activeAudit.website_url)}
+                            className="px-3 py-2 rounded-xl bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-white/10 font-bold text-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>llms.txt</span>
+                          </button>
+                        </div>
                       );
                     })()}
                   </div>
@@ -514,15 +579,20 @@ export default function HistoryPage() {
                         const base = activeAudit.google_overall_score != null ? Math.round((activeAudit.google_overall_score / 10) * 10) / 10 : null;
                         const items = defaultNames.map((name, idx) => {
                           const found = raw.find(p => p?.name && p.name.toLowerCase().includes(name.toLowerCase().split(' ')[0])) || raw[idx];
+                          const isCwv = idx === 4 || found?.id === 'core_web_vitals' || /core web vitals/i.test(found?.name || name);
+                          const isNotTested = isCwv ? (found?.measured !== true || found?.score == null) : (found?.measured === false || found?.score === null);
                           return {
                             name: found?.name || name,
-                            score: found?.score !== undefined ? found.score : (base !== null ? base : '—')
+                            score: isNotTested ? null : (found?.score !== undefined ? found.score : (base !== null ? base : null)),
+                            notTested: isNotTested
                           };
                         });
                         return items.map((param, idx) => (
                           <div key={idx} className="p-2.5 bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-white/5 flex justify-between items-center gap-2">
                             <span className="text-slate-600 dark:text-slate-400 truncate font-medium">{idx + 1}. {param.name}</span>
-                            <span className="font-extrabold text-slate-900 dark:text-white shrink-0">{param.score}/10</span>
+                            <span className={`font-extrabold shrink-0 ${param.notTested ? 'text-slate-400 dark:text-slate-500 font-semibold' : 'text-slate-900 dark:text-white'}`}>
+                              {param.notTested ? 'Not Tested' : (param.score !== null ? `${param.score}/10` : '—/10')}
+                            </span>
                           </div>
                         ));
                       })()}

@@ -16,8 +16,17 @@ function parseVersionTuple(id) {
   return [Number(m[1] || 0), Number(m[2] || 0), Number(m[3] || 0)];
 }
 
+const PUBLIC_GA_GEMINI_RE = /^gemini-\d+(?:\.\d+)?-(?:flash|pro|flash-lite)(?:-\d{3})?$/i;
+const EXCLUDED_GEMINI_RE = /argon|bison|gecko|unicorn|preview|exp|custom|tuned|thinking|audio|live|tts|imagen|veo|embedding|aqa|robotics|computer-use|latest/i;
+
+export function isRecognizedPublicGeminiModelId(id) {
+  const clean = String(id || '').replace(/^models\//, '').trim();
+  return PUBLIC_GA_GEMINI_RE.test(clean) && !EXCLUDED_GEMINI_RE.test(clean);
+}
+
 function scoreGeminiModel(id, tier = 'fast') {
   const s = String(id || '').toLowerCase();
+  if (!isRecognizedPublicGeminiModelId(s)) return -10000;
   const [maj, min] = parseVersionTuple(s.replace(/^gemini-/, ''));
   let score = maj * 1000 + min * 100;
   if (tier === 'pro') {
@@ -28,9 +37,30 @@ function scoreGeminiModel(id, tier = 'fast') {
     else if (s.includes('pro')) score += 20;
   }
   if (s.includes('lite')) score -= 15;
-  if (s.includes('preview') || s.includes('exp')) score -= 5;
-  if (s.includes('latest')) score -= 2;
   return score;
+}
+
+export function selectPublicGeminiModels(rawModelEntries = [], tier = 'fast') {
+  const fallback = tier === 'pro' ? [...GEMINI_FALLBACK_PRO] : [...GEMINI_FALLBACK_FAST];
+  const eligible = [];
+  for (const entry of rawModelEntries) {
+    const id = typeof entry === 'string'
+      ? entry.replace(/^models\//, '').trim()
+      : String(entry?.name || '').replace(/^models\//, '').trim();
+    const methods = typeof entry === 'string'
+      ? ['generateContent']
+      : (Array.isArray(entry?.supportedGenerationMethods) ? entry.supportedGenerationMethods : []);
+    if (methods.includes('generateContent') && isRecognizedPublicGeminiModelId(id)) {
+      eligible.push(id);
+    }
+  }
+  if (eligible.length === 0) return fallback;
+  const eligibleSet = new Set(eligible);
+  const preferredCurated = fallback.filter((id) => eligibleSet.has(id));
+  const sortedOther = [...eligibleSet]
+    .filter((id) => !preferredCurated.includes(id))
+    .sort((a, b) => scoreGeminiModel(b, tier) - scoreGeminiModel(a, tier));
+  return [...new Set([...preferredCurated, ...sortedOther.slice(0, 3), ...fallback])];
 }
 
 export async function getCandidateGeminiModels(rawKey = process.env.GEMINI_API_KEY, tier = 'fast') {
@@ -52,21 +82,8 @@ export async function getCandidateGeminiModels(rawKey = process.env.GEMINI_API_K
     if (res.ok) {
       const body = await res.json();
       const models = Array.isArray(body?.models) ? body.models : [];
-      const eligible = models
-        .filter((m) => {
-          const id = String(m?.name || '').replace(/^models\//, '');
-          const methods = Array.isArray(m?.supportedGenerationMethods) ? m.supportedGenerationMethods : [];
-          return (
-            methods.includes('generateContent') &&
-            /^gemini-/i.test(id) &&
-            !/embedding|imagen|veo|tts|aqa|robotics|computer-use|audio|live|thinking-exp/i.test(id)
-          );
-        })
-        .map((m) => String(m.name).replace(/^models\//, ''));
-
-      if (eligible.length > 0) {
-        const sorted = [...new Set(eligible)].sort((a, b) => scoreGeminiModel(b, tier) - scoreGeminiModel(a, tier));
-        const merged = [...new Set([...sorted.slice(0, 4), ...fallback])];
+      const merged = selectPublicGeminiModels(models, tier);
+      if (merged.length > 0) {
         geminiModelsCache.set(keyHash, { models: merged, expiresAt: Date.now() + CACHE_TTL_MS });
         return merged;
       }

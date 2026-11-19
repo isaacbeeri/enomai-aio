@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useBrandTheme, useTheme, useAuth } from '../App';
 import { 
@@ -39,8 +39,8 @@ import {
 import { jsPDF } from 'jspdf';
 import CompanyLogo, { OrbitalAnalysisLogo, extractCleanDomain } from '../components/CompanyLogo';
 import { generateGeoJourneyPdf } from '../utils/geoJourneyPdf';
-import { hasHebrewContent } from '../utils/pdfEngine';
-import { appendDownloadTimestamp } from '../utils/pdfEngine';
+import { appendDownloadTimestamp, shouldGatePdfForHebrew } from '../utils/pdfEngine';
+import { triggerBlobDownload, downloadEvidenceTrailJson, downloadLlmsTxt } from '../utils/downloadHelper';
 
 const getBase64Image = (imgUrl) => {
   return new Promise((resolve, reject) => {
@@ -113,8 +113,10 @@ export default function GEOJourney() {
 
   const { user, setUser, logout } = useAuth();
 
+  const inFlightRef = useRef(false);
+  const lastSubmitRef = useRef(0);
   const [downloadingTech, setDownloadingTech] = useState(false);
-  const hasHebrewReport = React.useMemo(() => hasHebrewContent(result), [result]);
+  const hasHebrewReport = React.useMemo(() => shouldGatePdfForHebrew(result), [result]);
 
   const handleDownloadFullReport = async () => {
     if (!result || downloadingPdf || hasHebrewReport) return;
@@ -159,10 +161,10 @@ export default function GEOJourney() {
           selectedParamRemedy,
           reportType: 'playbook',
         });
-        await new Promise((r) => setTimeout(r, 350));
+        await new Promise((r) => setTimeout(r, 500));
       }
       handleExportEvidenceTrail();
-      await new Promise((r) => setTimeout(r, 350));
+      await new Promise((r) => setTimeout(r, 500));
       handleGenerateLlmsTxt();
     } catch (err) {
       console.error('Error generating Technical Summary package:', err);
@@ -172,133 +174,17 @@ export default function GEOJourney() {
     }
   };
 
-
   const handleExportEvidenceTrail = () => {
     if (!result) return;
-    const domainHost = extractCleanDomain(url || result?.meta?.canonical_url || 'site');
-    const payload = {
-      exported_at: new Date().toISOString(),
-      requested_url: url,
-      canonical_url: result?.meta?.canonical_url || url,
-      company_name: result?.company_name || domainHost,
-      run_provenance: result?.run_provenance || result?.meta?.run_provenance || null,
-      evidence_summary: result?.evidence_summary || result?.meta?.evidence_summary || null,
-      evidence_probes: result?.evidence_probes || result?.meta?.evidence_probes || [],
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
-    const dlUrl = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = dlUrl;
-    a.download = appendDownloadTimestamp(`${domainHost || 'site'}_evidence_trail.json`);
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(dlUrl);
+    downloadEvidenceTrailJson(result, url);
   };
 
   const handleGenerateLlmsTxt = () => {
-    if (!result || result.crawl_blocked) return;
-    const signals = result.meta?.live_signals || {};
-    const domainHost = result.meta?.url || url || '';
-    const brandName = result.meta?.company_name || domainHost;
-    const eg = signals.entity_grounding || {};
-
-    const cleanSkipLinks = (txt) => String(txt || '')
-      .replace(/^\s*(skip to (main )?content|skip navigation|דלג לתוכן(?: העיקרי)?|מעבר לתוכן(?: הראשי)?)[\s|\-–•:]*/gi, '')
-      .replace(/\s+/g, ' ')
-      .trim();
-
-    const formatCerts = (certs) => {
-      if (!Array.isArray(certs)) return '';
-      return certs
-        .map((c) => (typeof c === 'string' ? c : (c?.name || c?.title || c?.label || '')))
-        .filter(Boolean)
-        .join(', ');
-    };
-
-    const truncateSentence = (txt, maxLen = 700) => {
-      const cleaned = cleanSkipLinks(txt);
-      if (cleaned.length <= maxLen) return cleaned;
-      const cut = cleaned.slice(0, maxLen);
-      const lastPeriod = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '));
-    
-
-  return (lastPeriod > maxLen * 0.45 ? cut.slice(0, lastPeriod + 1) : cut.replace(/\s+\S*$/, ''));
-    };
-
-    const isBoilerplateExcerpt = (txt) => /(?:accept all cookies|manage cookie|necessary cookies|targeting cookies|we use cookies|your privacy choices|sign in to continue|log in to continue)/i.test(String(txt || ''));
-    const cleanPassages = (Array.isArray(signals.passages) ? signals.passages : []).filter((p) => {
-      const body = String(p?.excerpt || p?.text || '').trim();
-      return body.length >= 25 && !isBoilerplateExcerpt(body);
-    });
-
-    const passages = cleanPassages.length > 0
-      ? cleanPassages
-          .slice(0, 8)
-          .map((p) => {
-            const pUrl = p.url || p.source_url || domainHost;
-            const heading = cleanSkipLinks(p.section || p.heading || 'Key Page') || 'Key Page';
-            const excerpt = truncateSentence(p.excerpt || p.text || '', 280);
-            return `- [${heading}](${pUrl}): ${excerpt}`;
-          })
-          .join('\n')
-      : `- [Home Page](${domainHost}): ${truncateSentence(signals.meta_description || signals.content_snippet || 'Official portal and service overview.', 320)}`;
-
-    const certText = formatCerts(eg.has_certifications);
-    const dedupedSameAs = [];
-    const seenSameAs = new Set();
-    for (const rawU of (Array.isArray(eg.same_as_links) ? eg.same_as_links : [])) {
-      const cleanedU = String(rawU || '').trim().replace(/\/+$/, '');
-      if (!cleanedU) continue;
-      const key = cleanedU.replace(/^http:\/\//i, 'https://').replace(/^https:\/\/www\./i, 'https://').replace(/twitter\.com/i, 'x.com').toLowerCase();
-      if (key.includes('wikidata.org') && eg.wikidata_status === 'unconfirmed') continue;
-      if (!seenSameAs.has(key)) {
-        seenSameAs.add(key);
-        dedupedSameAs.push(cleanedU);
-      }
-    }
-
-    const sameAsText = dedupedSameAs.length > 0
-      ? dedupedSameAs.slice(0, 8).map((u) => `- ${u}`).join('\n')
-      : `- ${domainHost}`;
-
-    const summaryText = truncateSentence(
-      signals.meta_description || signals.content_snippet || result.overall_recommendations || `Official website for ${brandName}.`,
-      650
-    );
-
-    const hasConfirmedWikidata = Boolean(eg.wikidata_url && eg.wikidata_status !== 'unconfirmed');
-    const llmsTxt = [
-      `# ${brandName}`,
-      '',
-      `> ${summaryText}`,
-      '',
-      '## Verified Domain Identity',
-      `- Canonical URL: ${domainHost}`,
-      `- Organization Type: ${eg.organization_type || 'Organization'}`,
-      hasConfirmedWikidata ? `- Wikidata Entity: ${eg.wikidata_url}` : null,
-      certText ? `- Regulatory / Security Credentials: ${certText}` : null,
-      '',
-      '## Key Crawled Passages',
-      passages,
-      '',
-      '## Official Profiles & References',
-      sameAsText,
-      '',
-    ].filter((line) => line !== null).join('\n');
-
-    const blob = new Blob([llmsTxt], { type: 'text/plain;charset=utf-8' });
-    const dlUrl = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = dlUrl;
-    a.download = appendDownloadTimestamp(`${extractCleanDomain(domainHost) || 'site'}-llms.txt`);
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(dlUrl);
+    if (!result || result.crawl_blocked || result.crawl_status === 'blocked') return;
+    downloadLlmsTxt(result, url);
   };
 
-    const handleDownload = (content, title, type) => {
+  const handleDownload = (content, title, type) => {
     let extension = 'txt';
     if (type === 'code') {
       const trimmed = String(content || '').trim();
@@ -309,14 +195,7 @@ export default function GEOJourney() {
     const cleanTitle = String(title || 'geojourney_asset').toLowerCase().replace(/[^a-z0-9]+/g, '_');
     const filename = appendDownloadTimestamp(`${cleanTitle}.${extension}`);
     const blob = new Blob([String(content || '')], { type: 'text/plain;charset=utf-8' });
-    const blobUrl = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = blobUrl;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(blobUrl);
+    triggerBlobDownload(blob, filename);
   };
 
   useEffect(() => {
@@ -344,7 +223,15 @@ export default function GEOJourney() {
 
   const handleAudit = async (e) => {
     e.preventDefault();
-    if (!url) return;
+    if (!url || inFlightRef.current || loading || preparingSolutions) return;
+    const nowMs = Date.now();
+    if (nowMs - lastSubmitRef.current < 1500) return;
+
+    inFlightRef.current = true;
+    lastSubmitRef.current = nowMs;
+    const idempotencyKey = (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
+      ? crypto.randomUUID()
+      : `audit-${nowMs}-${Math.random().toString(36).slice(2, 10)}`;
 
     setLoading(true);
     setError('');
@@ -358,6 +245,7 @@ export default function GEOJourney() {
     const initialLogo = `https://www.google.com/s2/favicons?domain=${domain}&sz=128`;
     setLogoUrl(initialLogo);
 
+    let handedOffToSolutions = false;
     try {
       setCrawlingStage('Resolving domain and initializing socket...');
       await new Promise(r => setTimeout(r, 800));
@@ -385,15 +273,15 @@ export default function GEOJourney() {
       }
 
       setCrawlingStage('Evaluating technical accessibility...');
-      setActiveEngine('Gemini (gemini-2.5-flash)');
+      setActiveEngine('Google Gemini');
       await new Promise(r => setTimeout(r, 1200));
 
       setCrawlingStage('Parsing semantic structure and entities...');
-      setActiveEngine('OpenAI (gpt-4o-mini)');
+      setActiveEngine('OpenAI GPT');
       await new Promise(r => setTimeout(r, 1000));
 
       setCrawlingStage('Calculating topical proof density...');
-      setActiveEngine('Anthropic Claude (claude-sonnet-4)');
+      setActiveEngine('Anthropic Claude');
       await new Promise(r => setTimeout(r, 1000));
 
       setCrawlingStage('Aggregating multi-engine trait matrices...');
@@ -404,7 +292,8 @@ export default function GEOJourney() {
         method: 'POST',
         headers: { 
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
+          'Authorization': `Bearer ${token}`,
+          'X-Idempotency-Key': idempotencyKey
         },
         body: JSON.stringify({ url })
       });
@@ -418,7 +307,9 @@ export default function GEOJourney() {
       }
 
       const isBlocked = Boolean(auditData.crawl_blocked || auditData.crawl_status === 'blocked');
-      if (!isBlocked) {
+      const isInsufficient = Boolean(auditData.crawl_insufficient || auditData.crawl_status === 'insufficient_data');
+      if (!isBlocked && !isInsufficient) {
+        handedOffToSolutions = true;
         setPreparingSolutions(true);
         setCrawlingStage('Preparing Code & Schema Fixes...');
         setActiveEngine('Code & Schema Fix Generator');
@@ -441,12 +332,17 @@ export default function GEOJourney() {
       setPreparingSolutions(false);
       setCrawlingStage('');
       setActiveEngine('');
+      handedOffToSolutions = false;
     } finally {
       setLoading(false);
+      if (!handedOffToSolutions) {
+        inFlightRef.current = false;
+      }
     }
   };
 
   const handleRestart = () => {
+    inFlightRef.current = false;
     setError('');
     setUrl('');
     setResult(null);
@@ -765,7 +661,7 @@ ${aioRows.map(r => `      <tr>
           example_title: `Copy-Paste Example: First-Party Benchmark & Citation Callout for ${brand}`,
           example_snippet: `<!-- Paste into your main landing page body on ${baseOrigin} -->
 <aside class="geo-fact-matrix" aria-label="${brand} Verified Key Facts">
-  <h3>${brand} — Verified Key Facts &amp; Operational Benchmarks (2026)</h3>
+  <h3>${brand} — Verified Key Facts &amp; Operational Benchmarks (${new Date().getFullYear()})</h3>
   <table>
     <thead>
       <tr>
@@ -1162,19 +1058,28 @@ ${JSON.stringify(unifiedGraph, null, 2)}
         return def.keywords.some(kw => pName.includes(kw));
       }) || (rawList.length === 10 ? rawList[idx] : null);
 
-      const offsets = [-0.2, -0.4, 0.1, 0.2, 0.3, 0.6, 0.1, 0.0, 0.5, -0.3];
-      let score = matched && !isNaN(parseFloat(matched.score))
-        ? parseFloat(matched.score)
-        : Math.round(Math.min(9.6, Math.max(5.0, baseScore10 + (offsets[idx] || 0))) * 10) / 10;
-      if (score > 10) score = score / 10;
-      score = Math.round(Math.min(10, Math.max(1, score)) * 10) / 10;
+      const isUnmeasuredCwv = (def.id === 'core_web_vitals' && matched?.measured !== true) ||
+        matched?.measured === false ||
+        matched?.score === null;
 
-      const engScores = matched?.engine_scores || {
-        gemini: null,
-        openai: null,
-        claude: null,
-        copilot: null
-      };
+      let score = null;
+      if (!isUnmeasuredCwv) {
+        const offsets = [-0.2, -0.4, 0.1, 0.2, 0.3, 0.6, 0.1, 0.0, 0.5, -0.3];
+        score = matched && matched.score !== undefined && !isNaN(parseFloat(matched.score))
+          ? parseFloat(matched.score)
+          : Math.round(Math.min(9.6, Math.max(5.0, baseScore10 + (offsets[idx] || 0))) * 10) / 10;
+        if (score > 10) score = score / 10;
+        score = Math.round(Math.min(10, Math.max(1, score)) * 10) / 10;
+      }
+
+      const engScores = isUnmeasuredCwv
+        ? { gemini: null, openai: null, claude: null, copilot: null }
+        : (matched?.engine_scores || {
+            gemini: null,
+            openai: null,
+            claude: null,
+            copilot: null
+          });
 
       const blueprint = buildVerifiedBlueprint(def.id, matched?.explanation, matched?.recommendation);
 
@@ -1183,6 +1088,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
         name: def.name,
         fullName: def.fullName,
         score,
+        measured: !isUnmeasuredCwv,
         engine_scores: engScores,
         explanation: blueprint.explanation,
         recommendation: blueprint.recommendation,
@@ -1216,6 +1122,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
       : (Array.isArray(result.google_parameters) ? result.google_parameters : []);
 
     googleParams.forEach((param, pIdx) => {
+      if (param.measured === false || param.score === null || param.score === undefined) return;
       const score = Number(param.score) || 0;
       if (score < 8) {
         const pName = param.fullName || param.name;
@@ -1369,6 +1276,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
       const total = actionItems.length;
       if (total === 0) {
         if (!cancelled) {
+          inFlightRef.current = false;
           setPreparingSolutions(false);
           setCrawlingStage('');
           setActiveEngine('');
@@ -1428,6 +1336,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
 
       await Promise.all(Array.from({ length: concurrency }, () => worker()));
       if (!cancelled) {
+        inFlightRef.current = false;
         setPreparingSolutions(false);
         setCrawlingStage('');
         setActiveEngine('');
@@ -1457,16 +1366,17 @@ ${JSON.stringify(unifiedGraph, null, 2)}
             <input
               type="text"
               required
+              disabled={loading || preparingSolutions}
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               placeholder="Enter brand URL for GEO audit (e.g. stripe.com)"
-              className="w-full bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-white/10 rounded-xl py-3 pl-12 pr-4 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-primary transition-colors"
+              className="w-full bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-white/10 rounded-xl py-3 pl-12 pr-4 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-primary transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
             />
           </div>
           <button
             type="submit"
-            disabled={loading}
-            className="bg-primary hover:bg-primary/95 text-white font-semibold text-sm px-6 rounded-xl transition-all shadow-lg shadow-primary/20 flex items-center gap-2 shrink-0"
+            disabled={loading || preparingSolutions}
+            className="bg-primary hover:bg-primary/95 disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold text-sm px-6 rounded-xl transition-all shadow-lg shadow-primary/20 flex items-center gap-2 shrink-0"
           >
             {loading ? 'Analyzing...' : 'Trigger Audit'}
             {!loading && <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-black/25 text-white font-bold">1 Token</span>}
@@ -1522,7 +1432,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
           <div className="w-full mt-2 rounded-xl border border-slate-200/80 dark:border-slate-700/70 bg-slate-900/95 text-white overflow-hidden flex items-center shadow-md">
             <div className="px-3 py-2 bg-primary text-white text-[10px] font-extrabold uppercase tracking-wider shrink-0 flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-white animate-ping" />
-              Google News
+              {brandNews.length > 0 ? 'Google News' : 'Live Audit Telemetry'}
             </div>
             <div className="relative flex-1 overflow-hidden py-2 group">
               <style>{`
@@ -1620,7 +1530,67 @@ ${JSON.stringify(unifiedGraph, null, 2)}
           </div>
         </div>
       )}
-      {result && !loading && !preparingSolutions && !(result.crawl_blocked || result.crawl_status === 'blocked') && (
+      {result && !loading && !preparingSolutions && !(result.crawl_blocked || result.crawl_status === 'blocked') && (result.crawl_insufficient || result.crawl_status === 'insufficient_data') && (
+        <div className="space-y-6 animate-fade-in">
+          <div className="glass-panel rounded-2xl p-6 border border-amber-500/35 bg-amber-50/75 dark:bg-amber-950/20 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-amber-500/20 pb-4">
+              <div className="flex items-start gap-3">
+                <div className="p-2.5 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 shrink-0">
+                  <AlertTriangle className="w-6 h-6" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">
+                      Insufficient Crawlable Data (Login Wall / Thin Static DOM)
+                    </h3>
+                    <span className="px-2.5 py-0.5 rounded-full bg-slate-900 text-white text-[10px] font-bold tracking-wider uppercase">
+                      0 Tokens Charged
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
+                    Target: <span className="font-mono font-semibold">{result.meta?.canonical_url || url}</span>
+                    {result.crawl_metrics?.http_status ? ` (HTTP ${result.crawl_metrics.http_status}` : ''}
+                    {result.crawl_metrics?.word_count !== undefined ? ` • ${result.crawl_metrics.word_count} words extracted)` : (result.crawl_metrics?.http_status ? ')' : '')}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={handleDownloadFullReport}
+                disabled={downloadingPdf}
+                className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-75 disabled:cursor-wait dark:bg-white dark:text-slate-900 text-white font-bold text-xs flex items-center gap-2 shrink-0 cursor-pointer"
+              >
+                {downloadingPdf ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+                <span>{downloadingPdf ? 'Generating Diagnostic PDF...' : 'Download Diagnostic PDF'}</span>
+              </button>
+            </div>
+
+            <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+              {result.crawl_insufficient_reason || 'The target page returned an authentication/login wall or minimal crawlable HTML content. Because an authoritative public DOM payload was unavailable, no artificial GEO scores were generated and your credit balance was not charged.'}
+            </p>
+
+            {result.meta?.live_signals?.entity_grounding?.wikidata_url && (
+              <div className="p-3 rounded-xl bg-white/80 dark:bg-slate-900/60 border border-emerald-500/25 text-xs text-slate-700 dark:text-slate-300 flex items-center justify-between gap-2">
+                <span><strong>Verified External Entity Grounding:</strong> Wikidata entity confirmed</span>
+                <a href={result.meta.live_signals.entity_grounding.wikidata_url} target="_blank" rel="noopener noreferrer" className="text-primary font-mono font-bold hover:underline">
+                  {result.meta.live_signals.entity_grounding.wikidata_url}
+                </a>
+              </div>
+            )}
+
+            <div className="p-4 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-amber-200 dark:border-amber-900/40 space-y-2">
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-900 dark:text-white">
+                How to Expose Public Content to AI Search &amp; Audit Crawlers
+              </h4>
+              <ul className="list-disc pl-4 space-y-1 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                {(Array.isArray(result.insufficient_guidance) ? result.insufficient_guidance : [result.insufficient_guidance || 'Serve public product summaries and Schema.org JSON-LD in server-rendered HTML outside login-gated routes.']).map((step, i) => (
+                  <li key={i}>{step}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </div>
+      )}
+      {result && !loading && !preparingSolutions && !(result.crawl_blocked || result.crawl_status === 'blocked' || result.crawl_insufficient || result.crawl_status === 'insufficient_data') && (
         <>
           {/* Executive Company Banner Card */}
           <div className="glass-panel rounded-2xl p-6 border-l-4 border-l-primary flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-lg mb-6">
@@ -1880,8 +1850,26 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                 className="w-full bg-slate-800 hover:bg-slate-700 dark:bg-white dark:hover:bg-slate-200 disabled:opacity-75 disabled:cursor-wait text-white dark:text-slate-900 font-bold text-xs py-2.5 rounded-xl shadow-md transition-all flex items-center justify-center gap-1.5"
               >
                 {downloadingTech ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-                <span>{downloadingTech ? 'Generating Technical Summary...' : (hasHebrewReport ? '2. Technical Data (Evidence JSON + llms.txt)' : '2. Technical Summary (Playbook + Evidence + llms.txt)')}</span>
+                <span>{downloadingTech ? 'Generating Technical Data...' : (hasHebrewReport ? '2. Technical Data (Evidence JSON + llms.txt)' : '2. Technical Data (Playbook PDF + Evidence + llms.txt)')}</span>
               </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportEvidenceTrail}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-[11px] border border-slate-200 dark:border-white/10 transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  <Download className="w-3 h-3" />
+                  <span>Evidence JSON</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleGenerateLlmsTxt}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/70 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-[11px] border border-slate-200 dark:border-white/10 transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  <Download className="w-3 h-3" />
+                  <span>llms.txt</span>
+                </button>
+              </div>
               {hasHebrewReport && (
                 <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-700 dark:text-amber-300 leading-relaxed">
                   Hebrew PDF export is temporarily gated while RTL PDF text-layer encoding is upgraded. All Hebrew insights remain available on-screen and via Evidence JSON / llms.txt.
@@ -1909,7 +1897,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
             <div className="h-96 w-full py-3 text-slate-700 dark:text-slate-300">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart
-                  data={barData}
+                  data={barData.filter((p) => p.measured !== false && typeof p.score === 'number')}
                   layout="vertical"
                   margin={{ top: 4, right: 16, left: 4, bottom: 4 }}
                   onClick={(state) => {
@@ -1960,6 +1948,9 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                 </BarChart>
               </ResponsiveContainer>
             </div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 -mt-1 mb-2">
+              Note: Core Web Vitals &amp; INP Responsiveness is excluded from the chart and marked <strong>Not Tested</strong> below (requires CrUX / PageSpeed field telemetry).
+            </p>
 
             <div className="flex items-center justify-between p-4 bg-slate-100 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-white/5">
               <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Google Overall Strength</span>
@@ -2447,6 +2438,9 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                           </tr>
                         </tfoot>
                       </table>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 px-3 py-2 border-t border-slate-200 dark:border-white/5 bg-slate-50/70 dark:bg-slate-900/40">
+                        Score Stability: Multi-model scoring runs at temperature 0 for repeatability; minor ±2–4 pt run-to-run variance can still occur across live provider inference.
+                      </p>
                     </div>
 
                     {/* 10 Google Strength Parameters Multi-Engine Verification Matrix */}
@@ -2462,6 +2456,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                       <div className="block md:hidden space-y-2.5">
                         {barData.map((param, pIdx) => {
                           const es = param.engine_scores || {};
+                          const isNotTested = param.measured === false || param.score === null || param.score === undefined;
                           return (
                             <div
                               key={`m-param-${param.id || pIdx}`}
@@ -2472,8 +2467,8 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                                 <span className="font-semibold text-xs text-slate-900 dark:text-slate-100 leading-snug">
                                   {pIdx + 1}. {param.fullName || param.name}
                                 </span>
-                                <span className="shrink-0 px-2 py-0.5 rounded bg-primary/10 text-primary font-mono text-xs font-bold">
-                                  {param.score}/10
+                                <span className={`shrink-0 px-2 py-0.5 rounded font-mono text-xs font-bold ${isNotTested ? 'bg-slate-200/70 dark:bg-slate-800 text-slate-500 dark:text-slate-400' : 'bg-primary/10 text-primary'}`}>
+                                  {isNotTested ? 'Not Tested' : `${param.score}/10`}
                                 </span>
                               </div>
                               <div className="grid grid-cols-2 gap-1.5 text-[11px]">
@@ -2502,6 +2497,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                           <tbody className="divide-y divide-slate-200 dark:divide-white/5 bg-white dark:bg-slate-900/30">
                             {barData.map((param, pIdx) => {
                               const es = param.engine_scores || {};
+                              const isNotTested = param.measured === false || param.score === null || param.score === undefined;
                               return (
                                 <tr
                                   key={param.id || pIdx}
@@ -2515,11 +2511,19 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                                   <td className="p-2.5 text-center font-mono text-slate-700 dark:text-slate-300">{es.openai != null ? es.openai : '—'}</td>
                                   <td className="p-2.5 text-center font-mono text-slate-700 dark:text-slate-300">{es.claude != null ? es.claude : '—'}</td>
                                   <td className="p-2.5 text-center font-mono text-slate-700 dark:text-slate-300">{es.copilot != null ? es.copilot : '—'}</td>
-                                  <td className="p-2.5 text-center font-mono font-bold text-primary">{param.score}/10</td>
+                                  <td className="p-2.5 text-center font-mono font-bold text-primary">
+                                    {isNotTested ? <span className="text-slate-400 dark:text-slate-500">N/A</span> : `${param.score}/10`}
+                                  </td>
                                   <td className="p-2.5 px-3 text-right">
-                                    <span className={`inline-flex items-center gap-1 text-[11px] font-semibold ${param.score >= 8 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
-                                      <CheckCircle2 className="w-3 h-3" /> {param.score >= 8 ? 'Optimal' : 'Verified'}
-                                    </span>
+                                    {isNotTested ? (
+                                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                                        Not Tested
+                                      </span>
+                                    ) : (
+                                      <span className={`inline-flex items-center gap-1 text-[11px] font-semibold ${param.score >= 8 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                                        <CheckCircle2 className="w-3 h-3" /> {param.score >= 8 ? 'Optimal' : 'Verified'}
+                                      </span>
+                                    )}
                                   </td>
                                 </tr>
                               );

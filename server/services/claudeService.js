@@ -203,7 +203,7 @@ export async function runClaudeGeoAudit(url, companyName, crawlingIssues = [], l
     messages: [
       { role: 'user', content: prompt }
     ],
-    temperature: 0.2
+    temperature: 0
   });
 
   const parsed = parseClaudeJson(completion.content[0].text);
@@ -251,7 +251,7 @@ export async function runClaudeGoogleAudit(url, companyName, liveSignals = {}, c
     max_tokens: 4000,
     system: `You are an expert Google & AI Overview ranking auditor. Return ONLY a raw JSON object (no markdown formatting) with keys: overall_google_score (0-100), aio_readiness_score (0-100), information_gain_score (0-100), summary_insight (string), and parameters (array of 10 objects with name, score (0-10), explanation, recommendation, remedy_title).`,
     messages: [{ role: 'user', content: prompt }],
-    temperature: 0.2
+    temperature: 0
   });
 
   const parsed = parseClaudeJson(completion.content[0].text);

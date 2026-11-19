@@ -430,6 +430,7 @@ export async function generateMultiEngineQA({
     chosenProviders.add(batchModel);
     let addedInBatch = 0;
 
+    const validEvidenceUrls = new Set(evidencePassages.map((ep) => String(ep?.url || '').trim()).filter(Boolean));
     for (const p of batchPairs) {
       if (cleanGrounded.length >= count) break;
       const q = String(p?.question || '').trim();
@@ -445,6 +446,9 @@ export async function generateMultiEngineQA({
       const groundingStatus = match
         ? (match.passage.sourceType === 'search' ? 'search_cited' : 'site_grounded')
         : 'unverified_draft';
+      const verifiedSourceUrl = match
+        ? match.passage.url
+        : (p.source_url && validEvidenceUrls.has(String(p.source_url).trim()) ? p.source_url : url);
 
       existingSet.add(qKey);
       addedInBatch++;
@@ -454,7 +458,7 @@ export async function generateMultiEngineQA({
         answer: a,
         language: p.language || language,
         ai_provider: p.ai_provider || batchModel || 'ai_engine',
-        source_url: match ? match.passage.url : (p.source_url || null),
+        source_url: verifiedSourceUrl || null,
         source_quote: match ? match.passage.text : (p.source_quote || null),
         grounding_status: groundingStatus,
         _overlap_score: match ? match.overlap : 0,

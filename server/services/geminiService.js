@@ -358,7 +358,7 @@ ${profile.aioTableRows.map(r => `      <tr>
       ];
       example_snippet = `<!-- First-Party Information Gain & Citation Box for ${baseOrigin} -->
 <aside class="geo-fact-matrix" aria-label="${displayBrand} Verified Key Facts">
-  <h3>${displayBrand} — Verified Key Facts &amp; Operational Benchmarks (2026)</h3>
+  <h3>${displayBrand} — Verified Key Facts &amp; Operational Benchmarks (${new Date().getFullYear()})</h3>
   <table>
     <thead>
       <tr>
@@ -467,10 +467,10 @@ ${JSON.stringify(faqSchemaObj, null, 2)}
     case 'core_web_vitals': {
       const landmarkCount = Object.values(landmarks).filter(Boolean).length;
       const missingAlt = Number(images.without_alt) || 0;
-      score = 7.6 + (landmarkCount >= 3 ? 0.8 : 0) - (hasCrawlIssue ? 1.0 : 0) + (missingAlt === 0 ? 0.4 : 0);
-      verified_signals = `Verified DOM: ${landmarkCount}/5 HTML5 Landmarks • Images missing alt/dimensions: ${missingAlt} • Crawl Status: ${hasCrawlIssue ? `Constrained (${crawlIssueSummary})` : '200 OK'}`;
-      explanation = `Verified on ${cleanHost}: Initial HTML response returned with ${landmarkCount}/5 semantic landmarks and ${missingAlt} image(s) missing alt attributes. Deferring non-critical third-party scripts, preloading critical hero assets, and applying CSS content-visibility keeps Interaction to Next Paint (INP < 200ms) and Cumulative Layout Shift (CLS < 0.1) optimal.`;
-      recommendation = `Defer non-critical third-party scripts and apply CSS 'content-visibility: auto' to below-the-fold sections on ${cleanHost}.`;
+      score = null;
+      verified_signals = `Not Tested in Static HTML — Live CrUX / PageSpeed Insights field metrics (INP, CLS, LCP) are not measured by static HTTP crawl (Observed HTML hints: ${landmarkCount}/5 landmarks, ${missingAlt} image(s) missing alt on homepage)`;
+      explanation = `Not Tested in Static HTML on ${cleanHost}: Live Core Web Vitals (Interaction to Next Paint / INP and Cumulative Layout Shift / CLS) require real-user CrUX telemetry or a headless browser run (PageSpeed Insights). Static HTML fetch checks performance hygiene hints only and does not assign a verified CWV score.`;
+      recommendation = `Run Google PageSpeed Insights / CrUX on ${cleanHost} to measure live INP/CLS; as general HTML hygiene, defer non-critical third-party scripts and apply CSS 'content-visibility: auto' to below-the-fold sections.`;
       implementation_steps = [
         `Step 1 (Defer Non-Critical Third-Party Scripts): Add the 'defer' attribute to analytics and tag-manager <script> tags in <head> so they never block main-thread HTML parsing or INP responsiveness.`,
         `Step 2 (Enable CSS Content-Visibility Containment): Add 'content-visibility: auto; contain-intrinsic-size: auto 500px;' to below-the-fold <section> blocks in your stylesheet.`,
@@ -740,12 +740,31 @@ ${JSON.stringify(unifiedGraph, null, 2)}
     }
   }
 
+  if (paramDef.id === 'core_web_vitals') {
+    return {
+      id: paramDef.id,
+      name: paramDef.name,
+      short_name: paramDef.shortName,
+      score: null,
+      measured: false,
+      status: 'not_tested',
+      explanation,
+      recommendation,
+      remedy_title,
+      verified_signals,
+      implementation_steps,
+      example_snippet,
+      reference_links
+    };
+  }
+
   const clampedScore = Math.round(Math.min(9.8, Math.max(4.5, score)) * 10) / 10;
   return {
     id: paramDef.id,
     name: paramDef.name,
     short_name: paramDef.shortName,
     score: clampedScore,
+    measured: true,
     status: clampedScore >= 8 ? 'good' : clampedScore >= 6 ? 'warning' : 'critical',
     explanation,
     recommendation,
@@ -779,6 +798,30 @@ export function normalizeGoogleAuditResult(rawAudit, url, companyName, liveSigna
 
   const normalizedParameters = CANONICAL_GOOGLE_PARAMETERS.map((def, idx) => {
     const fallbackParam = computeSignalBasedGoogleParameter(def, idx, url, companyName, liveSignals, crawlingIssues);
+    if (def.id === 'core_web_vitals') {
+      return {
+        id: def.id,
+        name: def.name,
+        short_name: def.shortName,
+        score: null,
+        measured: false,
+        engine_scores: {
+          gemini: null,
+          openai: null,
+          claude: null,
+          copilot: null
+        },
+        status: 'not_tested',
+        explanation: fallbackParam.explanation,
+        recommendation: fallbackParam.recommendation,
+        remedy_title: fallbackParam.remedy_title,
+        verified_signals: fallbackParam.verified_signals,
+        implementation_steps: fallbackParam.implementation_steps,
+        example_snippet: fallbackParam.example_snippet,
+        reference_links: fallbackParam.reference_links || []
+      };
+    }
+
     const matched = findMatchingParam(rawParams, def, idx);
 
     let primaryScore = matched && !isNaN( parseFloat(matched.score) )
@@ -835,6 +878,7 @@ export function normalizeGoogleAuditResult(rawAudit, url, companyName, liveSigna
       name: def.name,
       short_name: def.shortName,
       score: consensusScore,
+      measured: true,
       engine_scores: {
         gemini: gScore,
         openai: oScore,
@@ -854,9 +898,10 @@ export function normalizeGoogleAuditResult(rawAudit, url, companyName, liveSigna
     };
   });
 
-  const calculatedOverallGoogle = Math.round(
-    normalizedParameters.reduce((acc, p) => acc + p.score, 0)
-  );
+  const measuredParams = normalizedParameters.filter(p => p.measured !== false && typeof p.score === 'number' && Number.isFinite(p.score));
+  const calculatedOverallGoogle = measuredParams.length > 0
+    ? Math.round((measuredParams.reduce((acc, p) => acc + p.score, 0) / measuredParams.length) * 10)
+    : 0;
 
   const aioParam = normalizedParameters.find(p => p.id === 'aio_extractability');
   const infoGainParam = normalizedParameters.find(p => p.id === 'information_gain');
@@ -985,7 +1030,7 @@ export async function runGeminiGeoAudit(url, companyName, crawlingIssues = [], l
   const genAI = getGenAI();
   const config = {
     generationConfig: {
-      temperature: 0.2,
+      temperature: 0,
       maxOutputTokens: 8192,
       responseMimeType: 'application/json',
       responseSchema: geoResponseSchema
@@ -1027,7 +1072,7 @@ export async function runGeminiGeoAudit(url, companyName, crawlingIssues = [], l
   } catch (schemaErr) {
     const fallbackConfig = {
       generationConfig: {
-        temperature: 0.2,
+        temperature: 0,
         maxOutputTokens: 8192,
         responseMimeType: 'application/json',
       },
@@ -1045,7 +1090,7 @@ export async function runGeminiGoogleAudit(url, companyName, liveSignals = {}, c
   const genAI = getGenAI();
   const config = {
     generationConfig: {
-      temperature: 0.2,
+      temperature: 0,
       maxOutputTokens: 8192,
       responseMimeType: 'application/json',
       responseSchema: googleResponseSchema
@@ -1167,6 +1212,30 @@ export async function generateGeminiQA(url, companyName, numQuestions, focusArea
   return pairs;
 }
 
+export function stampAuditDateOnSolution(solution, auditDateInput = new Date()) {
+  if (!solution || typeof solution !== 'object') return solution;
+  const d = auditDateInput ? new Date(auditDateInput) : new Date();
+  const validDate = Number.isNaN(d.getTime()) ? new Date() : d;
+  const humanAuditDate = validDate.toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+  const stampText = (val) => {
+    if (typeof val !== 'string') return val;
+    return val
+      .replace(/((?:Last\s+)?Verified\s*:\s*)(?:[A-Za-z]{3,9}\s+(?:\d{1,2},?\s+)?20\d{2}|20\d{2}-\d{2}-\d{2})/gi, `$1${humanAuditDate}`)
+      .replace(/((?:Audit|Verification)\s+Date\s*:\s*)(?:[A-Za-z]{3,9}\s+(?:\d{1,2},?\s+)?20\d{2}|20\d{2}-\d{2}-\d{2})/gi, `$1${humanAuditDate}`);
+  };
+  return {
+    ...solution,
+    title: stampText(solution.title),
+    description: stampText(solution.description),
+    code_content: stampText(solution.code_content),
+    placement_instructions: stampText(solution.placement_instructions),
+  };
+}
+
 export async function generateActionSolution(actionItem, url, companyName, context = {}) {
   const genAI = getGenAI();
   const config = {
@@ -1191,6 +1260,10 @@ export async function generateActionSolution(actionItem, url, companyName, conte
   const logoUrl = context.logoUrl || '';
   const entityGrounding = context.entityGrounding || {};
   const detectedEntities = context.detectedEntities || [];
+  const auditDateObj = context.auditDate ? new Date(context.auditDate) : new Date();
+  const validAuditDate = Number.isNaN(auditDateObj.getTime()) ? new Date() : auditDateObj;
+  const isoAuditDate = validAuditDate.toISOString().slice(0, 10);
+  const humanAuditDate = validAuditDate.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
 
   const prompt = `You are a world-class Generative Engine Optimization (GEO) and technical SEO engineer.
 Generate a verified, production-ready, non-destructive solution for this Action Item: "${actionItem}".
@@ -1200,6 +1273,7 @@ TARGET BRAND PROFILE:
 - Canonical Domain: ${canonicalUrl}
 - Brand Name: ${companyName}
 - Verified Brand Logo: ${logoUrl || 'None detected'}
+- Audit Date: ${humanAuditDate} (${isoAuditDate})
 - Existing Entity Grounding Signals: ${JSON.stringify(entityGrounding)}
 - Detected Schema Snippets: ${JSON.stringify(detectedEntities)}
 
@@ -1227,6 +1301,9 @@ MANDATORY ACCURACY & DEPLOYABILITY RULES:
 5. STEP-BY-STEP DEPLOYMENT (SIMPLE 1-2-3 INSTRUCTIONS):
    - Provide exact, simple, numbered instructions (Step 1, Step 2, Step 3) in 'placement_instructions' explaining exactly where to paste the code and how to verify it in under 2 minutes.
 
+6. AUDIT DATE STAMPING:
+   - Today's audit date is ${humanAuditDate} (${isoAuditDate}). If you include any verification date or year in comments or markup (such as "Last Verified:"), you MUST use "${humanAuditDate}" — NEVER invent outdated dates like "May 2025".
+
 Your output must be structured JSON matching the schema:
 - title: A concise, executive title (e.g., "Non-Destructive NGO Schema Enrichment with Wikidata Entity Grounding")
 - description: Clear explanation of what was detected and how this solution improves visibility in AI engines (ChatGPT Search, Perplexity, Gemini).
@@ -1236,7 +1313,7 @@ Your output must be structured JSON matching the schema:
 `;
 
   const result = await generateContentWithGeminiFallback(genAI, config, prompt);
-  return safeParseJson(result.response.text());
+  return stampAuditDateOnSolution(safeParseJson(result.response.text()), validAuditDate);
 }
 
 export async function validateGeminiQAPair(url, companyName, question, answer, evidence = {}) {
