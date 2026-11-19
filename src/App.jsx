@@ -378,7 +378,7 @@ function UnauthenticatedLayout({ children }) {
             </button>
             
             <Link
-              to="/"
+              to="/?mode=login"
               className="px-4 py-2 bg-[#7C3AED] hover:bg-[#6D28D9] text-white font-bold text-xs rounded-xl transition-all shadow-sm shadow-[#7C3AED]/20"
             >
               Sign In / Register
@@ -482,7 +482,7 @@ function App() {
       localStorage.setItem('geo_token', token);
     }
     if (userData) {
-      if (userData.email === 'isaac.beeri@gmail.com') {
+      if (String(userData.email || '').toLowerCase().trim() === 'isaac.beeri@gmail.com') {
         userData.is_admin = 1;
         userData.is_premium = 1;
         userData.tokens_remaining = 999999;
@@ -541,7 +541,7 @@ function App() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center text-slate-400 gap-4">
+      <div className="min-h-screen bg-[#FAF8FF] dark:bg-[#0D0A1A] flex flex-col items-center justify-center text-[#524C66] dark:text-slate-400 gap-4">
         <Loader2 className="w-10 h-10 animate-spin text-primary" />
         <span className="text-sm font-semibold tracking-wider uppercase">Loading Session...</span>
       </div>
@@ -553,7 +553,11 @@ function App() {
       <ThemeContext.Provider value={{ theme, setTheme }}>
         <TermsAgreementModal 
           user={user} 
-          onAgree={() => setUser({ ...user, has_agreed_tc: 1 })} 
+          onAgree={() => {
+            const updated = { ...user, has_agreed_tc: 1 };
+            localStorage.setItem('geo_user', JSON.stringify(updated));
+            setUser(updated);
+          }} 
           onLogout={logout} 
         />
       </ThemeContext.Provider>
@@ -596,6 +600,7 @@ function App() {
                     <Route path="/blog" element={<Blog />} />
                     <Route path="/blog/:slug" element={<BlogPost />} />
                     <Route path="/admin" element={isAdminUser(user) ? <AuthenticatedLayout><AdminPage /></AuthenticatedLayout> : <AuthenticatedLayout><GEOJourney /></AuthenticatedLayout>} />
+                    <Route path="*" element={<AuthenticatedLayout><Home /></AuthenticatedLayout>} />
                   </>
                 )}
               </Routes>
