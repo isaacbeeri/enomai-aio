@@ -180,10 +180,15 @@ export const generateGeoJourneyPdf = async ({
 
   const isCrawlBlocked = Boolean(
     result.crawl_blocked ||
-    (result.meta?.is_bot_protected && result.meta?.verified_dom_extracted === false) ||
-    result.geo_overall_score === null ||
-    result.geo_overall_score === undefined
+    result.crawl_status === 'blocked' ||
+    (result.meta?.is_bot_protected && result.meta?.verified_dom_extracted === false)
   );
+  const isCrawlInsufficient = Boolean(
+    !isCrawlBlocked && (result.crawl_insufficient || result.crawl_status === 'insufficient_data')
+  );
+  const isUnscoredDiagnostic = isCrawlBlocked || isCrawlInsufficient ||
+    result.geo_overall_score === null ||
+    result.geo_overall_score === undefined;
 
   const telemetry = result.engine_telemetry || result.meta?.engine_telemetry || {};
   const cv = result.cross_validation || {};
@@ -213,14 +218,32 @@ export const generateGeoJourneyPdf = async ({
     footerLeft: `enomai.com  |  Executive GEO Audit for ${domain}`,
   });
 
-  if (isCrawlBlocked) {
-    const blockReason = result.crawl_block_reason ||
-      result.meta?.crawling_issues?.join(', ') ||
-      'Target origin returned an Edge WAF / bot challenge or refused direct crawler extraction.';
+  if (isUnscoredDiagnostic) {
+    const isBlockedCase = isCrawlBlocked && !isCrawlInsufficient;
+    const blockReason = isBlockedCase
+      ? (result.crawl_block_reason ||
+        result.meta?.crawling_issues?.join(', ') ||
+        'Target origin returned an Edge WAF / bot challenge or refused direct crawler extraction.')
+      : (result.crawl_insufficient_reason ||
+        result.meta?.crawl_insufficient_reason ||
+        result.meta?.crawling_issues?.join(', ') ||
+        'Target returned minimal crawlable static HTML or a login/auth wall.');
+
+    const metrics = result.crawl_metrics || result.meta?.crawl_metrics || {};
+    const metricLine = metrics.word_count !== undefined
+      ? `Observed Static HTML Metrics: HTTP ${metrics.http_status || 200} | ${metrics.word_count} words | ${metrics.headings_count || 0} headings${metrics.login_wall_reason ? ` | Gate: ${metrics.login_wall_reason}` : ''}`
+      : '';
+    const wikidataLine = grounding?.wikidata_url
+      ? `External Entity Grounding: Verified Wikidata QID (${grounding.wikidata_url})`
+      : '';
 
     builder.drawBanner({
-      eyebrow: 'Executive GEO Crawler Diagnostic — Unscored (WAF Blocked)',
-      title: `${companyName} — Automated Crawl Blocked`,
+      eyebrow: isBlockedCase
+        ? 'Executive GEO Crawler Diagnostic — Unscored (WAF Blocked)'
+        : 'Executive GEO Crawler Diagnostic — Unscored (Insufficient Data)',
+      title: isBlockedCase
+        ? `${companyName} — Automated Crawl Blocked`
+        : `${companyName} — Insufficient Crawlable Data`,
       domain: `Target Origin: https://${domain}/`,
       rightKicker: `Audit Date: ${timestamp}`,
       leftLogo,
@@ -228,41 +251,62 @@ export const generateGeoJourneyPdf = async ({
       metaLines: [
         `Prepared by: ${preparedBy}  |  Token Billing Status: 0 Tokens Deducted`,
         `Reason: ${blockReason}`,
+        ...(metricLine ? [metricLine] : []),
+        ...(wikidataLine ? [wikidataLine] : []),
       ],
       badges: [
-        { label: 'SCORE UNAVAILABLE (WAF BLOCKED)', bg: [185, 28, 28], color: [255, 255, 255] },
+        {
+          label: isBlockedCase ? 'SCORE UNAVAILABLE (WAF BLOCKED)' : 'SCORE UNAVAILABLE (INSUFFICIENT DATA)',
+          bg: isBlockedCase ? [185, 28, 28] : [180, 83, 9],
+          color: [255, 255, 255]
+        },
         { label: '0 TOKENS CHARGED', bg: [30, 41, 59], color: [226, 232, 240] },
       ],
     });
 
     builder.drawAlertBox({
-      tone: 'danger',
+      tone: isBlockedCase ? 'danger' : 'warning',
       badge: 'DO NOT SCORE BLIND',
-      title: 'Origin DOM Was Protected by Bot Mitigation / Firewall',
-      body: `Enomai refused to fabricate an artificial GEO score because live HTML extraction from https://${domain}/ did not succeed (${blockReason}).`,
+      title: isBlockedCase
+        ? 'Origin DOM Was Protected by Bot Mitigation / Firewall'
+        : 'Login Wall or Thin Client-Rendered Shell Prevented Authoritative Scoring',
+      body: isBlockedCase
+        ? `Enomai refused to fabricate an artificial GEO score because live HTML extraction from https://${domain}/ did not succeed (${blockReason}).`
+        : `Enomai refused to fabricate an artificial GEO score because static HTML from https://${domain}/ lacked sufficient public editorial DOM (${blockReason}).`,
     });
 
     builder.drawKpiGrid([
-      { label: 'GEO Overall Score', value: 'N/A', sub: 'Origin DOM blocked', color: [185, 28, 28] },
-      { label: 'Google Tech Rating', value: 'N/A', sub: 'Requires live HTML', color: [185, 28, 28] },
-      { label: 'DOM Extraction', value: 'Blocked', sub: blockReason, valueSize: 12, color: [180, 83, 9] },
+      { label: 'GEO Overall Score', value: 'N/A', sub: isBlockedCase ? 'Origin DOM blocked' : 'Insufficient static DOM', color: isBlockedCase ? [185, 28, 28] : [180, 83, 9] },
+      { label: 'Google Tech Rating', value: 'N/A', sub: 'Requires live HTML', color: isBlockedCase ? [185, 28, 28] : [180, 83, 9] },
+      { label: 'DOM Extraction', value: isBlockedCase ? 'Blocked' : 'Low Yield', sub: blockReason, valueSize: 12, color: [180, 83, 9] },
       { label: 'Token Charge', value: '0', sub: 'Credited back automatically', color: [22, 163, 74] },
     ]);
 
     builder.drawSectionHeader(
-      '1. Publisher Policy & Crawler Access Decision',
-      'Allowing AI search or training bots is a publisher business & legal policy decision'
+      isBlockedCase
+        ? '1. Publisher Policy & Crawler Access Decision'
+        : '1. SSR Hydration & Public Content Recommendations',
+      isBlockedCase
+        ? 'Allowing AI search or training bots is a publisher business & legal policy decision'
+        : 'Making public product & entity facts accessible to non-JS AI crawlers'
     );
     builder.drawParagraph(
-      `- Review https://${domain}/robots.txt with Brand/Legal owners before changing bot rules (Google AI features use Googlebot + snippet controls; Google-Extended controls separate AI training/grounding).\n` +
-      `- If audit inspection is desired, exempt Enomai's verified inspection request or provide an HTML snapshot.\n` +
-      `- Re-run the Enomai GEO Audit once access policy is decided.`,
+      isBlockedCase
+        ? `- Review https://${domain}/robots.txt with Brand/Legal owners before changing bot rules (Google AI features use Googlebot + snippet controls; Google-Extended controls separate AI training/grounding).\n` +
+          `- If audit inspection is desired, exempt Enomai's verified inspection request or provide an HTML snapshot.\n` +
+          `- Re-run the Enomai GEO Audit once access policy is decided.`
+        : `- Serve core product summaries, navigation links, and FAQs in server-rendered (SSR) HTML before JS hydration.\n` +
+          `- Ensure public landing pages do not immediately gate automated crawlers behind an authentication/login wall.\n` +
+          `- Publish public Schema.org Organization JSON-LD and /llms.txt outside authenticated app routes.`,
       { fontSize: 9.3, lineHeight: 14, gapAfter: 10 }
     );
 
     if (typeof onProgress === 'function') onProgress(3, 3);
     const safeDomain = domain.replace(/[^a-z0-9]/gi, '_');
-    return builder.save(`Enomai_GEO_Blocked_Diagnostic_${safeDomain}.pdf`, { download });
+    const diagFile = isBlockedCase
+      ? `Enomai_GEO_Blocked_Diagnostic_${safeDomain}.pdf`
+      : `Enomai_GEO_Insufficient_Data_Diagnostic_${safeDomain}.pdf`;
+    return builder.save(diagFile, { download });
   }
 
   const rawGeo = result.geo_overall_score ?? result.scorecard?.geo_overall;
@@ -400,16 +444,27 @@ export const generateGeoJourneyPdf = async ({
         rows: playbookParams.slice(0, 12).map((param, pIdx) => {
           const es = param.engine_scores || {};
           const pLabel = relabelStaticHtmlParamName(param.fullName || param.name || param.parameter || `Parameter ${pIdx + 1}`);
-          const suppressScore = isInconclusiveCrawl && !/entity|schema/i.test(pLabel);
+          const isNotTested = param.measured === false || param.score === null || param.score === undefined || (param.id === 'core_web_vitals' && (param.score == null || param.measured === false));
+          const suppressScore = !isNotTested && isInconclusiveCrawl && !/entity|schema/i.test(pLabel);
           const sNum = Number(param.score);
+          const scoreCell = isNotTested
+            ? { text: 'N/A', bold: true, color: [100, 116, 139] }
+            : suppressScore
+              ? { text: 'Inconcl.', bold: true, color: [180, 83, 9] }
+              : { text: Number.isFinite(sNum) ? `${sNum}/10` : 'N/A', bold: true, color: builder.brandInkRgb };
+          const statusCell = isNotTested
+            ? { text: 'Not Tested', bold: true, color: [100, 116, 139] }
+            : suppressScore
+              ? { text: 'Inconclusive', bold: true, color: [180, 83, 9] }
+              : { text: sNum >= 8 ? 'Optimal' : 'Verified', bold: true, color: sNum >= 8 ? [22, 163, 74] : [217, 119, 6] };
           return [
             { text: `${pIdx + 1}. ${pLabel}`, bold: true },
             es.gemini != null ? String(es.gemini) : '-',
             es.openai != null ? String(es.openai) : '-',
             es.claude != null ? String(es.claude) : '-',
             es.copilot != null ? String(es.copilot) : '-',
-            { text: suppressScore ? 'Inconcl.' : (Number.isFinite(sNum) ? `${sNum}/10` : 'N/A'), bold: true, color: suppressScore ? [180, 83, 9] : builder.brandInkRgb },
-            { text: suppressScore ? 'Inconclusive' : (sNum >= 8 ? 'Optimal' : 'Verified'), bold: true, color: suppressScore ? [180, 83, 9] : (sNum >= 8 ? [22, 163, 74] : [217, 119, 6]) },
+            scoreCell,
+            statusCell,
           ];
         }),
       });
@@ -424,12 +479,18 @@ export const generateGeoJourneyPdf = async ({
     ? Object.entries(robotsPolicy.ai_crawlers).filter(([, st]) => st === 'disallowed').map(([b]) => b)
     : [];
 
+  const pagesCrawledCount = siteCrawlSummary?.pages_crawled || sampledPages.length || 1;
+  const siteWideMissingAlts = siteCrawlSummary?.total_missing_alts ?? missingAlts;
+  const missingAltScopeLabel = pagesCrawledCount > 1
+    ? `${missingAlts} on homepage (${siteWideMissingAlts} total across ${pagesCrawledCount} audited pages)`
+    : `${missingAlts} on homepage`;
+
   const execFindings = [
     `• Site & Engine Coverage: Audited ${scopeLabel} (avg ${siteCrawlSummary?.avg_word_count || wordCount} words/page) across ${liveEngineCount} live AI engine(s) + DOM heuristic.`,
     `• Technical GEO vs. AI Visibility: Technical GEO readiness scored ${geoScore !== null ? `${geoScore}/100` : 'N/A'} (HTML Signals: ${googleScore !== null ? `${googleScore}/100` : 'N/A'}${isInconclusiveCrawl ? ' — Note: thin static homepage DOM <50 words, likely JS-rendered' : ''}); unbranded AI discovery surfaced the brand in ${execUnbranded.length > 0 ? `${execUnbrandedHits}/${execUnbranded.length}` : '0/0'} non-branded queries${execLiveWeb.length > 0 ? ` (${execLiveWebHits}/${execLiveWeb.length} live web citations)` : ''}.`,
     blockedBots.length > 0
       ? `• Critical AI Crawler Block: robots.txt currently disallows ${blockedBots.join(', ')} — limiting AI training/retrieval visibility.`
-      : `• AI Crawler Policy & Hygiene: ${robotsPolicy?.found ? 'robots.txt allows/partially allows major AI bots' : 'robots.txt not verified'}; observed ${siteCrawlSummary?.total_missing_alts ?? missingAlts} missing image alt attributes across audited pages.`,
+      : `• AI Crawler Policy & Hygiene: ${robotsPolicy?.found ? 'robots.txt allows/partially allows major AI bots' : 'robots.txt not verified'}; observed ${missingAltScopeLabel} missing image alt attributes.`,
   ].join('\n');
 
   const execRecs = [
@@ -437,7 +498,7 @@ export const generateGeoJourneyPdf = async ({
       ? `1. [Policy / Legal] Review robots.txt directives for ${blockedBots.join(', ')} to align AI search visibility with brand policy.`
       : `1. [CMO / Content] Expand product-level comparison tables & direct Q&A blocks on core product pages where unbranded AI discovery is below 100%.`,
     `2. [Web / Schema] Add missing BreadcrumbList & FAQPage JSON-LD and declared 'knowsAbout' topics on core product/service pages (currently ${grounding.same_as_links?.length || 0} sameAs profiles, ${grounding.knows_about?.length || 0} knowsAbout topics).`,
-    `3. [Accessibility / SEO] Remediate ${siteCrawlSummary?.total_missing_alts ?? missingAlts} missing alt attributes and generic anchor links across audited pages.`,
+    `3. [Accessibility / SEO] Remediate missing alt attributes (${missingAltScopeLabel}) and generic anchor links across audited pages.`,
   ].join('\n');
 
   builder.drawAlertBox({
@@ -474,7 +535,8 @@ export const generateGeoJourneyPdf = async ({
       : `Scope: ${scopeLabel} | Static HTML | ${promptCount} Prompts`,
     body:
       `${isInconclusiveCrawl ? 'WARNING: Static HTML returned fewer than 50 visible words (likely client-rendered SPA shell); HTML scores are INCONCLUSIVE. ' : ''}${scoreCalcNote} Telemetry: ${engineScopeSummary}. ${provLine}\n` +
-      `NOT TESTED in this run: ${promptCount === 0 ? 'Consumer AI prompts & live citation share (0 prompts run — see Sec. 2), ' : ''}${sampledPages.length === 1 ? 'inner category/article/support pages (homepage only), ' : ''}live CrUX Core Web Vitals (INP/CLS) and rendered JS-only DOM${evidenceProbes.some(p => p.citation_basis === 'live_web_search') ? '.' : ', and live web-search grounding.'}`,
+      `NOT TESTED in this run: ${promptCount === 0 ? 'Consumer AI prompts & live citation share (0 prompts run — see Sec. 2), ' : ''}${sampledPages.length === 1 ? 'inner category/article/support pages (homepage only), ' : ''}live CrUX Core Web Vitals (INP/CLS) and rendered JS-only DOM${evidenceProbes.some(p => p.citation_basis === 'live_web_search') ? '.' : ', and live web-search grounding.'}\n` +
+      `Score Stability Note: Multi-model LLM scoring runs at temperature 0 for maximum determinism; minor ±2-4 pt run-to-run variance may still occur across live provider responses.`,
   });
 
   const mentionCount = evidenceProbes.filter((p) => p.brand_mentioned).length;
@@ -501,7 +563,7 @@ export const generateGeoJourneyPdf = async ({
         'Increase owned-domain citation rate & entity accuracy across agreed audience prompts',
       ],
       [
-        `Static HTML hygiene: ${missingAlts} image(s) missing alt, ${genericLinks} generic link(s) (Ticket T-01)`,
+        `Static HTML hygiene: ${missingAlts} on homepage (${siteWideMissingAlts} across ${pagesCrawledCount} audited page(s)) missing alt, ${genericLinks} generic link(s) (Ticket T-01)`,
         { text: 'Observed', bold: true, color: [22, 163, 74] },
         'Review flagged alt attributes & generic anchors on sampled URL (Web / Accessibility)',
         'S',
@@ -1114,7 +1176,7 @@ ${pillarExamples.slice(0, 3).map((p, i) => `    {
       : [
           'T-01',
           canonicalUrl,
-          `${missingAlts} image(s) missing alt${altSampleText}; ${genericLinks} generic link(s)${linkSampleText} (Static HTML)`,
+          `${missingAlts} image(s) missing alt on homepage (${siteCrawlSummary?.total_missing_alts ?? missingAlts} across ${siteCrawlSummary?.pages_crawled || sampledPages.length || 1} audited page(s))${altSampleText}; ${genericLinks} generic link(s)${linkSampleText} (Static HTML)`,
           'Review each flagged image/link in context; add meaningful or empty alt="" (Web)',
           'Medium',
           'Re-crawl & manual review',

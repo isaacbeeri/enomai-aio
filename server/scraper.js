@@ -336,9 +336,12 @@ function normalizeHostValue(raw) {
   return String(raw || '').trim().replace(/^https?:\/\//i, '').split(/[/?#]/)[0].replace(/^www\./i, '').toLowerCase();
 }
 
-function hostsMatchStrict(a, b) {
+export function hostsMatchStrict(a, b, { allowSharedRoot = false } = {}) {
   if (!a || !b || !a.includes('.') || !b.includes('.')) return false;
-  if (SHARED_PLATFORM_HOSTS.has(a) || SHARED_PLATFORM_HOSTS.has(b)) return false;
+  if (SHARED_PLATFORM_HOSTS.has(a) || SHARED_PLATFORM_HOSTS.has(b)) {
+    if (allowSharedRoot && a === b) return true;
+    return false;
+  }
   return a === b || a.endsWith('.' + b) || b.endsWith('.' + a);
 }
 
@@ -409,7 +412,7 @@ function dedupeSameAsLinks(urls = [], allowWikidata = false) {
   return Array.from(seen.values());
 }
 
-async function lookupWikidataEntity(searchTerms = [], candidateHosts = [], knownSameAs = []) {
+async function lookupWikidataEntity(searchTerms = [], candidateHosts = [], knownSameAs = [], { isRootAudit = false } = {}) {
   try {
     const cleanHosts = [...new Set(candidateHosts.map(normalizeHostValue).filter(Boolean))];
     const baseTerms = searchTerms.map(t => String(t || '').trim()).filter(t => t.length >= 2);
@@ -448,7 +451,8 @@ async function lookupWikidataEntity(searchTerms = [], candidateHosts = [], known
         const enwiki = ent.sitelinks?.enwiki?.title;
         const wikipediaUrl = enwiki ? `https://en.wikipedia.org/wiki/${encodeURIComponent(enwiki.replace(/ /g, '_'))}` : null;
 
-        const hostMatches = officialUrls.some(u => cleanHosts.some(ch => hostsMatchStrict(u, ch)));
+        const hasRootP856 = rawOfficialUrls.some(u => /^https?:\/\/[^/]+\/?$/i.test(String(u || '').trim()));
+        const hostMatches = officialUrls.some(u => cleanHosts.some(ch => hostsMatchStrict(u, ch, { allowSharedRoot: isRootAudit && hasRootP856 })));
         const xMatch = getClaimStrings(claims, 'P2002').some(h => siteHandles.x.has(h.toLowerCase()));
         const ghMatch = getClaimStrings(claims, 'P2037').some(h => siteHandles.github.has(h.toLowerCase()));
         const igMatch = getClaimStrings(claims, 'P2003').some(h => siteHandles.instagram.has(h.toLowerCase()));
@@ -476,7 +480,6 @@ async function lookupWikidataEntity(searchTerms = [], candidateHosts = [], known
         else if (partialLabelMatch) score += 15;
         else if (brandTargets.length > 0) score -= 45; // Penalize sister/sub-brand mismatch (e.g. More4 vs Channel 4)
 
-        const hasRootP856 = rawOfficialUrls.some(u => /^https?:\/\/[^/]+\/?$/i.test(String(u || '').trim()));
         if (hasRootP856 && hostMatches) score += 10;
 
         if (score >= 45 && (!bestCandidate || score > bestCandidate.score)) {
@@ -893,7 +896,62 @@ function selectBalancedSiteUrls(homepageCandidates = [], sitemapUrls = [], canon
   return selected;
 }
 
-async function fetchSubpagePassages(urls, companyName, originHost, preferredUa = null) {
+export function detectLoginWallOrAuthGate($, finalUrl = '', rawHtml = '', approxWordCount = 0, homePassages = []) {
+  try {
+    const pathname = new URL(String(finalUrl || 'https://example.com')).pathname.toLowerCase();
+    if (/\/(?:accounts\/login|login|signin|sign-in|authwall|checkpoint|challenge)(?:\/|$)/i.test(pathname)) {
+      return `Redirected to authentication / login wall (${pathname})`;
+    }
+  } catch {}
+  const lower = String(rawHtml || '').toLowerCase();
+  const bodyText = ($ ? $('body').text() : '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const hasPasswordInput = ($ ? $('input[type="password"]').length > 0 : false) || lower.includes('type="password"') || lower.includes("type='password'");
+  const hasAuthWallCopy =
+    /(?:log in to|sign up to see|sign in to continue|create an account to|continue with facebook|forgot password\?|don't have an account\? sign up|we're sorry, but instagram|enable javascript to run)/i.test(bodyText) ||
+    /(?:"login_page"|accounts\/login|loginform)/i.test(lower);
+  const isThinContent = approxWordCount < 100 && (!Array.isArray(homePassages) || homePassages.length <= 1);
+  if (isThinContent && (hasPasswordInput || hasAuthWallCopy)) {
+    return 'Login wall or authentication-gated JS shell returned minimal public HTML content';
+  }
+  return null;
+}
+
+export function evaluateCrawlSufficiency({
+  loginWallReason = null,
+  homeWordCount = 0,
+  totalWords = 0,
+  passagesCount = 0,
+  pagesAudited = 1,
+  headingsCount = 0,
+  schemasFound = 0,
+  groundingHealth = 0,
+  httpStatus = 200,
+} = {}) {
+  if (loginWallReason) {
+    return { insufficient: true, reason: loginWallReason };
+  }
+  if (homeWordCount < 40 && passagesCount === 0 && totalWords < 60 && headingsCount === 0) {
+    return {
+      insufficient: true,
+      reason: `Empty or client-rendered static HTML shell (${homeWordCount} visible words, 0 extracted passages, 0 headings across ${pagesAudited} page(s); HTTP ${httpStatus || 200}).`,
+    };
+  }
+  if (homeWordCount < 50 && passagesCount <= 1 && totalWords < 100 && headingsCount === 0 && schemasFound === 0) {
+    return {
+      insufficient: true,
+      reason: `Static HTML crawl yielded insufficient public content (${homeWordCount} words, ${passagesCount} passage(s), 0 headings, 0 schemas).`,
+    };
+  }
+  if (pagesAudited <= 1 && homeWordCount < 80 && passagesCount <= 1 && groundingHealth < 25) {
+    return {
+      insufficient: true,
+      reason: `Crawl yield and grounding health below minimum threshold (${homeWordCount} words, ${passagesCount} passage(s), ${groundingHealth}% grounding health on 1 page).`,
+    };
+  }
+  return { insufficient: false, reason: null };
+}
+
+async function fetchSubpagePassages(urls, companyName, originHost, preferredUa = null, acceptLanguage = 'en-US,en;q=0.9') {
   const cheerioMod = await import('cheerio');
   const cheerioLoad = cheerioMod.load || cheerioMod.default?.load;
   const subPassages = [];
@@ -909,7 +967,7 @@ async function fetchSubpagePassages(urls, companyName, originHost, preferredUa =
           {
             'User-Agent': preferredUa || 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15',
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-            'Accept-Language': 'he-IL,he;q=0.9,en-US;q=0.8,en;q=0.7',
+            'Accept-Language': acceptLanguage,
           },
           6500
         );
@@ -1047,6 +1105,21 @@ export async function scrapeWebsiteMeta(url) {
     }];
 
     const preferredUa = res.run_provenance?.user_agent || null;
+    const homeLangText = `${res.title || ''} ${res.description || ''} ${res.live_signals?.content_snippet || ''}`;
+    const homeHebCount = (homeLangText.match(/[\u0590-\u05FF]/g) || []).length;
+    const homeLatCount = (homeLangText.match(/[A-Za-z]/g) || []).length;
+    const isIlDomain = /\.il$/i.test(originHost);
+    const isHebrewSite = Boolean(
+      /^he\b/i.test(res._htmlLang || '') ||
+      /^he[_-]/i.test(res._ogLocale || '') ||
+      (homeHebCount >= 15 && (homeHebCount / Math.max(1, homeHebCount + homeLatCount)) >= 0.15) ||
+      (isIlDomain && homeHebCount >= 4)
+    );
+    res.detected_language = isHebrewSite ? 'he' : 'en';
+    const subpageAcceptLang = isHebrewSite
+      ? 'he-IL,he;q=0.9,en-US;q=0.8,en;q=0.7'
+      : 'en-US,en;q=0.9';
+
     const { robotsPolicy, sitemapDiscovery, sitemapUrls } = await fetchRobotsAndSitemaps(originUrl, originHost, preferredUa);
     const targetSubpages = selectBalancedSiteUrls(
       Array.isArray(res._subpageCandidates) ? res._subpageCandidates : [],
@@ -1060,7 +1133,8 @@ export async function scrapeWebsiteMeta(url) {
         targetSubpages,
         res.company_name,
         originHost,
-        preferredUa
+        preferredUa,
+        subpageAcceptLang
       );
       if (subPages.length > 0) {
         const seenPageUrls = new Set(crawledPages.map(p => String(p.url || '').replace(/\/+$/, '').toLowerCase()));
@@ -1124,10 +1198,56 @@ export async function scrapeWebsiteMeta(url) {
       total_images: totalImages,
       discovered_topics: discoveredTopics.slice(0, 10),
     };
+
+    const headingsCount = Number(res.live_signals?.headings?.h1 || 0) + Number(res.live_signals?.headings?.h2 || 0);
+    const schemasFound = Array.isArray(res.live_signals?.schemas) ? res.live_signals.schemas.length : 0;
+    const groundingHealth = Number(res.live_signals?.entity_grounding?.entity_grounding_score || 0);
+    const crawlMetrics = {
+      http_status: res.http_status || 200,
+      static_words: homeWordCount,
+      total_crawled_words: totalWords,
+      passages_extracted: combinedPassages.length,
+      pages_audited: crawledPages.length,
+      headings_count: headingsCount,
+      schemas_found: schemasFound,
+      grounding_health: groundingHealth,
+    };
+    res.crawl_metrics = crawlMetrics;
+
+    const sufficiency = evaluateCrawlSufficiency({
+      loginWallReason: res._loginWallReason || null,
+      homeWordCount,
+      totalWords,
+      passagesCount: combinedPassages.length,
+      pagesAudited: crawledPages.length,
+      headingsCount,
+      schemasFound,
+      groundingHealth,
+      httpStatus: res.http_status || 200,
+    });
+
+    if (sufficiency.insufficient) {
+      res.crawl_status = 'insufficient_data';
+      res.crawl_insufficient = true;
+      res.crawl_insufficient_reason = sufficiency.reason;
+      res.verified_dom_extracted = false;
+      res.crawl_quality = 'insufficient_data';
+      res.live_signals.verified_dom_extracted = false;
+      res.live_signals.crawl_status = 'insufficient_data';
+      res.external_presence = {
+        company_name: res.company_name,
+        description: res.description || null,
+        entity_grounding: res.live_signals?.entity_grounding || null,
+      };
+    }
   }
 
   delete res._homePassages;
   delete res._subpageCandidates;
+  delete res._htmlLang;
+  delete res._htmlDir;
+  delete res._ogLocale;
+  delete res._loginWallReason;
   return res;
 }
 
@@ -1401,13 +1521,18 @@ async function _scrapeWebsiteMetaCore(url) {
     }
 
     // Live Wikidata lookup for authoritative Knowledge Graph entity
+    let isRootAudit = true;
+    try {
+      const reqPath = new URL(normalizedUrl).pathname;
+      isRootAudit = !reqPath || reqPath === '/' || /^\/(?:he|en|ar|fr|es|de)\/?$/.test(reqPath);
+    } catch {}
     const searchTerms = [
       result.company_name,
       formattedBrand,
       bareHost.split('.')[0],
       hostname.replace(/^www\./, '').split('.')[0]
     ];
-    const wd = await lookupWikidataEntity(searchTerms, candidateHosts);
+    const wd = await lookupWikidataEntity(searchTerms, candidateHosts, [], { isRootAudit });
 
     if (wd) {
       result.company_name = wd.label || result.company_name;
@@ -1437,6 +1562,7 @@ async function _scrapeWebsiteMetaCore(url) {
         has_certifications: [],
         wikidata_url: wd?.wikidataUrl || null,
         wikidata_qid: wd?.qid || null,
+        wikidata_description: wd?.description || null,
         wikidata_in_schema: false,
         wikipedia_url: wd?.wikipediaUrl || null,
         same_as_links: [wd?.wikipediaUrl, wd?.wikidataUrl].filter(Boolean),
@@ -1701,13 +1827,20 @@ async function _scrapeWebsiteMetaCore(url) {
     let wikipediaUrl = combinedSameAs.find(l => l.toLowerCase().includes('wikipedia.org')) || null;
 
     // Live Wikidata API lookup if not explicitly linked in JSON-LD sameAs
+    let isRootAudit = true;
+    try {
+      const reqPath = new URL(normalizedUrl).pathname;
+      isRootAudit = !reqPath || reqPath === '/' || /^\/(?:he|en|ar|fr|es|de)\/?$/.test(reqPath);
+    } catch {}
+    let wikidataDescription = null;
     if (!wikidataUrl) {
       const bareHost = (destinationHost || hostname).replace(/^www\./i, '');
       const brandCandidate = (primaryEntity?.legalName || primaryEntity?.name || ogSiteName || bareHost.split('.')[0] || '').trim();
-      const wd = await lookupWikidataEntity([brandCandidate, bareHost, bareHost.split('.')[0]], candidateHosts, combinedSameAs);
+      const wd = await lookupWikidataEntity([brandCandidate, bareHost, bareHost.split('.')[0]], candidateHosts, combinedSameAs, { isRootAudit });
       if (wd) {
         wikidataQid = wd.qid;
         wikidataUrl = wd.wikidataUrl;
+        wikidataDescription = wd.description || null;
         wikidataStatus = 'verified';
         wikidataMatchMethod = wd.matchMethod || 'official_website_p856';
         wikidataConfidence = wd.confidence || 'Medium';
@@ -1735,6 +1868,7 @@ async function _scrapeWebsiteMetaCore(url) {
         .map(normalizeCertificationLabel)
         .filter(Boolean),
       wikidata_url: wikidataUrl,
+      wikidata_description: wikidataDescription,
       wikidata_match_basis: wikidataMatchMethod,
       wikidata_confidence: wikidataConfidence,
       wikidata_qid: wikidataQid,
@@ -1929,6 +2063,17 @@ async function _scrapeWebsiteMetaCore(url) {
       content_hash: contentHash,
     };
     result.crawl_quality = approxWordCount < 50 ? 'inconclusive_thin_dom' : 'adequate';
+    result.http_status = response?.status || null;
+    result._htmlLang = $('html').attr('lang') || '';
+    result._htmlDir = $('html').attr('dir') || '';
+    result._ogLocale = $('meta[property="og:locale"]').attr('content') || '';
+    result._loginWallReason = detectLoginWallOrAuthGate(
+      $,
+      result.run_provenance?.final_url || result.canonical_url || normalizedUrl,
+      html,
+      approxWordCount,
+      result._homePassages
+    );
     // -----------------------------------------
 
     result.company_name = jsonLdName || ogSiteName || cleanTitleToName(result.title, hostname) || result.company_name;

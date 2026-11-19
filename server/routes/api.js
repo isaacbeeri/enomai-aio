@@ -2,11 +2,16 @@ import express from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { GoogleGenerativeAI } from '@google/generative-ai';
-import { dbRun, dbAll, dbGet, deductTokenAtomic, refundTokenAtomic } from '../db.js';
+import {
+  dbRun, dbAll, dbGet, deductTokenAtomic, refundTokenAtomic,
+  recordTokenLedger, deductTokenWithLedger, refundTokenWithLedger,
+  getIdempotencyRecord, claimIdempotencyKey, completeIdempotencyKey, failIdempotencyKey,
+  findRecentCompletedIdempotency
+} from '../db.js';
 import { scrapeWebsiteMeta } from '../scraper.js';
 import { runGeoJourneyEvidenceProbes } from '../services/geoEvidenceProbeService.js';
 import { runGeminiGeoAudit, runGeminiGoogleAudit, normalizeGoogleAuditResult, CANONICAL_GOOGLE_PARAMETERS, generateGeminiQA, generateActionSolution, validateGeminiQAPair, checkEngineReferral,
-  probeRealEngineReferral, resolveBrandProfileContext, resolveSafeSchemaOrgType } from '../services/geminiService.js';
+  probeRealEngineReferral, resolveBrandProfileContext, resolveSafeSchemaOrgType, stampAuditDateOnSolution } from '../services/geminiService.js';
 import { runOpenAIGeoAudit, runOpenAIGoogleAudit, runOpenAICrossEngineAudit, validateQAPair, checkOpenAIEngineReferral, generateOpenAIActionSolution } from '../services/openaiService.js';
 import { generateMultiEngineQA, isProviderCreditOrAuthError } from '../services/qaService.js';
 import { runClaudeGeoAudit, runClaudeGoogleAudit, CLAUDE_FALLBACK_MODELS, createClaudeMessage, validateClaudeQAPair } from '../services/claudeService.js';
@@ -107,7 +112,11 @@ async function runSimulatedEngineAudit(engineName, url, companyName, crawlingIss
   const baseGoogleAudit = normalizeGoogleAuditResult(null, url, companyName, liveSignals, crawlingIssues);
   const fallbackGoogleParamScores = {};
   baseGoogleAudit.parameters.forEach(p => {
-    fallbackGoogleParamScores[p.id] = Math.round(Math.min(9.8, Math.max(2.0, p.score)) * 10) / 10;
+    if (p.measured === false || p.score === null || p.score === undefined) {
+      fallbackGoogleParamScores[p.id] = null;
+    } else {
+      fallbackGoogleParamScores[p.id] = Math.round(Math.min(9.8, Math.max(2.0, Number(p.score))) * 10) / 10;
+    }
   });
 
   const signalFallback = {
@@ -729,6 +738,155 @@ const WAF_ALLOWLIST_GUIDANCE = [
   'Whitelist Enomai inspection requests or run audits against a staging host without bot mitigation blocking.'
 ];
 
+const INSUFFICIENT_DATA_GUIDANCE = [
+  'Render core brand overview, product facts, and navigation links in server-side HTML (SSR) before client JavaScript hydration.',
+  'Ensure the public landing page does not force immediate authentication or redirect automated crawlers to a login wall.',
+  'Publish public Schema.org JSON-LD entity metadata and a clean /llms.txt endpoint outside authenticated routes.'
+];
+
+const inFlightJourneyRuns = new Map();
+const inFlightQaRuns = new Map();
+
+function normalizeTargetKey(rawUrl) {
+  const s = String(rawUrl || '').trim();
+  if (!s) return '';
+  try {
+    const withProto = /^https?:\/\//i.test(s) ? s : `https://${s}`;
+    const u = new URL(withProto);
+    const host = u.hostname.replace(/^www\./i, '').toLowerCase();
+    const path = (u.pathname || '/').replace(/\/+$/, '') || '/';
+    return path === '/' ? host : `${host}${path.toLowerCase()}`;
+  } catch {
+    return s.replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/+$/, '').toLowerCase();
+  }
+}
+
+async function verifyUrlResolves(candidateUrl, fallbackUrl, cache = new Map()) {
+  const cleanCandidate = String(candidateUrl || '').trim();
+  if (!cleanCandidate || !/^https?:\/\//i.test(cleanCandidate)) return fallbackUrl || null;
+  if (cache.has(cleanCandidate)) {
+    return cache.get(cleanCandidate) ? cleanCandidate : (fallbackUrl || null);
+  }
+  const probe = async (method) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3200);
+    try {
+      const resp = await fetch(cleanCandidate, {
+        method,
+        redirect: 'follow',
+        signal: controller.signal,
+        headers: { 'User-Agent': 'Enomai-LinkVerifier/1.0' }
+      });
+      return resp.status;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  let ok = false;
+  try {
+    let status = await probe('HEAD');
+    if (status === 405 || status === 501 || status === 400) {
+      status = await probe('GET');
+    }
+    ok = status >= 200 && status < 400;
+  } catch {
+    ok = false;
+  }
+  cache.set(cleanCandidate, ok);
+  return ok ? cleanCandidate : (fallbackUrl || null);
+}
+
+const NEWS_PROMO_SPAM_RE = /\b(coupon\s*code|promo\s*code|discount\s*code|free\s*download|cracked|mod\s*apk|hiring\s*now|job\s*opening|jobs\s*in|salary\s*range|sponsored\s*post)\b/i;
+
+function escapeRegExpForNews(str) {
+  return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function tokenMatchesHeadline(headlineLower, token) {
+  const tok = String(token || '').trim().toLowerCase();
+  if (!tok || tok.length < 2) return false;
+  if (/[^\x00-\x7F]/.test(tok)) {
+    return headlineLower.includes(tok);
+  }
+  const re = new RegExp(`(?:^|[^a-z0-9])${escapeRegExpForNews(tok)}(?:$|[^a-z0-9])`, 'i');
+  return re.test(headlineLower);
+}
+
+export function filterBrandNewsItems(rawItems, { brandTerm = '', domainRoot = '', rawDomain = '', cutoffMs = 0, minItems = 2 } = {}) {
+  const brandLower = String(brandTerm || '').trim().toLowerCase();
+  const rootLower = String(domainRoot || '').trim().toLowerCase();
+  const domainLower = String(rawDomain || '').trim().toLowerCase();
+  const matchTokens = [...new Set([brandLower, rootLower, domainLower].filter((t) => t && t.length >= 3))];
+
+  const matched = [];
+  const seenTitles = new Set();
+
+  for (const item of (Array.isArray(rawItems) ? rawItems : [])) {
+    const rawTitle = String(item?.title || '').trim();
+    const source = String(item?.source || '').trim();
+    const pubRaw = String(item?.pubRaw || item?.pubDate || '').trim();
+    const link = String(item?.link || '').trim();
+    if (!rawTitle || rawTitle.toLowerCase().includes('google news')) continue;
+
+    // Strip trailing " - Source" or " | Source" attributed by Google News RSS before token matching
+    let cleanHeadline = rawTitle;
+    if (source) {
+      const escapedSource = escapeRegExpForNews(source);
+      cleanHeadline = cleanHeadline
+        .replace(new RegExp(`\\s+[-–|]\\s+${escapedSource}\\s*$`, 'i'), '')
+        .trim();
+    } else {
+      cleanHeadline = cleanHeadline.replace(/\s+[-–|]\s+[^-–|]{2,45}$/, '').trim() || rawTitle;
+    }
+
+    const pubDate = pubRaw ? new Date(pubRaw) : null;
+    const pubMs = pubDate && !Number.isNaN(pubDate.getTime()) ? pubDate.getTime() : 0;
+    if (cutoffMs && pubMs && pubMs < cutoffMs) continue;
+
+    if (NEWS_PROMO_SPAM_RE.test(cleanHeadline)) continue;
+
+    // Reject self-published or ambiguous lookalike sources matching target brand/domain
+    const sourceNorm = source.toLowerCase().replace(/\s+/g, ' ');
+    const headlineLower = cleanHeadline.toLowerCase();
+    const isSourceSameAsBrand = Boolean(
+      (brandLower && sourceNorm === brandLower) ||
+      (rootLower && sourceNorm === rootLower) ||
+      (domainLower && sourceNorm === domainLower)
+    );
+    if (isSourceSameAsBrand) continue;
+
+    const headlineMatched = matchTokens.some((tok) => tokenMatchesHeadline(headlineLower, tok));
+    if (!headlineMatched) continue;
+
+    // For short or ambiguous 1-word brands (<4 chars), require domain match or unambiguous quote context
+    if (brandLower.length < 4 && domainLower && !headlineLower.includes(domainLower) && !tokenMatchesHeadline(headlineLower, brandLower)) {
+      continue;
+    }
+
+    const dedupKey = cleanHeadline.toLowerCase().slice(0, 70);
+    if (seenTitles.has(dedupKey)) continue;
+    seenTitles.add(dedupKey);
+
+    matched.push({
+      title: cleanHeadline,
+      source: source || 'Google News',
+      link: /^https?:\/\//i.test(link) ? link : '',
+      published_at: pubMs ? pubDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : (item?.published_at || ''),
+      _pubMs: pubMs,
+    });
+  }
+
+  matched.sort((a, b) => (b._pubMs || 0) - (a._pubMs || 0));
+  if (matched.length < minItems) {
+    return { items: [], matchedCount: matched.length, fallback: true };
+  }
+  return {
+    items: matched.slice(0, 8).map(({ _pubMs, ...rest }) => rest),
+    matchedCount: matched.length,
+    fallback: false
+  };
+}
+
 // Helper to extract domain from website URL
 const extractDomain = (url) => {
   try {
@@ -793,6 +951,28 @@ router.post('/public/journey-audit', async (req, res) => {
       });
     }
 
+    if (meta.crawl_insufficient || meta.crawl_status === 'insufficient_data') {
+      const domain = extractDomain(url);
+      return res.json({
+        url,
+        domain,
+        company_name: meta.company_name || domain.charAt(0).toUpperCase() + domain.slice(1),
+        logo_url: meta.logo_url || `https://www.google.com/s2/favicons?sz=128&domain=${domain}`,
+        crawl_blocked: false,
+        crawl_insufficient: true,
+        crawl_status: 'insufficient_data',
+        crawl_insufficient_reason: meta.crawl_insufficient_reason || 'Target returned minimal crawlable text or an authentication/login wall.',
+        crawl_metrics: meta.crawl_metrics || null,
+        geo_overall_score: null,
+        google_overall_score: null,
+        google_score: null,
+        tokens_charged: 0,
+        external_presence: meta.external_presence || null,
+        meta,
+        insufficient_guidance: INSUFFICIENT_DATA_GUIDANCE
+      });
+    }
+
     const domain = extractDomain(url);
     const companyName = meta.company_name || domain.charAt(0).toUpperCase() + domain.slice(1);
     const logoUrl = meta.logo_url || `https://www.google.com/s2/favicons?sz=128&domain=${domain}`;
@@ -851,8 +1031,8 @@ router.post('/public/journey-audit', async (req, res) => {
 });
 
 function isLegacyBlockedOrUnusableShowcase(row, traits, meta, companyName) {
-  if (row?.crawl_status === 'blocked') return true;
-  if (meta?.crawl_blocked || meta?.is_bot_protected || meta?.is_unreachable) return true;
+  if (row?.crawl_status === 'blocked' || row?.crawl_status === 'insufficient_data') return true;
+  if (meta?.crawl_blocked || meta?.crawl_insufficient || meta?.is_bot_protected || meta?.is_unreachable) return true;
   if (meta && meta.verified_dom_extracted === false) return true;
 
   const cleanName = String(companyName || '').trim();
@@ -887,7 +1067,7 @@ router.get('/public/recent-audits', async (req, res) => {
        INNER JOIN (
          SELECT MAX(id) as max_id 
          FROM analysis_history 
-         WHERE website_url IS NOT NULL AND geo_traits IS NOT NULL AND geo_overall_score IS NOT NULL AND COALESCE(crawl_status, 'completed') != 'blocked'
+         WHERE website_url IS NOT NULL AND geo_traits IS NOT NULL AND geo_overall_score IS NOT NULL AND COALESCE(crawl_status, 'completed') NOT IN ('blocked', 'insufficient_data')
          GROUP BY website_url
        ) latest ON h.id = latest.max_id
        ORDER BY h.id DESC
@@ -937,107 +1117,282 @@ router.get('/public/recent-audits', async (req, res) => {
 
 // Audit: Run Full Multi-Engine Audit
 router.post('/journey/run', authenticateUser, async (req, res) => {
-  const { url } = req.body;
+  const { url, force_refresh } = req.body;
   if (!url) return res.status(400).json({ error: 'URL is required' });
 
-  if (req.user.tokens_remaining <= 0 && !req.user.is_premium) {
-    return res.status(403).json({ error: 'Out of credits. Please upgrade to Premium or verify API keys.' });
-  }
+  const idempotencyKey = String(req.headers['x-idempotency-key'] || req.body?.idempotency_key || '').trim().slice(0, 128);
+  const normalizedTarget = normalizeTargetKey(url);
+  const flightKey = `${req.user.id}:journey:${normalizedTarget}`;
 
-  let tokenDeducted = false;
   try {
-    // 1. Scrape & Crawl Site HTML (0 tokens charged until DOM inspection succeeds)
-    let meta;
-    try {
-      meta = await scrapeWebsiteMeta(url);
-    } catch (e) {
-      meta = {
-        is_unreachable: true,
-        unreachable_reason: 'scrape_error',
-        unreachable_message: `The website "${extractDomain(url)}" does not exist or could not be reached.`,
-        company_name: extractDomain(url)
-      };
-    }
-    if (meta.is_unreachable && !meta.company_name) {
-      meta.company_name = extractDomain(url);
-    }
-    if (meta.is_unreachable) {
-      const errMsg = meta.unreachable_message || `The website "${extractDomain(url)}" does not exist or could not be reached.`;
-      return res.status(400).json({
-        error: errMsg,
-        is_unreachable: true,
-        reason: meta.unreachable_reason || 'unreachable',
-        message: errMsg
-      });
+    if (idempotencyKey) {
+      const existingIdemp = await getIdempotencyRecord(idempotencyKey, req.user.id);
+      if (existingIdemp) {
+        if (existingIdemp.status === 'completed' && existingIdemp.response_json) {
+          const cachedPayload = safeJsonParse(existingIdemp.response_json, null);
+          if (cachedPayload) {
+            const freshUser = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]);
+            return res.json({
+              ...cachedPayload,
+              tokens_remaining: freshUser ? freshUser.tokens_remaining : cachedPayload.tokens_remaining,
+              idempotent_replay: true,
+              tokens_charged: 0
+            });
+          }
+        }
+        if (existingIdemp.status === 'in_flight') {
+          const sharedPromise = inFlightJourneyRuns.get(flightKey);
+          if (sharedPromise) {
+            const shared = await sharedPromise;
+            const freshUser = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]);
+            return res.status(shared.statusCode).json({
+              ...shared.payload,
+              tokens_remaining: freshUser ? freshUser.tokens_remaining : shared.payload.tokens_remaining,
+              coalesced_request: true,
+              tokens_charged: 0
+            });
+          }
+          return res.status(409).json({ error: 'An identical audit is already in progress. Please wait for it to finish.' });
+        }
+      }
     }
 
-    // F1 Gate: Target firewall/WAF blocked live DOM extraction -> 0 tokens charged, zero synthetic scores
-    if (meta.crawl_blocked || (meta.is_bot_protected && !meta.verified_dom_extracted)) {
-      const domain = extractDomain(url);
-      const blockReason = meta.crawl_block_reason || meta.crawling_issues?.[0] || 'Target firewall / WAF blocked automated inspection.';
-      const blockedMeta = { ...meta, crawl_blocked: true, crawl_status: 'blocked', tokens_charged: 0 };
-      try {
-        await dbRun(
-          `INSERT INTO analysis_history
-           (user_id, user_name, website_url, geo_traits, geo_overall_score, google_parameters, google_overall_score, analysis_date, company_name, logo_url, cross_validation, meta_json, telemetry_json, crawl_status)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [
-            req.user.id,
-            req.user.email.split('@')[0],
-            url,
-            JSON.stringify({}),
-            null,
-            JSON.stringify([]),
-            null,
-            new Date().toISOString(),
-            meta.company_name || domain,
-            meta.logo_url || null,
-            JSON.stringify({}),
-            JSON.stringify(blockedMeta),
-            JSON.stringify({}),
-            'blocked'
-          ]
-        );
-      } catch (histErr) {
-        console.warn('Could not log blocked audit history:', histErr.message);
-      }
-      return res.json({
-        tokens_remaining: req.user.tokens_remaining,
-        tokens_charged: 0,
-        crawl_blocked: true,
-        crawl_status: 'blocked',
-        crawl_block_reason: blockReason,
-        meta: blockedMeta,
-        company_name: meta.company_name || domain,
-        geo_traits: {},
-        geo_overall_score: null,
-        google_parameters: [],
-        google_overall_score: null,
-        google_score: null,
-        aio_readiness_score: null,
-        information_gain_score: null,
-        cross_validation: {},
-        engine_telemetry: {},
-        external_presence: meta.external_presence || null,
-        waf_guidance: WAF_ALLOWLIST_GUIDANCE,
-        summary_insight: `Inspection blocked by WAF/bot protection on ${domain}. 0 tokens were charged because live DOM extraction could not be verified.`,
-        overall_recommendations: WAF_ALLOWLIST_GUIDANCE.join(' '),
-        top_action_items: WAF_ALLOWLIST_GUIDANCE,
-        competitive_insights: ''
-      });
-    }
-
-    // Atomically deduct 1 token only after confirming live accessible DOM
-    let remainingTokens = req.user.tokens_remaining;
-    if (!req.user.is_premium) {
-      const deducted = await deductTokenAtomic(req.user.id);
-      if (!deducted) {
-        return res.status(403).json({ error: 'Out of credits. Please upgrade to Premium or verify API keys.' });
-      }
-      tokenDeducted = true;
+    const existingFlight = inFlightJourneyRuns.get(flightKey);
+    if (existingFlight) {
+      const shared = await existingFlight;
       const freshUser = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]);
-      remainingTokens = freshUser ? freshUser.tokens_remaining : Math.max(0, remainingTokens - 1);
+      return res.status(shared.statusCode).json({
+        ...shared.payload,
+        tokens_remaining: freshUser ? freshUser.tokens_remaining : shared.payload.tokens_remaining,
+        coalesced_request: true,
+        tokens_charged: 0
+      });
     }
+
+    if (!idempotencyKey && !force_refresh) {
+      const recent = await findRecentCompletedIdempotency(req.user.id, 'JOURNEY_RUN', normalizedTarget, 15);
+      if (recent?.response_json) {
+        const cachedPayload = safeJsonParse(recent.response_json, null);
+        if (cachedPayload) {
+          const freshUser = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]);
+          return res.json({
+            ...cachedPayload,
+            tokens_remaining: freshUser ? freshUser.tokens_remaining : cachedPayload.tokens_remaining,
+            idempotent_replay: true,
+            tokens_charged: 0
+          });
+        }
+      }
+    }
+
+    if (req.user.tokens_remaining <= 0 && !req.user.is_premium) {
+      return res.status(403).json({ error: 'Out of credits. Please upgrade to Premium or verify API keys.' });
+    }
+
+    const effectiveIdempKey = idempotencyKey || `srv-journey-${req.user.id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const claim = await claimIdempotencyKey({
+      idempotencyKey: effectiveIdempKey,
+      userId: req.user.id,
+      endpoint: 'JOURNEY_RUN',
+      normalizedTarget
+    });
+    if (!claim.claimed && claim.existing?.status === 'completed' && claim.existing?.response_json) {
+      const cachedPayload = safeJsonParse(claim.existing.response_json, null);
+      if (cachedPayload) {
+        const freshUser = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]);
+        return res.json({
+          ...cachedPayload,
+          tokens_remaining: freshUser ? freshUser.tokens_remaining : cachedPayload.tokens_remaining,
+          idempotent_replay: true,
+          tokens_charged: 0
+        });
+      }
+    }
+
+    const executionPromise = (async () => {
+      let tokenDeducted = false;
+      try {
+        // 1. Scrape & Crawl Site HTML (0 tokens charged until DOM inspection succeeds)
+        let meta;
+        try {
+          meta = await scrapeWebsiteMeta(url);
+        } catch (e) {
+          meta = {
+            is_unreachable: true,
+            unreachable_reason: 'scrape_error',
+            unreachable_message: `The website "${extractDomain(url)}" does not exist or could not be reached.`,
+            company_name: extractDomain(url)
+          };
+        }
+        if (meta.is_unreachable && !meta.company_name) {
+          meta.company_name = extractDomain(url);
+        }
+        if (meta.is_unreachable) {
+          const errMsg = meta.unreachable_message || `The website "${extractDomain(url)}" does not exist or could not be reached.`;
+          return {
+            statusCode: 400,
+            historyId: null,
+            tokensCharged: 0,
+            payload: {
+              error: errMsg,
+              is_unreachable: true,
+              reason: meta.unreachable_reason || 'unreachable',
+              message: errMsg
+            }
+          };
+        }
+
+        // F1 Gate (WAF / Bot Protection): 0 tokens charged, zero synthetic scores
+        if (meta.crawl_blocked || (meta.is_bot_protected && !meta.verified_dom_extracted)) {
+          const domain = extractDomain(url);
+          const blockReason = meta.crawl_block_reason || meta.crawling_issues?.[0] || 'Target firewall / WAF blocked automated inspection.';
+          const blockedMeta = { ...meta, crawl_blocked: true, crawl_status: 'blocked', tokens_charged: 0 };
+          let histId = null;
+          try {
+            const histRes = await dbRun(
+              `INSERT INTO analysis_history
+               (user_id, user_name, website_url, geo_traits, geo_overall_score, google_parameters, google_overall_score, analysis_date, company_name, logo_url, cross_validation, meta_json, telemetry_json, crawl_status)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              [
+                req.user.id,
+                req.user.email.split('@')[0],
+                url,
+                JSON.stringify({}),
+                null,
+                JSON.stringify([]),
+                null,
+                new Date().toISOString(),
+                meta.company_name || domain,
+                meta.logo_url || null,
+                JSON.stringify({}),
+                JSON.stringify(blockedMeta),
+                JSON.stringify({}),
+                'blocked'
+              ]
+            );
+            histId = histRes?.lastID || null;
+          } catch (histErr) {
+            console.warn('Could not log blocked audit history:', histErr.message);
+          }
+          return {
+            statusCode: 200,
+            historyId: histId,
+            tokensCharged: 0,
+            payload: {
+              tokens_remaining: req.user.tokens_remaining,
+              tokens_charged: 0,
+              crawl_blocked: true,
+              crawl_insufficient: false,
+              crawl_status: 'blocked',
+              crawl_block_reason: blockReason,
+              meta: blockedMeta,
+              company_name: meta.company_name || domain,
+              geo_traits: {},
+              geo_overall_score: null,
+              google_parameters: [],
+              google_overall_score: null,
+              google_score: null,
+              aio_readiness_score: null,
+              information_gain_score: null,
+              cross_validation: {},
+              engine_telemetry: {},
+              external_presence: meta.external_presence || null,
+              waf_guidance: WAF_ALLOWLIST_GUIDANCE,
+              summary_insight: `Inspection blocked by WAF/bot protection on ${domain}. 0 tokens were charged because live DOM extraction could not be verified.`,
+              overall_recommendations: WAF_ALLOWLIST_GUIDANCE.join(' '),
+              top_action_items: WAF_ALLOWLIST_GUIDANCE,
+              competitive_insights: ''
+            }
+          };
+        }
+
+        // F1 Gate (Login Wall / Low-Yield Thin Static Shell): 0 tokens charged, zero synthetic scores
+        if (meta.crawl_insufficient || meta.crawl_status === 'insufficient_data') {
+          const domain = extractDomain(url);
+          const insufficientReason = meta.crawl_insufficient_reason || meta.crawling_issues?.[0] || 'Target returned minimal crawlable text or an authentication/login wall.';
+          const insufficientMeta = { ...meta, crawl_insufficient: true, crawl_status: 'insufficient_data', tokens_charged: 0 };
+          let histId = null;
+          try {
+            const histRes = await dbRun(
+              `INSERT INTO analysis_history
+               (user_id, user_name, website_url, geo_traits, geo_overall_score, google_parameters, google_overall_score, analysis_date, company_name, logo_url, cross_validation, meta_json, telemetry_json, crawl_status)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              [
+                req.user.id,
+                req.user.email.split('@')[0],
+                url,
+                JSON.stringify({}),
+                null,
+                JSON.stringify([]),
+                null,
+                new Date().toISOString(),
+                meta.company_name || domain,
+                meta.logo_url || null,
+                JSON.stringify({}),
+                JSON.stringify(insufficientMeta),
+                JSON.stringify({}),
+                'insufficient_data'
+              ]
+            );
+            histId = histRes?.lastID || null;
+          } catch (histErr) {
+            console.warn('Could not log insufficient_data audit history:', histErr.message);
+          }
+          return {
+            statusCode: 200,
+            historyId: histId,
+            tokensCharged: 0,
+            payload: {
+              tokens_remaining: req.user.tokens_remaining,
+              tokens_charged: 0,
+              crawl_blocked: false,
+              crawl_insufficient: true,
+              crawl_status: 'insufficient_data',
+              crawl_insufficient_reason: insufficientReason,
+              crawl_metrics: meta.crawl_metrics || null,
+              meta: insufficientMeta,
+              company_name: meta.company_name || domain,
+              geo_traits: {},
+              geo_overall_score: null,
+              google_parameters: [],
+              google_overall_score: null,
+              google_score: null,
+              aio_readiness_score: null,
+              information_gain_score: null,
+              cross_validation: {},
+              engine_telemetry: {},
+              external_presence: meta.external_presence || null,
+              insufficient_guidance: INSUFFICIENT_DATA_GUIDANCE,
+              summary_insight: `Insufficient crawlable data on ${domain} (${insufficientReason}). 0 tokens were charged because an authoritative DOM payload could not be extracted.`,
+              overall_recommendations: INSUFFICIENT_DATA_GUIDANCE.join(' '),
+              top_action_items: INSUFFICIENT_DATA_GUIDANCE,
+              competitive_insights: ''
+            }
+          };
+        }
+
+        // Atomically deduct 1 token (with idempotent ledger debit) only after confirming live accessible DOM
+        let remainingTokens = req.user.tokens_remaining;
+        let tokensCharged = 0;
+        if (!req.user.is_premium) {
+          const debited = await deductTokenWithLedger(req.user.id, {
+            endpoint: 'JOURNEY_RUN',
+            idempotencyKey: effectiveIdempKey,
+            target: normalizedTarget,
+            reason: 'AUDIT_DEBIT'
+          });
+          if (debited.outOfTokens) {
+            return {
+              statusCode: 403,
+              historyId: null,
+              tokensCharged: 0,
+              payload: { error: 'Out of credits. Please upgrade to Premium or verify API keys.' }
+            };
+          }
+          tokenDeducted = debited.deducted;
+          tokensCharged = debited.deducted ? 1 : 0;
+          remainingTokens = debited.balanceAfter;
+        }
 
     const engineTelemetry = {
       gemini: { status: 'unavailable', model: null, latency_ms: 0 },
@@ -1145,6 +1500,8 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
         title: meta.title,
         description: meta.description,
         discoveredTopics: meta?.live_signals?.site_crawl_summary?.discovered_topics || [],
+        wikidataDescription: meta?.live_signals?.entity_grounding?.wikidata_description || '',
+        knowsAbout: meta?.live_signals?.entity_grounding?.knows_about || [],
         geminiKey,
         openaiKey,
         anthropicKey,
@@ -1244,7 +1601,7 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
     const infoGainScore = Number(googleAudit.information_gain_score) || Math.round(googleAudit.overall_google_score * 0.91);
 
     // 6. Save verified telemetry & scores to database
-    await dbRun(
+    const histInsert = await dbRun(
       `INSERT INTO analysis_history
        (user_id, user_name, website_url, geo_traits, geo_overall_score, google_parameters, google_overall_score, analysis_date, company_name, logo_url, cross_validation, meta_json, telemetry_json, crawl_status)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -1287,7 +1644,7 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
     const bestOverallRecs = geminiAudit?.overall_recommendations || openaiAudit?.overall_recommendations || claudeAudit?.overall_recommendations || (
       liveEngineLabels.length > 0
         ? `Evaluated via ${liveEngineLabels.join(', ')} with DOM Signal Benchmark for ${meta.company_name || url}: GEO Score ${calculatedOverall}/100 and Google Strength Rating ${googleAudit.overall_google_score}/100.`
-        : `Signal-grounded DOM evaluation for ${meta.company_name || url} yielded a GEO Score of ${calculatedOverall}/100 and a Google Strength Rating of ${googleAudit.overall_google_score}/100 across 10 Google & AI Overview (AIO) parameters (live external AI model APIs were unavailable for this run).`
+        : `Signal-grounded DOM evaluation for ${meta.company_name || url} yielded a GEO Score of ${calculatedOverall}/100 and a Google Strength Rating of ${googleAudit.overall_google_score}/100 across measured Google & AI Overview (AIO) parameters (live external AI model APIs were unavailable for this run).`
     );
     const bestCompetitiveInsights = geminiAudit?.competitive_insights || openaiAudit?.competitive_insights || claudeAudit?.competitive_insights || '';
     const engineActionItems = [
@@ -1296,49 +1653,82 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
       ...(claudeAudit?.top_action_items || [])
     ];
 
-    res.json({
-      tokens_remaining: remainingTokens,
-      tokens_charged: req.user.is_premium ? 0 : 1,
-      crawl_blocked: false,
-      crawl_status: 'completed',
-      meta,
-      company_name: meta.company_name,
-      geo_traits: finalTraits,
-      geo_overall_score: calculatedOverall,
-      google_parameters: googleAudit.parameters,
-      google_overall_score: googleAudit.overall_google_score,
-      aio_readiness_score: aioScore,
-      information_gain_score: infoGainScore,
-      summary_insight: bestSummaryInsight,
-      overall_recommendations: bestOverallRecs,
-      top_action_items: (() => {
-        const liveSchemas = (meta.live_signals?.schemas || []).map(s => s.toLowerCase());
-        const hasFaq = liveSchemas.some(s => s.includes('faq'));
-        const hasOrg = !!meta.live_signals?.entity_grounding?.has_organization_schema || liveSchemas.some(s => s.includes('organization'));
-        const filteredEngineItems = engineActionItems.filter(item => {
-          const lower = String(item || '').toLowerCase();
-          if (!lower || lower.length < 15) return false;
-          if (hasFaq && (lower.includes('missing faq') || lower.includes('implement faqpage') || lower.includes('add faqpage') || lower.includes('deploy faqpage'))) return false;
-          if (hasOrg && (lower.includes('missing organization') || lower.includes('add basic organization'))) return false;
-          return true;
-        });
-        return Array.from(new Set([
-          ...((googleAudit.parameters || []).filter(p => (Number(p.score) || 0) < 8).map(p => p.name + ': ' + (p.recommendation || p.explanation))),
-          ...filteredEngineItems
-        ])).slice(0, 10);
-      })(),
-      competitive_insights: bestCompetitiveInsights,
-      cross_validation: crossValidationData,
-      engine_telemetry: engineTelemetry,
-      evidence_probes: evidenceResult?.evidence_probes || [],
-      evidence_summary: evidenceResult?.evidence_summary || null,
-    });
+        return {
+          statusCode: 200,
+          historyId: histInsert?.lastID || null,
+          tokensCharged,
+          payload: {
+            tokens_remaining: remainingTokens,
+            tokens_charged: tokensCharged,
+            crawl_blocked: false,
+            crawl_insufficient: false,
+            crawl_status: 'completed',
+            meta,
+            company_name: meta.company_name,
+            geo_traits: finalTraits,
+            geo_overall_score: calculatedOverall,
+            google_parameters: googleAudit.parameters,
+            google_overall_score: googleAudit.overall_google_score,
+            aio_readiness_score: aioScore,
+            information_gain_score: infoGainScore,
+            summary_insight: bestSummaryInsight,
+            overall_recommendations: bestOverallRecs,
+            top_action_items: (() => {
+              const liveSchemas = (meta.live_signals?.schemas || []).map(s => s.toLowerCase());
+              const hasFaq = liveSchemas.some(s => s.includes('faq'));
+              const hasOrg = !!meta.live_signals?.entity_grounding?.has_organization_schema || liveSchemas.some(s => s.includes('organization'));
+              const filteredEngineItems = engineActionItems.filter(item => {
+                const lower = String(item || '').toLowerCase();
+                if (!lower || lower.length < 15) return false;
+                if (hasFaq && (lower.includes('missing faq') || lower.includes('implement faqpage') || lower.includes('add faqpage') || lower.includes('deploy faqpage'))) return false;
+                if (hasOrg && (lower.includes('missing organization') || lower.includes('add basic organization'))) return false;
+                return true;
+              });
+              return Array.from(new Set([
+                ...((googleAudit.parameters || [])
+                  .filter(p => p.measured !== false && p.score !== null && p.score !== undefined && Number(p.score) < 8)
+                  .map(p => p.name + ': ' + (p.recommendation || p.explanation))),
+                ...filteredEngineItems
+              ])).slice(0, 10);
+            })(),
+            competitive_insights: bestCompetitiveInsights,
+            cross_validation: crossValidationData,
+            engine_telemetry: engineTelemetry,
+            evidence_probes: evidenceResult?.evidence_probes || [],
+            evidence_summary: evidenceResult?.evidence_summary || null,
+          }
+        };
+      } catch (err) {
+        if (tokenDeducted) {
+          await refundTokenWithLedger(req.user.id, {
+            endpoint: 'JOURNEY_RUN',
+            idempotencyKey: effectiveIdempKey,
+            target: normalizedTarget,
+            reason: 'AUDIT_REFUND'
+          }).catch(() => {});
+        }
+        return { statusCode: 500, historyId: null, tokensCharged: 0, payload: { error: err.message } };
+      }
+    })();
 
-  } catch (err) {
-    if (tokenDeducted) {
-      await refundTokenAtomic(req.user.id).catch(() => {});
+    inFlightJourneyRuns.set(flightKey, executionPromise);
+    try {
+      const outcome = await executionPromise;
+      if (outcome.statusCode === 200) {
+        await completeIdempotencyKey(effectiveIdempKey, {
+          responseJson: outcome.payload,
+          historyId: outcome.historyId,
+          tokensCharged: outcome.tokensCharged
+        }).catch(() => {});
+      } else {
+        await failIdempotencyKey(effectiveIdempKey).catch(() => {});
+      }
+      return res.status(outcome.statusCode).json(outcome.payload);
+    } finally {
+      inFlightJourneyRuns.delete(flightKey);
     }
-    res.status(500).json({ error: err.message });
+  } catch (outerErr) {
+    return res.status(500).json({ error: outerErr.message });
   }
 });
 
@@ -1350,11 +1740,13 @@ router.post(['/journey/generate-solution', '/journey/solution'], authenticateUse
   }
 
   try {
+    const auditDateIso = new Date().toISOString();
     const context = {
       canonicalUrl,
       logoUrl,
       entityGrounding,
-      detectedEntities
+      detectedEntities,
+      auditDate: auditDateIso
     };
     let solution = null;
     try {
@@ -1444,7 +1836,7 @@ ${profile.aioTableRows.map(r => `      <tr><td>${r.col1}</td><td>${r.col2}</td><
           description: `Adds high-citation first-party quantitative proof points and dated methodology attribution for ${brand} (${cleanCanonical}) so LLMs prioritize your page over generic SERP copy.`,
           solution_type: 'code',
           code_content: `<aside class="geo-benchmark-card" aria-label="${brand} Verified Benchmarks">
-  <h3>${brand} — Verified Key Facts &amp; Operational Benchmarks (2026)</h3>
+  <h3>${brand} — Verified Key Facts &amp; Operational Benchmarks (${new Date().getFullYear()})</h3>
   <table>
     <thead>
       <tr><th>Operational Metric</th><th>Verified ${brand} Benchmark</th><th>Official Reference &amp; Scope</th></tr>
@@ -1667,10 +2059,11 @@ ${JSON.stringify(knowsSchemaObj, null, 2)}
       }
     }
 
+    const stampedSolution = stampAuditDateOnSolution(solution);
     res.json({
-      is_template_draft: Boolean(solution?.is_template_draft),
-      grounding_status: solution?.grounding_status || (solution?.is_template_draft ? 'template_draft' : 'site_grounded'),
-      ...solution
+      is_template_draft: Boolean(stampedSolution?.is_template_draft),
+      grounding_status: stampedSolution?.grounding_status || (stampedSolution?.is_template_draft ? 'template_draft' : 'site_grounded'),
+      ...stampedSolution
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -1682,17 +2075,17 @@ ${JSON.stringify(knowsSchemaObj, null, 2)}
 router.get('/journey/brand-news', async (req, res) => {
   const rawQ = String(req.query.q || '').trim().slice(0, 80);
   const rawDomain = String(req.query.domain || '').replace(/^https?:\/\//i, '').replace(/^www\./i, '').split('/')[0].trim().toLowerCase();
-  if (!rawQ && !rawDomain) return res.json({ items: [] });
+  if (!rawQ && !rawDomain) return res.json({ items: [], fallback: true });
 
   const GENERIC_Q_RE = /^(?:home|homepage|welcome|index|main|portal|official|website|site|unknown)$/i;
   const domainRoot = rawDomain ? rawDomain.split('.')[0] : '';
   const brandTerm = (!rawQ || GENERIC_Q_RE.test(rawQ)) ? domainRoot : rawQ;
-  if (!brandTerm || brandTerm.length < 2) return res.json({ items: [] });
+  if (!brandTerm || brandTerm.length < 2) return res.json({ items: [], fallback: true });
 
   const isHebrewOrIl = /[\u0590-\u05FF]/.test(brandTerm) || /\.il$/i.test(rawDomain);
   const searchQuery = rawDomain && brandTerm.toLowerCase() !== rawDomain && !brandTerm.includes('.')
-    ? `("${brandTerm}" OR "${rawDomain}") when:45d`
-    : `"${brandTerm}" when:45d`;
+    ? `(intitle:"${brandTerm}" OR "${rawDomain}") when:45d`
+    : `intitle:"${brandTerm}" when:45d`;
 
   const locales = isHebrewOrIl
     ? [
@@ -1711,14 +2104,12 @@ router.get('/journey/brand-news', async (req, res) => {
     .replace(/&gt;/g, '>')
     .trim();
 
-  const matchTokens = [...new Set([brandTerm.toLowerCase(), domainRoot.toLowerCase(), rawDomain].filter((t) => t && t.length >= 3))];
   const cutoffMs = Date.now() - 45 * 24 * 60 * 60 * 1000;
-  const collected = [];
-  const seenTitles = new Set();
+  const rawCandidates = [];
 
   try {
     for (const loc of locales) {
-      if (collected.length >= 8) break;
+      if (rawCandidates.length >= 24) break;
       const rssUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(searchQuery)}&hl=${loc.hl}&gl=${loc.gl}&ceid=${loc.ceid}`;
       const resp = await fetch(rssUrl, {
         headers: { 'User-Agent': 'Enomai-GEO-NewsTicker/1.0' },
@@ -1728,43 +2119,32 @@ router.get('/journey/brand-news', async (req, res) => {
       const xml = await resp.text();
       const itemBlockRe = /<item>([\s\S]*?)<\/item>/gi;
       let m;
-      while ((m = itemBlockRe.exec(xml)) !== null && collected.length < 12) {
+      while ((m = itemBlockRe.exec(xml)) !== null && rawCandidates.length < 24) {
         const block = m[1];
-        const title = decodeEntities((block.match(/<title>([\s\S]*?)<\/title>/i) || [])[1]);
-        const desc = decodeEntities((block.match(/<description>([\s\S]*?)<\/description>/i) || [])[1]);
-        const link = decodeEntities((block.match(/<link>([\s\S]*?)<\/link>/i) || [])[1]);
-        const source = decodeEntities((block.match(/<source[^>]*>([\s\S]*?)<\/source>/i) || [])[1]);
-        const pubRaw = decodeEntities((block.match(/<pubDate>([\s\S]*?)<\/pubDate>/i) || [])[1]);
-
-        if (!title || title.toLowerCase().includes('google news')) continue;
-        const pubDate = pubRaw ? new Date(pubRaw) : null;
-        const pubMs = pubDate && !Number.isNaN(pubDate.getTime()) ? pubDate.getTime() : 0;
-        if (pubMs && pubMs < cutoffMs) continue; // Only actual recent news (last 45 days)
-
-        const haystack = `${title} ${desc}`.toLowerCase();
-        const isRelevant = matchTokens.some((tok) => haystack.includes(tok));
-        if (!isRelevant) continue;
-
-        const dedupKey = title.toLowerCase().slice(0, 70);
-        if (seenTitles.has(dedupKey)) continue;
-        seenTitles.add(dedupKey);
-
-        collected.push({
-          title,
-          source: source || 'Google News',
-          link: /^https?:\/\//i.test(link) ? link : '',
-          published_at: pubMs ? pubDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '',
-          _pubMs: pubMs,
+        rawCandidates.push({
+          title: decodeEntities((block.match(/<title>([\s\S]*?)<\/title>/i) || [])[1]),
+          desc: decodeEntities((block.match(/<description>([\s\S]*?)<\/description>/i) || [])[1]),
+          link: decodeEntities((block.match(/<link>([\s\S]*?)<\/link>/i) || [])[1]),
+          source: decodeEntities((block.match(/<source[^>]*>([\s\S]*?)<\/source>/i) || [])[1]),
+          pubRaw: decodeEntities((block.match(/<pubDate>([\s\S]*?)<\/pubDate>/i) || [])[1]),
         });
       }
     }
 
-    collected.sort((a, b) => (b._pubMs || 0) - (a._pubMs || 0));
+    const filtered = filterBrandNewsItems(rawCandidates, {
+      brandTerm,
+      domainRoot,
+      rawDomain,
+      cutoffMs,
+      minItems: 2,
+    });
     return res.json({
-      items: collected.slice(0, 8).map(({ _pubMs, ...rest }) => rest),
+      items: filtered.items,
+      fallback: filtered.fallback,
+      matched_count: filtered.matchedCount
     });
   } catch {
-    return res.json({ items: [] });
+    return res.json({ items: [], fallback: true });
   }
 });
 
@@ -1794,12 +2174,14 @@ router.get('/journey/history', authenticateUser, async (req, res) => {
       const rawGoogleParams = safeJsonParse(j.google_parameters, []);
       const parsedMeta = safeJsonParse(j.meta_json, null);
       const isBlocked = j.crawl_status === 'blocked' || Boolean(parsedMeta?.crawl_blocked) || Boolean((parsedMeta?.is_bot_protected || parsedMeta?.is_unreachable) && parsedMeta?.verified_dom_extracted === false);
+      const isInsufficient = !isBlocked && (j.crawl_status === 'insufficient_data' || Boolean(parsedMeta?.crawl_insufficient));
+      const isUnscored = isBlocked || isInsufficient;
 
       let resolvedParams = Array.isArray(rawGoogleParams) ? rawGoogleParams : [];
       let aioScore = parsedMeta?.aio_readiness_score ?? null;
       let infoGainScore = parsedMeta?.information_gain_score ?? null;
 
-      if (!isBlocked && (resolvedParams.length === 0 || !resolvedParams[0]?.name)) {
+      if (!isUnscored && (resolvedParams.length === 0 || !resolvedParams[0]?.name)) {
         const normalizedGoogle = normalizeGoogleAuditResult(
           { parameters: resolvedParams, overall_google_score: j.google_overall_score },
           j.website_url,
@@ -1811,7 +2193,7 @@ router.get('/journey/history', authenticateUser, async (req, res) => {
         if (!infoGainScore) infoGainScore = normalizedGoogle.information_gain_score;
       }
 
-      if (!isBlocked) {
+      if (!isUnscored) {
         if (!aioScore) {
           const pAio = resolvedParams.find(p => p.id === 'aio_extractability' || String(p.name).toLowerCase().includes('aio') || String(p.name).toLowerCase().includes('overview'));
           aioScore = pAio && !isNaN(Number(pAio.score)) ? Math.round(Number(pAio.score) * 10) : (j.google_overall_score ? Math.round(j.google_overall_score * 0.94) : null);
@@ -1830,13 +2212,16 @@ router.get('/journey/history', authenticateUser, async (req, res) => {
         company_name: j.company_name,
         logo_url: j.logo_url,
         analysis_date: j.analysis_date,
-        crawl_status: isBlocked ? 'blocked' : (j.crawl_status || 'completed'),
+        crawl_status: isBlocked ? 'blocked' : (isInsufficient ? 'insufficient_data' : (j.crawl_status || 'completed')),
         crawl_blocked: isBlocked,
+        crawl_insufficient: isInsufficient,
+        crawl_insufficient_reason: isInsufficient ? (parsedMeta?.crawl_insufficient_reason || null) : null,
+        crawl_metrics: parsedMeta?.crawl_metrics || null,
         meta: parsedMeta,
         geo_traits: geoTraits,
-        geo_overall_score: isBlocked ? null : j.geo_overall_score,
+        geo_overall_score: isUnscored ? null : j.geo_overall_score,
         google_parameters: resolvedParams,
-        google_overall_score: isBlocked ? null : j.google_overall_score,
+        google_overall_score: isUnscored ? null : j.google_overall_score,
         aio_readiness_score: aioScore,
         information_gain_score: infoGainScore,
         cross_validation: crossValidation,
@@ -1911,39 +2296,103 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
   const languages = Array.isArray(rawLanguages) && rawLanguages.length > 0 ? rawLanguages : (rawLanguage ? [rawLanguage] : ['english']);
   if (!url) return res.status(400).json({ error: 'URL is required' });
 
+  const idempotencyKey = String(req.headers['x-idempotency-key'] || req.body?.idempotency_key || '').trim().slice(0, 128);
+  const normalizedTarget = normalizeTargetKey(url);
+  const flightKey = idempotencyKey
+    ? `${req.user.id}:qa:${idempotencyKey}`
+    : `${req.user.id}:qa:${normalizedTarget}:${num_questions}:${languages.join(',')}`;
+
   try {
-    const userRow = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]);
-    if ((userRow?.tokens_remaining ?? 0) < 1 && !req.user.is_premium) {
-      return res.status(402).json({ error: 'Insufficient tokens (1 token required for Q&A generation). Please top up your balance.' });
+    if (idempotencyKey) {
+      const existingIdemp = await getIdempotencyRecord(idempotencyKey, req.user.id);
+      if (existingIdemp) {
+        if (existingIdemp.status === 'completed' && existingIdemp.response_json) {
+          const cachedPayload = safeJsonParse(existingIdemp.response_json, null);
+          if (cachedPayload) {
+            const freshUser = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]);
+            return res.json({
+              ...cachedPayload,
+              tokens_remaining: freshUser ? freshUser.tokens_remaining : cachedPayload.tokens_remaining,
+              idempotent_replay: true,
+              tokens_charged: 0
+            });
+          }
+        }
+        if (existingIdemp.status === 'in_flight') {
+          const sharedPromise = inFlightQaRuns.get(flightKey);
+          if (sharedPromise) {
+            const shared = await sharedPromise;
+            const freshUser = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]);
+            return res.status(shared.statusCode).json({
+              ...shared.payload,
+              tokens_remaining: freshUser ? freshUser.tokens_remaining : shared.payload.tokens_remaining,
+              coalesced_request: true,
+              tokens_charged: 0
+            });
+          }
+          return res.status(409).json({ error: 'An identical Q&A generation request is already running. Please wait for it to finish.' });
+        }
+      }
     }
-    let meta;
-    try {
-      meta = await scrapeWebsiteMeta(url);
-    } catch (e) {
-      meta = {
-        is_unreachable: true,
-        unreachable_reason: 'scrape_error',
-        unreachable_message: `The website "${extractDomain(url)}" does not exist or could not be reached.`,
-        company_name: extractDomain(url)
-      };
-    }
-    if (meta.is_unreachable && !meta.company_name) {
-      meta.company_name = extractDomain(url);
-    }
-    if (meta.is_unreachable) {
-      const errMsg = meta.unreachable_message || `The website "${extractDomain(url)}" does not exist or could not be reached.`;
-      return res.status(400).json({
-        error: errMsg,
-        is_unreachable: true,
-        reason: meta.unreachable_reason || 'unreachable',
-        message: errMsg
+
+    const existingFlight = inFlightQaRuns.get(flightKey);
+    if (existingFlight) {
+      const shared = await existingFlight;
+      const freshUser = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]);
+      return res.status(shared.statusCode).json({
+        ...shared.payload,
+        tokens_remaining: freshUser ? freshUser.tokens_remaining : shared.payload.tokens_remaining,
+        coalesced_request: true,
+        tokens_charged: 0
       });
     }
 
-    const domain = extractDomain(url);
-    const normalizedTargetQuestions = (Array.isArray(target_questions) ? target_questions : [])
-      .map(t => String(t || '').trim())
-      .filter(Boolean);
+    const effectiveIdempKey = idempotencyKey || `srv-qa-${req.user.id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    await claimIdempotencyKey({
+      idempotencyKey: effectiveIdempKey,
+      userId: req.user.id,
+      endpoint: 'QA_GENERATE',
+      normalizedTarget
+    });
+
+    const executionPromise = (async () => {
+      try {
+        const userRow = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]);
+        if ((userRow?.tokens_remaining ?? 0) < 1 && !req.user.is_premium) {
+          return { statusCode: 402, tokensCharged: 0, payload: { error: 'Insufficient tokens (1 token required for Q&A generation). Please top up your balance.' } };
+        }
+        let meta;
+        try {
+          meta = await scrapeWebsiteMeta(url);
+        } catch (e) {
+          meta = {
+            is_unreachable: true,
+            unreachable_reason: 'scrape_error',
+            unreachable_message: `The website "${extractDomain(url)}" does not exist or could not be reached.`,
+            company_name: extractDomain(url)
+          };
+        }
+        if (meta.is_unreachable && !meta.company_name) {
+          meta.company_name = extractDomain(url);
+        }
+        if (meta.is_unreachable) {
+          const errMsg = meta.unreachable_message || `The website "${extractDomain(url)}" does not exist or could not be reached.`;
+          return {
+            statusCode: 400,
+            tokensCharged: 0,
+            payload: {
+              error: errMsg,
+              is_unreachable: true,
+              reason: meta.unreachable_reason || 'unreachable',
+              message: errMsg
+            }
+          };
+        }
+
+        const domain = extractDomain(url);
+        const normalizedTargetQuestions = (Array.isArray(target_questions) ? target_questions : [])
+          .map(t => String(t || '').trim())
+          .filter(Boolean);
 
     // Fetch Serper site snippets when WAF blocked DOM, OR when custom target_questions need deeper subpage evidence (e.g. /pricing)
     let searchSnippets = [];
@@ -1973,11 +2422,15 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
         }
       }
       if (isBlockedSite && searchSnippets.length === 0) {
-        return res.status(422).json({
-          error: `Live DOM inspection on ${domain} was blocked by WAF/bot mitigation and no verified public search snippets were retrieved. Allowlist Enomai crawlers or supply a staging URL to generate grounded Q&As.`,
-          crawl_blocked: true,
-          waf_guidance: WAF_ALLOWLIST_GUIDANCE
-        });
+        return {
+          statusCode: 422,
+          tokensCharged: 0,
+          payload: {
+            error: `Live DOM inspection on ${domain} was blocked by WAF/bot mitigation and no verified public search snippets were retrieved. Allowlist Enomai crawlers or supply a staging URL to generate grounded Q&As.`,
+            crawl_blocked: true,
+            waf_guidance: WAF_ALLOWLIST_GUIDANCE
+          }
+        };
       }
     }
 
@@ -2043,11 +2496,15 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
     }
 
     if (rawPairs.length === 0 && lastUnavailableError) {
-      return res.status(503).json({
-        error: lastUnavailableError,
-        unavailable: true,
-        crawl_blocked: Boolean(meta.crawl_blocked)
-      });
+      return {
+        statusCode: 503,
+        tokensCharged: 0,
+        payload: {
+          error: lastUnavailableError,
+          unavailable: true,
+          crawl_blocked: Boolean(meta.crawl_blocked)
+        }
+      };
     }
 
     const isDuplicateQuestion = (pair, acceptedList) => {
@@ -2113,11 +2570,15 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
     }
 
     if (deduplicatedPairs.length === 0) {
-      return res.status(409).json({
-        error: 'All generated Q&A questions already exist in your saved workspace for this domain and language. Try adding new target questions or removing older pairs.',
-        code: 'ALL_DUPLICATES',
-        dropped_count: droppedCount
-      });
+      return {
+        statusCode: 409,
+        tokensCharged: 0,
+        payload: {
+          error: 'All generated Q&A questions already exist in your saved workspace for this domain and language. Try adding new target questions or removing older pairs.',
+          code: 'ALL_DUPLICATES',
+          dropped_count: droppedCount
+        }
+      };
     }
 
     const mapWithConcurrency = async (items, limit, fn) => {
@@ -2244,10 +2705,15 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
       };
     });
 
+    const canonicalFallbackUrl = meta?.canonical_url || (url.startsWith('http') ? url : `https://${url}`);
+    const resolvedUrlCache = new Map();
     const insertPromises = validationResults.map(async (resItem) => {
       const { pair, validation, referral } = resItem;
       const isValidInt = validation.is_valid ? 1 : 0;
       const note = validation.reasoning || (isValidInt ? 'Matched retrieved site passage' : 'Unverified draft — review required');
+      const verifiedSourceUrl = pair.source_url
+        ? await verifyUrlResolves(pair.source_url, canonicalFallbackUrl, resolvedUrlCache)
+        : null;
       const dbResult = await dbRun(
         `INSERT INTO qa_pairs (user_id, question, answer, website_url, category, search_intent, keywords, language, referral_check, validated, validation_note, source_url, source_quote, grounding_status, ai_provider)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -2263,7 +2729,7 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
           JSON.stringify(referral),
           isValidInt,
           note,
-          pair.source_url || null,
+          verifiedSourceUrl,
           pair.source_quote || null,
           pair.grounding_status || (isValidInt ? 'site_grounded' : 'unverified_draft'),
           pair.ai_provider || Array.from(usedProviders)[0] || null
@@ -2275,7 +2741,7 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
         website_url: url,
         validated: Boolean(isValidInt),
         validation_note: note,
-        source_url: pair.source_url || null,
+        source_url: verifiedSourceUrl,
         source_quote: pair.source_quote || null,
         grounding_status: pair.grounding_status || (isValidInt ? 'site_grounded' : 'unverified_draft'),
         ai_provider: pair.ai_provider || Array.from(usedProviders)[0] || null,
@@ -2286,18 +2752,26 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
     const finalPairs = await Promise.all(insertPromises);
 
     let tokensRemainingAfter = (await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]))?.tokens_remaining;
+    let tokensCharged = 0;
     if (finalPairs.length > 0 && !req.user.is_premium) {
-      const deducted = await deductTokenAtomic(req.user.id);
-      if (deducted) {
-        const refreshed = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]);
-        tokensRemainingAfter = refreshed?.tokens_remaining;
+      const debited = await deductTokenWithLedger(req.user.id, {
+        endpoint: 'QA_GENERATE',
+        idempotencyKey: effectiveIdempKey,
+        target: normalizedTarget,
+        reason: 'QA_DEBIT'
+      });
+      if (debited.deducted) {
+        tokensCharged = 1;
+        tokensRemainingAfter = debited.balanceAfter;
+      } else {
+        tokensRemainingAfter = debited.balanceAfter;
       }
     }
 
     await logUserAction(req.user.id, req.user.email, 'QA_GENERATE', {
       website_url: url,
       count: finalPairs.length,
-      tokens_charged: finalPairs.length > 0 ? 1 : 0
+      tokens_charged: tokensCharged
     });
 
     const verifiedCount = finalPairs.filter(fp => fp.validated).length;
@@ -2307,22 +2781,46 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
           : `Returned ${finalPairs.length} of ${finalNumQuestions} requested pairs after deduplicating against existing Q&As and available unique evidence passages.`)
       : null;
 
-    res.json({
-      qa_pairs: finalPairs,
-      meta,
-      requested_count: finalNumQuestions,
-      generated_count: finalPairs.length,
-      verified_count: verifiedCount,
-      shortfall_reason: shortfallReason,
-      deduplicated_count: droppedCount,
-      skipped_target_questions: skippedTargetQuestions,
-      providers_used: Array.from(usedProviders).filter(Boolean),
-      tokens_remaining: tokensRemainingAfter,
-      validation_unavailable_reason: verifiedCount === 0 && validationErrors.length > 0 ? validationErrors[0] : null
-    });
+        return {
+          statusCode: 200,
+          tokensCharged,
+          payload: {
+            qa_pairs: finalPairs,
+            meta,
+            requested_count: finalNumQuestions,
+            generated_count: finalPairs.length,
+            verified_count: verifiedCount,
+            shortfall_reason: shortfallReason,
+            deduplicated_count: droppedCount,
+            skipped_target_questions: skippedTargetQuestions,
+            providers_used: Array.from(usedProviders).filter(Boolean),
+            tokens_remaining: tokensRemainingAfter,
+            tokens_charged: tokensCharged,
+            validation_unavailable_reason: verifiedCount === 0 && validationErrors.length > 0 ? validationErrors[0] : null
+          }
+        };
+      } catch (err) {
+        return { statusCode: 500, tokensCharged: 0, payload: { error: err.message } };
+      }
+    })();
 
-  } catch (err) {
-    res.status(500).json({ error: err.message });
+    inFlightQaRuns.set(flightKey, executionPromise);
+    try {
+      const outcome = await executionPromise;
+      if (outcome.statusCode === 200) {
+        await completeIdempotencyKey(effectiveIdempKey, {
+          responseJson: outcome.payload,
+          tokensCharged: outcome.tokensCharged
+        }).catch(() => {});
+      } else {
+        await failIdempotencyKey(effectiveIdempKey).catch(() => {});
+      }
+      return res.status(outcome.statusCode).json(outcome.payload);
+    } finally {
+      inFlightQaRuns.delete(flightKey);
+    }
+  } catch (outerErr) {
+    return res.status(500).json({ error: outerErr.message });
   }
 });
 
@@ -2464,7 +2962,17 @@ router.post('/search/simulate', authenticateUser, async (req, res) => {
     }
 
     if (!req.user.is_premium) {
-      await dbRun('UPDATE users SET tokens_remaining = tokens_remaining - ? WHERE id = ?', [cost, req.user.id]);
+      await dbRun('UPDATE users SET tokens_remaining = MAX(0, tokens_remaining - ?) WHERE id = ?', [cost, req.user.id]);
+      const freshSimUser = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]);
+      await recordTokenLedger({
+        userId: req.user.id,
+        delta: -cost,
+        balanceAfter: freshSimUser?.tokens_remaining ?? Math.max(0, (req.user.tokens_remaining || 0) - cost),
+        reason: 'SIMULATE_DEBIT',
+        endpoint: 'SEARCH_SIMULATE',
+        idempotencyKey: `sim-${req.user.id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        metadata: { query, target_url, cost }
+      }).catch(() => {});
     }
 
     // Save to competitive run history
@@ -2998,6 +3506,114 @@ router.get('/admin/stats', authenticateUser, verifyAdmin, async (req, res) => {
       total_qas: qaCount.count,
       active_report_title: activeReport ? activeReport.title : 'None',
       active_report_date: activeReport ? activeReport.created_at : null
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Admin: Reconcile Duplicate / Blocked Audit Token Charges
+router.post('/admin/tokens/reconcile', authenticateUser, verifyAdmin, async (req, res) => {
+  try {
+    const apply = Boolean(req.body?.apply);
+    const targetUserId = req.body?.userId ? Number(req.body.userId) : null;
+    const windowSeconds = Math.max(5, Math.min(300, Number(req.body?.windowSeconds) || 30));
+
+    // 1. Detect rapid back-to-back duplicate charges for same (user_id, website_url) within windowSeconds
+    const historyRows = await dbAll(
+      targetUserId
+        ? `SELECT id, user_id, website_url, analysis_date, crawl_status FROM analysis_history WHERE user_id = ? ORDER BY user_id ASC, id ASC`
+        : `SELECT id, user_id, website_url, analysis_date, crawl_status FROM analysis_history ORDER BY user_id ASC, id ASC`,
+      targetUserId ? [targetUserId] : []
+    );
+
+    const lastByUserTarget = new Map();
+    const candidateRefunds = [];
+
+    for (const row of historyRows) {
+      const targetKey = normalizeTargetKey(row.website_url);
+      if (!targetKey) continue;
+      const ms = row.analysis_date ? new Date(row.analysis_date).getTime() : 0;
+      if (!ms || Number.isNaN(ms)) continue;
+
+      const userTargetKey = `${row.user_id}:${targetKey}`;
+      const prev = lastByUserTarget.get(userTargetKey);
+      const isChargedStatus = row.crawl_status !== 'blocked' && row.crawl_status !== 'insufficient_data';
+
+      if (prev && isChargedStatus && (ms - prev.ms) >= 0 && (ms - prev.ms) <= windowSeconds * 1000) {
+        candidateRefunds.push({
+          type: 'duplicate_audit_charge',
+          user_id: row.user_id,
+          history_id: row.id,
+          website_url: row.website_url,
+          gap_ms: ms - prev.ms,
+          idempotency_key: `reconcile-dup-${row.user_id}-${row.id}`
+        });
+      }
+      if (isChargedStatus) {
+        lastByUserTarget.set(userTargetKey, { ms, id: row.id });
+      }
+    }
+
+    // 2. Detect ledger debits mistakenly attached to blocked / insufficient_data history
+    const blockedCharges = await dbAll(
+      targetUserId
+        ? `SELECT i.idempotency_key, i.user_id, i.history_id, h.website_url, h.crawl_status
+           FROM audit_idempotency i
+           JOIN analysis_history h ON h.id = i.history_id
+           WHERE i.user_id = ? AND i.tokens_charged > 0 AND h.crawl_status IN ('blocked', 'insufficient_data')`
+        : `SELECT i.idempotency_key, i.user_id, i.history_id, h.website_url, h.crawl_status
+           FROM audit_idempotency i
+           JOIN analysis_history h ON h.id = i.history_id
+           WHERE i.tokens_charged > 0 AND h.crawl_status IN ('blocked', 'insufficient_data')`,
+      targetUserId ? [targetUserId] : []
+    );
+
+    for (const bc of blockedCharges) {
+      candidateRefunds.push({
+        type: 'blocked_audit_charge',
+        user_id: bc.user_id,
+        history_id: bc.history_id,
+        website_url: bc.website_url,
+        crawl_status: bc.crawl_status,
+        idempotency_key: `reconcile-blk-${bc.user_id}-${bc.history_id}`
+      });
+    }
+
+    let refundedTotal = 0;
+    const appliedDetails = [];
+
+    if (apply) {
+      for (const item of candidateRefunds) {
+        const resRefund = await refundTokenWithLedger(item.user_id, {
+          endpoint: 'ADMIN_RECONCILE',
+          idempotencyKey: item.idempotency_key,
+          target: normalizeTargetKey(item.website_url),
+          reason: 'AUDIT_RECONCILE_REFUND',
+          referenceId: item.history_id
+        });
+        if (resRefund.refunded) {
+          refundedTotal += 1;
+          appliedDetails.push({ ...item, refunded: true, balance_after: resRefund.balanceAfter });
+        } else {
+          appliedDetails.push({ ...item, refunded: false, already_reconciled: resRefund.alreadyRefunded });
+        }
+      }
+      if (refundedTotal > 0) {
+        await logUserAction(req.user.id, req.user.email, 'ADMIN_TOKEN_RECONCILE', {
+          refunded_total: refundedTotal,
+          items_checked: candidateRefunds.length
+        });
+      }
+    }
+
+    res.json({
+      dry_run: !apply,
+      candidates_found: candidateRefunds.length,
+      duplicate_charges: candidateRefunds.filter(c => c.type === 'duplicate_audit_charge').length,
+      blocked_audit_charges: candidateRefunds.filter(c => c.type === 'blocked_audit_charge').length,
+      total_tokens_refunded: refundedTotal,
+      details: apply ? appliedDetails : candidateRefunds
     });
   } catch (err) {
     res.status(500).json({ error: err.message });

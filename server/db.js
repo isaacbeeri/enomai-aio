@@ -125,6 +125,217 @@ export const dbGet = (sql, params = []) => {
   return runQueryWithRetry('get', sql, params);
 };
 
+export async function recordTokenLedger({
+  userId,
+  delta,
+  balanceAfter = null,
+  reason,
+  endpoint = null,
+  idempotencyKey = null,
+  referenceId = null,
+  metadata = null,
+}) {
+  const cleanKey = idempotencyKey ? String(idempotencyKey).trim() : null;
+  const metaStr = metadata == null ? null : (typeof metadata === 'string' ? metadata : JSON.stringify(metadata));
+  return dbRun(
+    `INSERT INTO token_ledger (user_id, delta, balance_after, reason, endpoint, idempotency_key, reference_id, metadata_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      userId,
+      Number(delta) || 0,
+      balanceAfter !== null && balanceAfter !== undefined ? Number(balanceAfter) : null,
+      String(reason || 'ADJUSTMENT'),
+      endpoint || null,
+      cleanKey || null,
+      referenceId != null ? String(referenceId) : null,
+      metaStr,
+    ]
+  );
+}
+
+export async function deductTokenWithLedger(
+  userId,
+  { endpoint = null, idempotencyKey = null, target = null, reason = 'AUDIT_DEBIT' } = {}
+) {
+  const cleanKey = idempotencyKey ? String(idempotencyKey).trim() : null;
+  if (cleanKey) {
+    const existing = await dbGet(
+      'SELECT id, balance_after FROM token_ledger WHERE idempotency_key = ? AND reason = ?',
+      [cleanKey, reason]
+    );
+    if (existing) {
+      const userRow = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [userId]);
+      return {
+        deducted: false,
+        alreadyCharged: true,
+        outOfTokens: false,
+        balanceAfter: userRow ? userRow.tokens_remaining : existing.balance_after,
+      };
+    }
+  }
+
+  const deducted = await deductTokenAtomic(userId);
+  if (!deducted) {
+    const userRow = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [userId]);
+    return {
+      deducted: false,
+      alreadyCharged: false,
+      outOfTokens: true,
+      balanceAfter: userRow ? userRow.tokens_remaining : 0,
+    };
+  }
+
+  const freshUser = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [userId]);
+  const balanceAfter = freshUser ? freshUser.tokens_remaining : 0;
+
+  try {
+    await recordTokenLedger({
+      userId,
+      delta: -1,
+      balanceAfter,
+      reason,
+      endpoint,
+      idempotencyKey: cleanKey,
+      metadata: target ? { target } : null,
+    });
+  } catch (err) {
+    const msg = String(err?.message || '').toLowerCase();
+    if (cleanKey && (msg.includes('unique') || msg.includes('constraint'))) {
+      await refundTokenAtomic(userId).catch(() => {});
+      const restored = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [userId]);
+      return {
+        deducted: false,
+        alreadyCharged: true,
+        outOfTokens: false,
+        balanceAfter: restored ? restored.tokens_remaining : balanceAfter + 1,
+      };
+    }
+    throw err;
+  }
+
+  return {
+    deducted: true,
+    alreadyCharged: false,
+    outOfTokens: false,
+    balanceAfter,
+  };
+}
+
+export async function refundTokenWithLedger(
+  userId,
+  { endpoint = null, idempotencyKey = null, target = null, reason = 'AUDIT_REFUND', referenceId = null } = {}
+) {
+  const cleanKey = idempotencyKey ? String(idempotencyKey).trim() : null;
+  if (cleanKey) {
+    const existing = await dbGet(
+      'SELECT id, balance_after FROM token_ledger WHERE idempotency_key = ? AND reason = ?',
+      [cleanKey, reason]
+    );
+    if (existing) {
+      const userRow = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [userId]);
+      return {
+        refunded: false,
+        alreadyRefunded: true,
+        balanceAfter: userRow ? userRow.tokens_remaining : existing.balance_after,
+      };
+    }
+  }
+
+  await refundTokenAtomic(userId);
+  const freshUser = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [userId]);
+  const balanceAfter = freshUser ? freshUser.tokens_remaining : null;
+
+  try {
+    await recordTokenLedger({
+      userId,
+      delta: 1,
+      balanceAfter,
+      reason,
+      endpoint,
+      idempotencyKey: cleanKey,
+      referenceId,
+      metadata: target ? { target } : null,
+    });
+  } catch (err) {
+    const msg = String(err?.message || '').toLowerCase();
+    if (cleanKey && (msg.includes('unique') || msg.includes('constraint'))) {
+      await deductTokenAtomic(userId).catch(() => {});
+      return { refunded: false, alreadyRefunded: true, balanceAfter };
+    }
+    throw err;
+  }
+
+  return { refunded: true, alreadyRefunded: false, balanceAfter };
+}
+
+export async function getIdempotencyRecord(idempotencyKey, userId) {
+  const cleanKey = idempotencyKey ? String(idempotencyKey).trim() : '';
+  if (!cleanKey) return null;
+  return dbGet(
+    'SELECT * FROM audit_idempotency WHERE idempotency_key = ? AND user_id = ?',
+    [cleanKey, userId]
+  );
+}
+
+export async function claimIdempotencyKey({ idempotencyKey, userId, endpoint, normalizedTarget }) {
+  const cleanKey = idempotencyKey ? String(idempotencyKey).trim() : '';
+  if (!cleanKey) return { claimed: true, existing: null };
+
+  const res = await dbRun(
+    `INSERT OR IGNORE INTO audit_idempotency
+     (idempotency_key, user_id, endpoint, normalized_target, status, tokens_charged, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 'in_progress', 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+    [cleanKey, userId, endpoint, normalizedTarget]
+  );
+  if ((res?.changes || 0) > 0) {
+    return { claimed: true, existing: null };
+  }
+  const existing = await dbGet(
+    'SELECT * FROM audit_idempotency WHERE idempotency_key = ?',
+    [cleanKey]
+  );
+  if (existing && existing.user_id === userId && existing.status === 'failed') {
+    await dbRun(
+      `UPDATE audit_idempotency SET status = 'in_progress', updated_at = CURRENT_TIMESTAMP WHERE idempotency_key = ? AND status = 'failed'`,
+      [cleanKey]
+    );
+    return { claimed: true, existing: null };
+  }
+  return { claimed: false, existing };
+}
+
+export async function completeIdempotencyKey(idempotencyKey, { responseJson, historyId = null, tokensCharged = 0 } = {}) {
+  const cleanKey = idempotencyKey ? String(idempotencyKey).trim() : '';
+  if (!cleanKey) return;
+  const serialized = typeof responseJson === 'string' ? responseJson : JSON.stringify(responseJson);
+  await dbRun(
+    `UPDATE audit_idempotency
+     SET status = 'completed', response_json = ?, history_id = ?, tokens_charged = ?, updated_at = CURRENT_TIMESTAMP
+     WHERE idempotency_key = ?`,
+    [serialized, historyId, Number(tokensCharged) || 0, cleanKey]
+  );
+}
+
+export async function failIdempotencyKey(idempotencyKey) {
+  const cleanKey = idempotencyKey ? String(idempotencyKey).trim() : '';
+  if (!cleanKey) return;
+  await dbRun(
+    `UPDATE audit_idempotency SET status = 'failed', updated_at = CURRENT_TIMESTAMP WHERE idempotency_key = ?`,
+    [cleanKey]
+  );
+}
+
+export async function findRecentCompletedIdempotency(userId, endpoint, normalizedTarget, windowSeconds = 60) {
+  const rows = await dbAll(
+    `SELECT * FROM audit_idempotency
+     WHERE user_id = ? AND endpoint = ? AND normalized_target = ? AND status = 'completed'
+       AND datetime(updated_at) >= datetime('now', ?)
+     ORDER BY updated_at DESC LIMIT 1`,
+    [userId, endpoint, normalizedTarget, `-${Math.max(1, Number(windowSeconds) || 60)} seconds`]
+  );
+  return rows[0] || null;
+}
+
 // Initialize Schemas
 export const initDb = async () => {
   // 1. Users table
@@ -439,6 +650,46 @@ export const initDb = async () => {
       created_at TEXT DEFAULT CURRENT_TIMESTAMP
     )
   `);
+
+  // 11. Audit Idempotency table (prevents double-fire & duplicate charges)
+  await dbRun(`
+    CREATE TABLE IF NOT EXISTS audit_idempotency (
+      idempotency_key TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      endpoint TEXT NOT NULL,
+      normalized_target TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'in_progress',
+      response_json TEXT,
+      history_id INTEGER,
+      tokens_charged INTEGER DEFAULT 0,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
+  // 12. Token Ledger table (immutable debit/refund/grant history)
+  await dbRun(`
+    CREATE TABLE IF NOT EXISTS token_ledger (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      delta INTEGER NOT NULL,
+      balance_after INTEGER,
+      reason TEXT NOT NULL,
+      endpoint TEXT,
+      idempotency_key TEXT,
+      reference_id TEXT,
+      metadata_json TEXT,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
+  try {
+    await dbRun('CREATE INDEX IF NOT EXISTS idx_audit_idemp_lookup ON audit_idempotency(user_id, endpoint, normalized_target, created_at)');
+    await dbRun('CREATE UNIQUE INDEX IF NOT EXISTS idx_token_ledger_idemp ON token_ledger(idempotency_key, reason) WHERE idempotency_key IS NOT NULL');
+    await dbRun('CREATE INDEX IF NOT EXISTS idx_token_ledger_user ON token_ledger(user_id, created_at)');
+  } catch (idxErr) {
+    console.warn('[DB WARNING] Index creation notice:', idxErr.message);
+  }
 
   // Enforce Super Admin status for isaac.beeri@gmail.com
     try {

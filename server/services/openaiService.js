@@ -11,7 +11,7 @@ async function createDynamicCompletion(openai, params, tier = 'fast') {
   }
   return completion;
 }
-import { geoResponseSchema, googleResponseSchema, qaResponseSchema, normalizeGoogleAuditResult } from './geminiService.js';
+import { geoResponseSchema, googleResponseSchema, qaResponseSchema, normalizeGoogleAuditResult, stampAuditDateOnSolution } from './geminiService.js';
 
 const getOpenAI = () => createOpenAIClient(process.env.OPENAI_API_KEY);
 
@@ -74,7 +74,8 @@ export async function runOpenAIGeoAudit(url, companyName, crawlingIssues = [], l
           strict: true
         }
       },
-      temperature: 0.2
+      temperature: 0,
+      seed: 42
     });
   } catch (strictErr) {
     completion = await createDynamicCompletion(openai, {
@@ -83,7 +84,8 @@ export async function runOpenAIGeoAudit(url, companyName, crawlingIssues = [], l
         { role: 'user', content: prompt }
       ],
       response_format: { type: "json_object" },
-      temperature: 0.2
+      temperature: 0,
+      seed: 42
     });
   }
 
@@ -260,7 +262,8 @@ export async function runOpenAIGoogleAudit(url, companyName, liveSignals = {}, c
         strict: true
       }
     },
-    temperature: 0.2
+    temperature: 0,
+    seed: 42
   });
 
   const parsed = JSON.parse(completion.choices[0].message.content);
@@ -338,6 +341,10 @@ export async function generateOpenAIActionSolution(actionItem, url, companyName,
   const logoUrl = context.logoUrl || '';
   const entityGrounding = context.entityGrounding || {};
   const detectedEntities = context.detectedEntities || [];
+  const auditDateObj = context.auditDate ? new Date(context.auditDate) : new Date();
+  const validAuditDate = Number.isNaN(auditDateObj.getTime()) ? new Date() : auditDateObj;
+  const isoAuditDate = validAuditDate.toISOString().slice(0, 10);
+  const humanAuditDate = validAuditDate.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
 
   const prompt = `You are a world-class Generative Engine Optimization (GEO) and technical SEO engineer.
 Generate a verified, production-ready, non-destructive solution for this Action Item: "${actionItem}".
@@ -347,6 +354,7 @@ TARGET BRAND PROFILE:
 - Canonical Domain: ${canonicalUrl}
 - Brand Name: ${companyName}
 - Verified Brand Logo: ${logoUrl || 'None detected'}
+- Audit Date: ${humanAuditDate} (${isoAuditDate})
 - Existing Entity Grounding Signals: ${JSON.stringify(entityGrounding)}
 - Detected Schema Snippets: ${JSON.stringify(detectedEntities)}
 
@@ -358,7 +366,8 @@ MANDATORY ACCURACY & DEPLOYABILITY RULES:
    - If the item relates to "Information Gain" or "Original Data": generate 3-4 verifiable industry benchmark stats/metrics for ${companyName} formatted in an elegant HTML/CSS callout box.
    - If the item relates to "Internal Architecture", "Link Equity", "BreadcrumbList", or "Hub-and-Spoke": generate BOTH (1) a crawlable semantic <nav> HTML block with 4-5 descriptive, entity-rich anchor links (with a comment showing ❌ Generic anchor text to avoid vs ✅ Entity-rich anchor text to use), AND (2) a valid <script type="application/ld+json"> BreadcrumbList schema block.
    - If the item relates to "Schema" or "E-E-A-T" or "Wikidata": generate a complete, valid <script type="application/ld+json"> block with Organization, WebSite, BreadcrumbList, sameAs, and knowsAbout.
-4. Provide exact, simple numbered step-by-step instructions (Step 1, Step 2, Step 3) in 'placement_instructions'.`;
+4. Provide exact, simple numbered step-by-step instructions (Step 1, Step 2, Step 3) in 'placement_instructions'.
+5. AUDIT DATE STAMPING: Today's audit date is ${humanAuditDate} (${isoAuditDate}). If you include any verification date stamp (such as "Last Verified:"), you MUST use "${humanAuditDate}" — NEVER invent outdated dates like "May 2025".`;
 
   const solutionSchema = {
     type: "object",
@@ -390,7 +399,7 @@ MANDATORY ACCURACY & DEPLOYABILITY RULES:
     temperature: 0.2
   });
 
-  return JSON.parse(completion.choices[0].message.content);
+  return stampAuditDateOnSolution(JSON.parse(completion.choices[0].message.content), validAuditDate);
 }
 
 
