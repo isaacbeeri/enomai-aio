@@ -86,6 +86,7 @@ export default function Landing() {
   // MFA Flow States
   const [mfaStep, setMfaStep] = useState(null); // null | 'setup' | 'challenge' | 'pending_approval'
   const [mfaSecret, setMfaSecret] = useState('');
+  const [mfaOtpAuthUrl, setMfaOtpAuthUrl] = useState('');
   const [mfaCode, setMfaCode] = useState('');
   const [mfaUserId, setMfaUserId] = useState(null);
 
@@ -122,6 +123,8 @@ export default function Landing() {
     setIsLogin(mode === 'login');
     setForgotMode(false);
     setMfaStep(null);
+    setMfaOtpAuthUrl('');
+    setOauthPopup(null);
     setError('');
     setResetSuccessMessage('');
     setMobileMenuOpen(false);
@@ -129,15 +132,19 @@ export default function Landing() {
   };
 
   useEffect(() => {
-    if (!authModalOpen) return;
+    if (!authModalOpen && !oauthPopup) return;
     const onKeyDown = (ev) => {
-      if (ev.key === 'Escape' && !loading) {
-        setAuthModalOpen(false);
+      if (ev.key === 'Escape') {
+        if (oauthPopup) {
+          if (!oauthLoading) setOauthPopup(null);
+        } else if (authModalOpen && !loading) {
+          setAuthModalOpen(false);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [authModalOpen, loading]);
+  }, [authModalOpen, oauthPopup, loading, oauthLoading]);
 
   useEffect(() => {
     const fetchRecentAudits = async () => {
@@ -193,7 +200,35 @@ export default function Landing() {
     }
   }, []);
 
+  // Handle deep links such as password reset emails (?mode=reset&email=...&code=...) or ?mode=login / register
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const mode = (params.get('mode') || '').toLowerCase();
+      const paramEmail = params.get('email');
+      const paramCode = params.get('code');
+
+      if (mode === 'reset') {
+        if (paramEmail) setResetEmail(paramEmail);
+        if (paramCode) setResetCode(paramCode.trim().toUpperCase());
+        setIsLogin(true);
+        setMfaStep(null);
+        setForgotMode('reset');
+        setError('');
+        setResetSuccessMessage('');
+        setAuthModalOpen(true);
+        window.history.replaceState({}, '', window.location.pathname);
+      } else if (mode === 'login' || mode === 'register') {
+        openAuthModal(mode);
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+    } catch {
+      // Ignore malformed query strings
+    }
+  }, []);
+
   const handleOauthClick = (provider) => {
+    setError('');
     setOauthPopup({ provider });
     const typedEmail = isLogin ? usernameOrEmail : email;
     if (typedEmail && typedEmail.includes('@')) {
@@ -237,16 +272,21 @@ export default function Landing() {
         }
         if (data.mfa_secret) {
           setMfaSecret(data.mfa_secret);
+          setMfaOtpAuthUrl(data.otpauth_url || '');
           setMfaStep('setup');
         } else {
+          setMfaOtpAuthUrl('');
           setMfaStep('challenge');
         }
-      } else {
-        if (isLogin && usernameOrEmail.includes('@')) {
-          rememberEmail(usernameOrEmail);
-        } else if (!isLogin && email) {
-          rememberEmail(email);
+      } else if (data.pending_approval || !data.token) {
+        if (data.email || data.user?.email) {
+          setEmail(data.email || data.user.email);
         }
+        setMfaStep('pending_approval');
+      } else {
+        rememberEmail(
+          data.user?.email || (isLogin && usernameOrEmail.includes('@') ? usernameOrEmail : email)
+        );
         login(data.token, data.user);
       }
     } catch (err) {
@@ -328,6 +368,7 @@ export default function Landing() {
 
       setMfaCode('');
       setMfaSecret('');
+      setMfaOtpAuthUrl('');
       if (data.pending_approval || !data.token) {
         if (data.email || data.user?.email) {
           setEmail(data.email || data.user.email);
@@ -378,7 +419,8 @@ export default function Landing() {
 
   const handleForgotPasswordRequest = async (e) => {
     e.preventDefault();
-    if (!resetEmail) return;
+    const trimmed = resetEmail.trim();
+    if (!trimmed) return;
     setLoading(true);
     setError('');
     setResetSuccessMessage('');
@@ -387,11 +429,14 @@ export default function Landing() {
       const res = await fetch('/api/auth/forgot-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: resetEmail })
+        body: JSON.stringify({ email: trimmed })
       });
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || 'Failed to request reset code');
+      }
+      if (data.email) {
+        setResetEmail(data.email);
       }
       setResetSuccessMessage(data.message);
       setForgotMode('reset');
@@ -404,7 +449,9 @@ export default function Landing() {
 
   const handleResetPasswordSubmit = async (e) => {
     e.preventDefault();
-    if (!resetEmail || !resetCode || !newPassword) return;
+    const trimmedEmail = resetEmail.trim();
+    const trimmedCode = resetCode.trim();
+    if (!trimmedEmail || !trimmedCode || !newPassword) return;
     setLoading(true);
     setError('');
     setResetSuccessMessage('');
@@ -413,16 +460,17 @@ export default function Landing() {
       const res = await fetch('/api/auth/reset-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: resetEmail, code: resetCode, newPassword })
+        body: JSON.stringify({ email: trimmedEmail, code: trimmedCode, newPassword })
       });
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || 'Failed to reset password');
       }
+      rememberEmail(trimmedEmail);
+      setUsernameOrEmail(trimmedEmail);
       setResetSuccessMessage(data.message);
       setTimeout(() => {
         setForgotMode(false);
-        setResetEmail('');
         setResetCode('');
         setNewPassword('');
         setResetSuccessMessage('');
@@ -437,19 +485,24 @@ export default function Landing() {
 
   const handleOauthSubmit = async (e) => {
     e.preventDefault();
-    if (!oauthEmail) return;
+    const cleanEmail = oauthEmail.trim();
+    const provider = oauthPopup?.provider;
+    if (!cleanEmail || !provider) return;
 
     setOauthLoading(true);
     setError('');
 
-    const provider = oauthPopup.provider;
     const mockId = Math.random().toString(36).substring(2, 15);
 
     try {
       const res = await fetch('/api/auth/oauth', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: oauthEmail, provider, oauthId: mockId })
+        body: JSON.stringify({
+          email: cleanEmail,
+          oauth_provider: provider,
+          oauth_id: mockId
+        })
       });
 
       const data = await res.json();
@@ -457,26 +510,33 @@ export default function Landing() {
         throw new Error(data.error || 'OAuth authentication failed');
       }
 
-      rememberEmail(oauthEmail);
+      rememberEmail(data.email || data.user?.email || cleanEmail);
       setOauthPopup(null);
+      setOauthEmail('');
       if (data.mfa_required) {
         setAuthModalOpen(true);
         setMfaUserId(data.userId);
-        if (data.email) {
-          setEmail(data.email);
-        }
+        setEmail(data.email || cleanEmail);
         if (data.mfa_secret) {
           setMfaSecret(data.mfa_secret);
+          setMfaOtpAuthUrl(data.otpauth_url || '');
           setMfaStep('setup');
         } else {
+          setMfaOtpAuthUrl('');
           setMfaStep('challenge');
         }
+      } else if (data.pending_approval || !data.token) {
+        setAuthModalOpen(true);
+        setEmail(data.email || data.user?.email || cleanEmail);
+        setMfaStep('pending_approval');
       } else {
+        setAuthModalOpen(false);
         login(data.token, data.user);
       }
     } catch (err) {
       setError(err.message);
       setOauthPopup(null);
+      setAuthModalOpen(true);
     } finally {
       setOauthLoading(false);
     }
@@ -1639,7 +1699,7 @@ export default function Landing() {
                 <div className="flex flex-col items-center justify-center p-4 bg-[#FAF8FF] rounded-xl border border-[#E9DDFB] mx-auto w-fit">
                   <img
                     src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
-                      `otpauth://totp/Enomai%20AIO:${encodeURIComponent(email || 'User')}?secret=${mfaSecret}&issuer=Enomai%20AIO&algorithm=SHA1&digits=6&period=30`
+                      mfaOtpAuthUrl || `otpauth://totp/Enomai%20AIO:${encodeURIComponent(email || 'User')}?secret=${mfaSecret}&issuer=Enomai%20AIO&algorithm=SHA1&digits=6&period=30`
                     )}&ecc=M`}
                     alt="Enomai AIO Two-Factor Authentication (MFA) Setup QR Code"
                     width="160"
@@ -1673,6 +1733,8 @@ export default function Landing() {
                       required
                       maxLength={6}
                       pattern="[0-9]{6}"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
                       value={mfaCode}
                       onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, ''))}
                       placeholder="123456"
@@ -1695,6 +1757,7 @@ export default function Landing() {
                       setMfaStep(null);
                       setMfaCode('');
                       setMfaSecret('');
+                      setMfaOtpAuthUrl('');
                       setError('');
                     }}
                     className="w-full text-center text-xs text-[#6E6585] hover:text-[#141026] pt-1 cursor-pointer"
@@ -1730,6 +1793,8 @@ export default function Landing() {
                       required
                       maxLength={6}
                       pattern="[0-9]{6}"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
                       value={mfaCode}
                       onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, ''))}
                       placeholder="123456"
@@ -1792,7 +1857,7 @@ export default function Landing() {
                     Reset Password
                   </h3>
                   <p className="text-xs text-[#524C66]">
-                    Enter your registered email address to receive a secure 6-character reset code.
+                    Enter your registered email address or username to receive a secure 6-digit reset code.
                   </p>
                 </div>
 
@@ -1805,16 +1870,16 @@ export default function Landing() {
                 <form onSubmit={handleForgotPasswordRequest} className="space-y-4">
                   <div>
                     <label className="block text-xs font-semibold text-[#524C66] mb-1.5 uppercase tracking-wide">
-                      Email Address
+                      Email Address or Username
                     </label>
                     <div className="relative">
                       <Mail className="absolute left-3 top-3 w-4 h-4 text-[#8B7FA8]" />
                       <input
-                        type="email"
+                        type="text"
                         required
                         value={resetEmail}
                         onChange={(e) => setResetEmail(e.target.value)}
-                        placeholder="you@domain.com"
+                        placeholder="you@domain.com or username"
                         className="w-full bg-[#FAF8FF] border border-[#E4DBF5] rounded-xl py-2.5 pl-10 pr-4 text-sm text-[#141026] placeholder-[#9B90B4] focus:outline-none focus:border-[#7C3AED]"
                       />
                     </div>
@@ -1848,7 +1913,7 @@ export default function Landing() {
                     Set New Password
                   </h3>
                   <p className="text-xs text-[#524C66]">
-                    Enter your reset code and choose a new password below.
+                    Enter the 6-digit code sent to your email and choose a new password below.
                   </p>
                 </div>
 
@@ -1866,15 +1931,35 @@ export default function Landing() {
 
                 <form onSubmit={handleResetPasswordSubmit} className="space-y-4">
                   <div>
+                    <label className="block text-xs font-semibold text-[#524C66] mb-1.5 uppercase tracking-wide">
+                      Account Email
+                    </label>
+                    <div className="relative">
+                      <Mail className="absolute left-3 top-3 w-4 h-4 text-[#8B7FA8]" />
+                      <input
+                        type="email"
+                        required
+                        value={resetEmail}
+                        onChange={(e) => setResetEmail(e.target.value)}
+                        placeholder="you@domain.com"
+                        className="w-full bg-[#FAF8FF] border border-[#E4DBF5] rounded-xl py-2.5 pl-10 pr-4 text-sm text-[#141026] placeholder-[#9B90B4] focus:outline-none focus:border-[#7C3AED]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
                     <label className="block text-xs font-semibold text-[#524C66] mb-1.5 uppercase tracking-wide text-center">
                       6-Digit Reset Code
                     </label>
                     <input
                       type="text"
                       required
+                      maxLength={6}
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
                       value={resetCode}
                       onChange={(e) => setResetCode(e.target.value.toUpperCase())}
-                      placeholder="A1B2C3"
+                      placeholder="123456"
                       className="w-full text-center font-mono font-bold tracking-widest text-lg bg-[#FAF8FF] border border-[#E4DBF5] rounded-xl py-2.5 px-4 text-[#141026] placeholder-[#9B90B4] focus:outline-none focus:border-[#7C3AED]"
                     />
                   </div>
@@ -2118,7 +2203,7 @@ export default function Landing() {
                       required
                       value={oauthEmail}
                       onChange={(e) => setOauthEmail(e.target.value)}
-                      placeholder="user@gmail.com"
+                      placeholder={oauthPopup.provider === 'microsoft' ? 'user@outlook.com' : 'user@gmail.com'}
                       className="w-full bg-[#FAF8FF] border border-[#E4DBF5] rounded-xl py-2.5 pl-10 pr-4 text-sm text-[#141026] focus:outline-none focus:border-[#7C3AED]"
                     />
                   </div>

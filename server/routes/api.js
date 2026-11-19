@@ -68,6 +68,18 @@ async function isEmailDomainBlocked(email) {
   const row = await dbGet('SELECT id, domain FROM blocked_domains WHERE LOWER(domain) = LOWER(?)', [domain]);
   return row ? row.domain : null;
 }
+
+async function generateUniqueUsername(cleanEmail) {
+  const rawLocal = String(cleanEmail || '').split('@')[0];
+  const base = rawLocal.replace(/[^a-z0-9._-]/gi, '').toLowerCase() || 'user';
+  for (let i = 0; i < 8; i++) {
+    const random3Digits = Math.floor(100 + Math.random() * 900);
+    const candidate = `${base}_${random3Digits}`;
+    const existing = await dbGet('SELECT id FROM users WHERE LOWER(username) = LOWER(?)', [candidate]);
+    if (!existing) return candidate;
+  }
+  return `${base}_${Date.now().toString(36)}`;
+}
 const resetTokens = new Map(); // token -> { email, expires }
 
 // Token Similarity Check helper (Jaccard Similarity)
@@ -299,7 +311,17 @@ router.post('/auth/login', async (req, res) => {
     );
 
     if (!user) {
-      return res.status(400).json({ error: 'No account found with this email or username. Click "Need an account?" to register.' });
+      return res.status(400).json({ error: 'No account found with this email or username. Click "Sign Up" to register.' });
+    }
+
+    if (!user.password && user.oauth_provider && user.oauth_provider !== 'local') {
+      const pLower = String(user.oauth_provider).toLowerCase();
+      const providerLabel = pLower === 'google'
+        ? 'Google'
+        : (pLower === 'microsoft' ? 'Microsoft' : pLower.charAt(0).toUpperCase() + pLower.slice(1));
+      return res.status(400).json({
+        error: `This account uses ${providerLabel} Sign-In. Please click "${providerLabel}" above, or use "Forgot Password?" to set a password.`
+      });
     }
 
     if (!user.password || typeof user.password !== 'string' || !(await bcrypt.compare(password, user.password))) {
@@ -364,6 +386,7 @@ router.post('/auth/login', async (req, res) => {
 
     // Issue JWT token on successful authentication
     const token = jwt.sign({ id: user.id, email: user.email }, JWT_SECRET, { expiresIn: '7d' });
+    const isAdmin = checkIsAdmin(user);
 
     res.json({
       token,
@@ -371,9 +394,11 @@ router.post('/auth/login', async (req, res) => {
         id: user.id,
         username: user.username,
         email: user.email,
-        tokens_remaining: user.tokens_remaining,
-        is_premium: user.is_premium,
-        has_agreed_tc: 1
+        tokens_remaining: isAdmin ? 999999 : (user.tokens_remaining ?? 5),
+        is_premium: isAdmin ? 1 : (user.is_premium ?? 0),
+        is_admin: isAdmin ? 1 : (user.is_admin ?? 0),
+        has_agreed_tc: 1,
+        approval_status: approvalStatus
       }
     });
   } catch (err) {
@@ -422,20 +447,26 @@ router.post('/auth/reset-password', async (req, res) => {
     return res.status(400).json({ error: 'Email, code, and newPassword are required' });
   }
 
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanCode = String(code || '').trim().toUpperCase();
+
   try {
-    const record = resetTokens.get(email.toLowerCase());
-    if (!record || record.code !== code.trim().toUpperCase() || Date.now() > record.expires) {
+    const record = resetTokens.get(cleanEmail);
+    if (!record || record.code !== cleanCode || Date.now() > record.expires) {
       return res.status(400).json({ error: 'Invalid or expired password reset code.' });
     }
 
     // Update password
     const hashedPassword = await bcrypt.hash(newPassword, 10);
-    await dbRun('UPDATE users SET password = ? WHERE email = ?', [hashedPassword, email]);
+    const updateResult = await dbRun('UPDATE users SET password = ? WHERE LOWER(email) = LOWER(?)', [hashedPassword, cleanEmail]);
+    if (!updateResult || updateResult.changes === 0) {
+      return res.status(404).json({ error: 'No account found with this email address.' });
+    }
 
     // Clear reset token
-    resetTokens.delete(email.toLowerCase());
+    resetTokens.delete(cleanEmail);
 
-    await logUserAction(null, email, 'PASSWORD_RESET', { success: true });
+    await logUserAction(null, cleanEmail, 'PASSWORD_RESET', { success: true });
 
     res.json({ success: true, message: 'Your password has been successfully updated.' });
   } catch (err) {
@@ -494,7 +525,7 @@ router.post(['/auth/mfa/verify', '/auth/mfa/setup-verify'], async (req, res) => 
     }
 
     const token = jwt.sign({ id: user.id, email: user.email }, JWT_SECRET, { expiresIn: '7d' });
-    await logUserAction(user.id, user.email, 'LOGIN', { method: 'local', mfa_verified: true });
+    await logUserAction(user.id, user.email, 'LOGIN', { method: user.oauth_provider || 'local', mfa_verified: true });
 
     res.json({ 
       token, 
@@ -558,7 +589,7 @@ router.post('/auth/login-mfa', async (req, res) => {
     }
 
     const token = jwt.sign({ id: user.id, email: user.email }, JWT_SECRET, { expiresIn: '7d' });
-    await logUserAction(user.id, user.email, 'LOGIN', { method: 'local', mfa_verified: true });
+    await logUserAction(user.id, user.email, 'LOGIN', { method: user.oauth_provider || 'local', mfa_verified: true });
 
     const isAdmin = checkIsAdmin(user);
     res.json({ 
@@ -580,13 +611,19 @@ router.post('/auth/login-mfa', async (req, res) => {
 
 // Auth: OAuth Sign In / Register (Google / Microsoft)
 router.post('/auth/oauth', async (req, res) => {
-  const { email, oauth_provider, oauth_id } = req.body;
-  if (!email || !oauth_provider || !oauth_id) {
+  const rawEmail = req.body.email;
+  const oauthProvider = String(req.body.oauth_provider || req.body.provider || '').trim().toLowerCase();
+  const oauthId = String(req.body.oauth_id || req.body.oauthId || '').trim();
+  if (!rawEmail || !String(rawEmail).trim() || !oauthProvider || !oauthId) {
     return res.status(400).json({ error: 'Email, oauth_provider, and oauth_id are required' });
   }
 
+  const cleanOauthEmail = String(rawEmail).trim().toLowerCase();
+  if (!cleanOauthEmail.includes('@')) {
+    return res.status(400).json({ error: 'A valid email address is required' });
+  }
+
   try {
-    const cleanOauthEmail = email.trim().toLowerCase();
     const oauthBlockedDomain = await isEmailDomainBlocked(cleanOauthEmail);
     if (oauthBlockedDomain && cleanOauthEmail !== 'isaac.beeri@gmail.com') {
       return res.status(403).json({
@@ -598,15 +635,15 @@ router.post('/auth/oauth', async (req, res) => {
 
     let user = await dbGet('SELECT * FROM users WHERE LOWER(email) = LOWER(?)', [cleanOauthEmail]);
     if (user) {
-      if (user.oauth_provider !== oauth_provider) {
-        await dbRun('UPDATE users SET oauth_provider = ?, oauth_id = ? WHERE id = ?', [oauth_provider, oauth_id, user.id]);
-        user.oauth_provider = oauth_provider;
-        user.oauth_id = oauth_id;
+      if (user.oauth_provider !== oauthProvider || !user.oauth_id) {
+        await dbRun('UPDATE users SET oauth_provider = ?, oauth_id = ? WHERE id = ?', [oauthProvider, oauthId, user.id]);
+        user.oauth_provider = oauthProvider;
+        user.oauth_id = oauthId;
       }
-      
+
       // Auto-backfill username if missing
       if (!user.username) {
-        const usernamePrefix = email.split('@')[0] + '_' + Math.floor(Math.random() * 1000);
+        const usernamePrefix = await generateUniqueUsername(cleanOauthEmail);
         await dbRun('UPDATE users SET username = ? WHERE id = ?', [usernamePrefix, user.id]);
         user.username = usernamePrefix;
       }
@@ -641,17 +678,18 @@ router.post('/auth/oauth', async (req, res) => {
       const now = new Date();
       const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
       const mfaSecret = generateMfaSecret();
-      const usernamePrefix = email.split('@')[0] + '_' + Math.floor(Math.random() * 1000);
-      
+      const usernamePrefix = await generateUniqueUsername(cleanOauthEmail);
+      const initialApproval = cleanOauthEmail === 'isaac.beeri@gmail.com' ? 'approved' : 'pending';
+
       const result = await dbRun(
         `INSERT INTO users (username, email, password, oauth_provider, oauth_id, tokens_remaining, is_premium, tokens_last_reset, mfa_secret, mfa_enabled, mfa_enforced, has_agreed_tc, approval_status) 
-         VALUES (?, ?, NULL, ?, ?, 5, 0, ?, ?, 0, 1, 0, 'pending')`,
-        [usernamePrefix, email, oauth_provider, oauth_id, currentMonthStr, mfaSecret]
+         VALUES (?, ?, NULL, ?, ?, 5, 0, ?, ?, 0, 1, 0, ?)`,
+        [usernamePrefix, cleanOauthEmail, oauthProvider, oauthId, currentMonthStr, mfaSecret, initialApproval]
       );
 
-      await logUserAction(result.lastID, email, 'REGISTER_MFA_PENDING', { email, oauth_provider, mfa_enforced: true, approval_status: 'pending' });
-      
-      return res.json(buildMfaSetupPayload(result.lastID, email, mfaSecret, usernamePrefix));
+      await logUserAction(result.lastID, cleanOauthEmail, 'REGISTER_MFA_PENDING', { email: cleanOauthEmail, oauth_provider: oauthProvider, mfa_enforced: true, approval_status: initialApproval });
+
+      return res.json(buildMfaSetupPayload(result.lastID, cleanOauthEmail, mfaSecret, usernamePrefix));
     }
   } catch (err) {
     res.status(500).json({ error: err.message });
