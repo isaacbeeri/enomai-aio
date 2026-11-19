@@ -1,6 +1,7 @@
 import React from 'react';
 import { Sparkles, BookOpen, Clock, ChevronRight, Compass, BrainCircuit, ShieldCheck, Layers } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import Footer from '../components/Footer';
 
 export const BLOG_POSTS = [
   {
@@ -136,70 +137,92 @@ export const BLOG_POSTS = [
 
 export default function Blog() {
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 py-12 px-4 sm:px-6 lg:px-8 font-sans">
-      <div className="max-w-4xl mx-auto space-y-10">
-        
-        {/* Header */}
-        <div className="text-center space-y-4 border-b border-slate-800 pb-8">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary text-xs font-semibold uppercase tracking-wider">
-            <BookOpen className="w-3.5 h-3.5" />
-            GEO Insights & Technical Research
-          </div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">
-            Generative Engine Optimization Knowledge Hub
-          </h1>
-          <p className="text-slate-400 text-sm max-w-2xl mx-auto">
-            Deep-dive research, technical guides, and actionable frameworks for optimizing brand visibility across Gemini, ChatGPT, Claude, and Copilot.
-          </p>
-        </div>
-
-        {/* Blog Post List */}
-        <div className="space-y-6">
-          {BLOG_POSTS.map((post) => (
-            <article 
-              key={post.id} 
-              className="bg-slate-900/60 border border-slate-800 hover:border-slate-700 rounded-2xl p-6 transition-all duration-200 group space-y-3"
-            >
-              <div className="flex items-center justify-between text-xs text-slate-400">
-                <span className="px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20 font-semibold">
-                  {post.category}
-                </span>
-                <div className="flex items-center gap-3">
-                  <span>{post.date}</span>
-                  <span>•</span>
-                  <span className="flex items-center gap-1"><Clock className="w-3 h-3" /> {post.readTime}</span>
-                </div>
-              </div>
-
-              <h2 className="text-xl font-bold text-white group-hover:text-primary transition-colors">
-                <Link to={`/blog/${post.slug}`}>{post.title}</Link>
-              </h2>
-
-              <p className="text-sm text-slate-300 leading-relaxed">
-                {post.snippet}
-              </p>
-
-              <div className="pt-2 flex items-center justify-between">
-                <span className="text-xs text-slate-400">By <strong>{post.author}</strong></span>
-                <Link 
-                  to={`/blog/${post.slug}`} 
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
-                >
-                  Read Full Article <ChevronRight className="w-3.5 h-3.5" />
-                </Link>
-              </div>
-            </article>
-          ))}
-        </div>
-
-        {/* Back Link */}
-        <div className="text-center pt-4">
-          <Link to="/" className="text-xs font-semibold text-slate-400 hover:text-white transition-colors">
-            ← Return to Enomai AIO Homepage
+    <div className="min-h-screen bg-[#FAF8FF] dark:bg-[#0D0A1A] text-[#141026] dark:text-slate-100 flex flex-col font-sans">
+      <header className="sticky top-0 z-30 h-16 bg-white/90 dark:bg-[#130F24]/90 backdrop-blur-md border-b border-[#EFEAF8] dark:border-white/10 px-4 sm:px-6 flex items-center">
+        <div className="max-w-5xl w-full mx-auto flex items-center justify-between gap-4">
+          <Link to="/" className="flex items-center gap-2.5">
+            <img src="/logo.png" alt="Enomai AIO Logo" width="28" height="28" className="w-7 h-7 rounded-lg object-contain" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+            <span className="font-extrabold text-base tracking-tight text-[#141026] dark:text-white">
+              Enomai<span className="text-[#8B5CF6]">AIO</span>
+            </span>
+          </Link>
+          <nav className="hidden sm:flex items-center gap-6 text-sm font-medium text-[#524C66] dark:text-slate-300">
+            <Link to="/" className="hover:text-[#7C3AED] transition-colors">Home</Link>
+            <Link to="/help" className="hover:text-[#7C3AED] transition-colors">Docs</Link>
+            <Link to="/research/state-of-geo-2024" className="hover:text-[#7C3AED] transition-colors">Research</Link>
+            <Link to="/blog" className="text-[#7C3AED] font-semibold">Blog</Link>
+          </nav>
+          <Link to="/" className="px-4 py-2 rounded-xl bg-[#7C3AED] hover:bg-[#6D28D9] text-white font-bold text-xs shadow-sm transition-colors">
+            Open Platform
           </Link>
         </div>
+      </header>
 
-      </div>
+      <main className="flex-1 py-12 px-4 sm:px-6 lg:px-8">
+        <div className="max-w-4xl mx-auto space-y-10 text-left">
+
+          {/* Header */}
+          <div className="text-center space-y-4 border-b border-[#EFEAF8] dark:border-white/10 pb-8">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#F4ECFD] dark:bg-purple-900/30 border border-[#E9DDFB] dark:border-purple-700/40 text-[#7C3AED] dark:text-purple-300 text-xs font-bold uppercase tracking-wider">
+              <BookOpen className="w-3.5 h-3.5" />
+              GEO Insights &amp; Technical Research
+            </div>
+            <h1 className="text-3xl sm:text-4xl font-extrabold text-[#141026] dark:text-white tracking-tight">
+              Generative Engine Optimization Knowledge Hub
+            </h1>
+            <p className="text-[#524C66] dark:text-slate-400 text-sm sm:text-base max-w-2xl mx-auto">
+              Deep-dive research, technical guides, and actionable frameworks for optimizing brand visibility across Gemini, ChatGPT, Claude, and Copilot.
+            </p>
+          </div>
+
+          {/* Blog Post List */}
+          <div className="space-y-5">
+            {BLOG_POSTS.map((post) => (
+              <article
+                key={post.id}
+                className="bg-white dark:bg-[#130F24] border border-[#EAE2F8] dark:border-white/10 hover:border-[#C4B5FD] dark:hover:border-purple-500/40 rounded-2xl p-6 shadow-sm transition-all duration-200 group space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#6E6585] dark:text-slate-400">
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#F4ECFD] dark:bg-purple-900/30 text-[#6D28D9] dark:text-purple-300 border border-[#E9DDFB] dark:border-purple-700/40 font-bold">
+                    {post.category}
+                  </span>
+                  <div className="flex items-center gap-3">
+                    <span>{post.date}</span>
+                    <span>&bull;</span>
+                    <span className="flex items-center gap-1"><Clock className="w-3 h-3" /> {post.readTime}</span>
+                  </div>
+                </div>
+
+                <h2 className="text-xl font-extrabold text-[#141026] dark:text-white group-hover:text-[#7C3AED] transition-colors">
+                  <Link to={`/blog/${post.slug}`}>{post.title}</Link>
+                </h2>
+
+                <p className="text-sm text-[#524C66] dark:text-slate-300 leading-relaxed">
+                  {post.snippet}
+                </p>
+
+                <div className="pt-2 flex items-center justify-between">
+                  <span className="text-xs text-[#6E6585] dark:text-slate-400">By <strong className="text-[#141026] dark:text-white">{post.author}</strong></span>
+                  <Link
+                    to={`/blog/${post.slug}`}
+                    className="inline-flex items-center gap-1 text-xs font-bold text-[#7C3AED] hover:underline"
+                  >
+                    Read Full Article <ChevronRight className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
+              </article>
+            ))}
+          </div>
+
+          {/* Back Link */}
+          <div className="text-center pt-4">
+            <Link to="/" className="text-xs font-bold text-[#7C3AED] hover:underline transition-colors">
+              &larr; Return to Enomai AIO Homepage
+            </Link>
+          </div>
+        </div>
+      </main>
+      <Footer />
     </div>
   );
 }

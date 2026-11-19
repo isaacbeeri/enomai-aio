@@ -1,99 +1,121 @@
 import React from "react";
 import { Shield, ArrowLeft } from "lucide-react";
 import { Link } from "react-router-dom";
+import Footer from "../components/Footer";
 
 export default function TermsAndConditions() {
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-between py-12 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-3xl mx-auto w-full space-y-8 bg-slate-900 border border-white/5 rounded-2xl p-6 sm:p-10 shadow-2xl relative">
-        
-        {/* Back Link */}
-        <div className="absolute top-6 left-6">
-          <Link to="/" className="inline-flex items-center gap-2 text-xs font-semibold text-slate-400 hover:text-white transition-colors">
-            <ArrowLeft className="w-4 h-4" />
-            <span>Back</span>
+    <div className="min-h-screen bg-[#FAF8FF] dark:bg-[#0D0A1A] text-[#141026] dark:text-slate-100 flex flex-col justify-between font-sans">
+      <header className="sticky top-0 z-30 h-16 bg-white/90 dark:bg-[#130F24]/90 backdrop-blur-md border-b border-[#EFEAF8] dark:border-white/10 px-4 sm:px-6 flex items-center">
+        <div className="max-w-5xl w-full mx-auto flex items-center justify-between gap-4">
+          <Link to="/" className="flex items-center gap-2.5">
+            <img src="/logo.png" alt="Enomai AIO Logo" width="28" height="28" className="w-7 h-7 rounded-lg object-contain" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+            <span className="font-extrabold text-base tracking-tight text-[#141026] dark:text-white">
+              Enomai<span className="text-[#8B5CF6]">AIO</span>
+            </span>
+          </Link>
+          <nav className="hidden sm:flex items-center gap-6 text-sm font-medium text-[#524C66] dark:text-slate-300">
+            <Link to="/" className="hover:text-[#7C3AED] transition-colors">Home</Link>
+            <Link to="/help" className="hover:text-[#7C3AED] transition-colors">Docs</Link>
+            <Link to="/research/state-of-geo-2024" className="hover:text-[#7C3AED] transition-colors">Research</Link>
+            <Link to="/blog" className="hover:text-[#7C3AED] transition-colors">Blog</Link>
+          </nav>
+          <Link to="/" className="px-4 py-2 rounded-xl bg-[#7C3AED] hover:bg-[#6D28D9] text-white font-bold text-xs shadow-sm transition-colors">
+            Open Platform
           </Link>
         </div>
+      </header>
 
-        {/* Title */}
-        <div className="text-center pt-6 space-y-4">
-          <div className="mx-auto w-12 h-12 bg-primary/10 border border-primary/20 rounded-full flex items-center justify-center text-primary">
-            <Shield className="w-6 h-6" />
+      <main className="flex-1 py-12 px-4 sm:px-6 lg:px-8">
+        <div className="max-w-3xl mx-auto w-full space-y-8 bg-white dark:bg-[#130F24] border border-[#EAE2F8] dark:border-white/10 rounded-2xl p-6 sm:p-10 shadow-sm relative text-left">
+
+          {/* Back Link */}
+          <div>
+            <Link to="/" className="inline-flex items-center gap-2 text-xs font-bold text-[#7C3AED] hover:underline transition-colors">
+              <ArrowLeft className="w-4 h-4" />
+              <span>Back to Home</span>
+            </Link>
           </div>
-          <h1 className="text-3xl sm:text-4xl font-black text-white tracking-tight">
-            Terms and Conditions of Service
-          </h1>
-          <p className="text-xs text-slate-500 uppercase tracking-widest font-mono">
-            Effective July 16, 2026
-          </p>
-        </div>
 
-        {/* Document Body */}
-        <div className="border-t border-white/5 pt-8 space-y-8 text-sm text-slate-350 leading-relaxed font-sans">
-          
-          <p>
-            This document governs the use of the Enomai Generative Engine Optimization (GEO) SaaS platform ("GEO Platform") hosted at <strong>enomai.com</strong> and operated by Enomai ("Enomai", "we", "our", or "us"). By registering or accessing the services, you agree to these terms.
-          </p>
-
-          <section className="space-y-3">
-            <h2 className="text-lg font-bold text-white flex items-center gap-2">
-              <span className="text-primary text-xs font-mono font-bold border border-primary/20 px-2 py-0.5 rounded">1</span>
-              <span>Acceptance and SaaS Platform Description</span>
-            </h2>
-            <p>
-              By checking "I Agree" during registration, logging in to an existing account, or accessing the GEO Platform, you agree to be bound by these Terms and Conditions. Enomai provides an online software-as-a-service (SaaS) platform designed to crawl website metadata, analyze information density, and generate optimized Questions & Answers (Q&A) to maximize organic visibility in generative AI search engines.
-            </p>
-            <div className="p-4 rounded-xl bg-amber-500/5 border border-amber-500/10 text-xs text-amber-250 italic">
-              <strong>AI Content Disclaimer:</strong> All outputs, recommendations, and scores generated by Enomai are generated by Large Language Models (LLMs) and provided on an "AS IS" basis. Enomai does not guarantee the factual accuracy of AI-generated content (including LLM "hallucinations"). The user is solely responsible for reviewing, fact-checking, and validating all output before public deployment.
+          {/* Title */}
+          <div className="text-center space-y-4">
+            <div className="mx-auto w-12 h-12 bg-[#F4ECFD] dark:bg-purple-900/30 border border-[#E9DDFB] dark:border-purple-700/40 rounded-full flex items-center justify-center text-[#7C3AED]">
+              <Shield className="w-6 h-6" />
             </div>
-          </section>
+            <h1 className="text-3xl sm:text-4xl font-extrabold text-[#141026] dark:text-white tracking-tight">
+              Terms and Conditions of Service
+            </h1>
+            <p className="text-xs text-[#6E6585] dark:text-slate-400 uppercase tracking-widest font-mono">
+              Effective July 16, 2026
+            </p>
+          </div>
 
-          <section className="space-y-3">
-            <h2 className="text-lg font-bold text-white flex items-center gap-2">
-              <span className="text-primary text-xs font-mono font-bold border border-primary/20 px-2 py-0.5 rounded">2</span>
-              <span>Tokens, Billing, and Subscriptions</span>
-            </h2>
-            <p>
-              Access to audits, journeys, and Q&A generation requires non-refundable computational tokens. Free tokens are granted at Enomai's discretion, carry no cash value, and may be revoked at any time. Paid subscriptions are charged on a recurring pre-paid basis. All payments are final, and refunds are not offered except where mandated by local consumer laws (e.g. the 14-day cancellation cooling-off period in the UK and EU).
-            </p>
-          </section>
+          {/* Document Body */}
+          <div className="border-t border-[#EFEAF8] dark:border-white/10 pt-8 space-y-8 text-sm text-[#524C66] dark:text-slate-300 leading-relaxed font-sans">
 
-          <section className="space-y-3">
-            <h2 className="text-lg font-bold text-white flex items-center gap-2">
-              <span className="text-primary text-xs font-mono font-bold border border-primary/20 px-2 py-0.5 rounded">3</span>
-              <span>Data Protection and Intellectual Property</span>
-            </h2>
             <p>
-              We process personal data in compliance with the UK GDPR (Data Protection Act 2018), European Union GDPR, the Israeli Privacy Protection Act (5741-1981), and the United Arab Emirates Federal Decree-Law No. 45 of 2021 on Personal Data Protection (PDPL). 
+              This document governs the use of the Enomai Generative Engine Optimization (GEO) SaaS platform (&quot;GEO Platform&quot;) hosted at <strong className="text-[#141026] dark:text-white">enomai.com</strong> and operated by Enomai (&quot;Enomai&quot;, &quot;we&quot;, &quot;our&quot;, or &quot;us&quot;). By registering or accessing the services, you agree to these terms.
             </p>
-            <p>
-              Enomai retains all right, title, and interest in and to the GEO Platform code, layout design, proprietary algorithms, and scoring methodologies. Users retain ownership of inputted source URLs and generated output. You grant Enomai a limited, royalty-free license to store and process your data to operate the service.
-            </p>
-          </section>
 
-          <section className="space-y-3">
-            <h2 className="text-lg font-bold text-white flex items-center gap-2">
-              <span className="text-primary text-xs font-mono font-bold border border-primary/20 px-2 py-0.5 rounded">4</span>
-              <span>Governing Law and Jurisdiction</span>
-            </h2>
-            <p>
-              These Terms and Conditions, and any dispute, controversy, proceedings, or claim of whatever nature arising out of or in any way relating to these Terms or their formation (including any non-contractual disputes or claims), shall be governed by and construed in accordance with the laws of <strong>England and Wales</strong>.
-            </p>
-            <p>
-              Each party irrevocably agrees that the courts of <strong>London, United Kingdom (UK)</strong> shall have exclusive jurisdiction to hear, settle, and/or determine any dispute, controversy, proceedings, or claim of whatever nature arising out of or in any way relating to these Terms or their formation (including any non-contractual disputes or claims).
-            </p>
-          </section>
+            <section className="space-y-3">
+              <h2 className="text-lg font-extrabold text-[#141026] dark:text-white flex items-center gap-2">
+                <span className="text-[#7C3AED] text-xs font-mono font-bold border border-[#E9DDFB] bg-[#F4ECFD] px-2 py-0.5 rounded">1</span>
+                <span>Acceptance and SaaS Platform Description</span>
+              </h2>
+              <p>
+                By checking &quot;I Agree&quot; during registration, logging in to an existing account, or accessing the GEO Platform, you agree to be bound by these Terms and Conditions. Enomai provides an online software-as-a-service (SaaS) platform designed to crawl website metadata, analyze information density, and generate optimized Questions &amp; Answers (Q&amp;A) to maximize organic visibility in generative AI search engines.
+              </p>
+              <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-700/30 text-xs text-amber-900 dark:text-amber-200 italic">
+                <strong>AI Content Disclaimer:</strong> All outputs, recommendations, and scores generated by Enomai are generated by Large Language Models (LLMs) and provided on an &quot;AS IS&quot; basis. Enomai does not guarantee the factual accuracy of AI-generated content (including LLM &quot;hallucinations&quot;). The user is solely responsible for reviewing, fact-checking, and validating all output before public deployment.
+              </div>
+            </section>
 
+            <section className="space-y-3">
+              <h2 className="text-lg font-extrabold text-[#141026] dark:text-white flex items-center gap-2">
+                <span className="text-[#7C3AED] text-xs font-mono font-bold border border-[#E9DDFB] bg-[#F4ECFD] px-2 py-0.5 rounded">2</span>
+                <span>Tokens, Billing, and Subscriptions</span>
+              </h2>
+              <p>
+                Access to audits, journeys, and Q&amp;A generation requires non-refundable computational tokens. Free tokens are granted at Enomai&apos;s discretion, carry no cash value, and may be revoked at any time. Paid subscriptions are charged on a recurring pre-paid basis. All payments are final, and refunds are not offered except where mandated by local consumer laws (e.g. the 14-day cancellation cooling-off period in the UK and EU).
+              </p>
+            </section>
+
+            <section className="space-y-3">
+              <h2 className="text-lg font-extrabold text-[#141026] dark:text-white flex items-center gap-2">
+                <span className="text-[#7C3AED] text-xs font-mono font-bold border border-[#E9DDFB] bg-[#F4ECFD] px-2 py-0.5 rounded">3</span>
+                <span>Data Protection and Intellectual Property</span>
+              </h2>
+              <p>
+                We process personal data in compliance with the UK GDPR (Data Protection Act 2018), European Union GDPR, the Israeli Privacy Protection Act (5741-1981), and the United Arab Emirates Federal Decree-Law No. 45 of 2021 on Personal Data Protection (PDPL).
+              </p>
+              <p>
+                Enomai retains all right, title, and interest in and to the GEO Platform code, layout design, proprietary algorithms, and scoring methodologies. Users retain ownership of inputted source URLs and generated output. You grant Enomai a limited, royalty-free license to store and process your data to operate the service.
+              </p>
+            </section>
+
+            <section className="space-y-3">
+              <h2 className="text-lg font-extrabold text-[#141026] dark:text-white flex items-center gap-2">
+                <span className="text-[#7C3AED] text-xs font-mono font-bold border border-[#E9DDFB] bg-[#F4ECFD] px-2 py-0.5 rounded">4</span>
+                <span>Governing Law and Jurisdiction</span>
+              </h2>
+              <p>
+                These Terms and Conditions, and any dispute, controversy, proceedings, or claim of whatever nature arising out of or in any way relating to these Terms or their formation (including any non-contractual disputes or claims), shall be governed by and construed in accordance with the laws of <strong className="text-[#141026] dark:text-white">England and Wales</strong>.
+              </p>
+              <p>
+                Each party irrevocably agrees that the courts of <strong className="text-[#141026] dark:text-white">London, United Kingdom (UK)</strong> shall have exclusive jurisdiction to hear, settle, and/or determine any dispute, controversy, proceedings, or claim of whatever nature arising out of or in any way relating to these Terms or their formation (including any non-contractual disputes or claims).
+              </p>
+            </section>
+          </div>
+
+          {/* Footer Note */}
+          <div className="pt-8 border-t border-[#EFEAF8] dark:border-white/10 text-center">
+            <p className="text-xs text-[#6E6585] dark:text-slate-400 font-mono">
+              &copy; {new Date().getFullYear()} Enomai AIO &bull; All Rights Reserved
+            </p>
+          </div>
         </div>
-
-        {/* Footer */}
-        <div className="pt-8 border-t border-white/5 text-center">
-          <p className="text-xs text-slate-500 font-mono">
-            &copy; {new Date().getFullYear()} Enomai AIO • All Rights Reserved
-          </p>
-        </div>
-
-      </div>
+      </main>
+      <Footer />
     </div>
   );
 }

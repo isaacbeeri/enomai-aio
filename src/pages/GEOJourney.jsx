@@ -1429,8 +1429,8 @@ ${JSON.stringify(unifiedGraph, null, 2)}
             <div className="h-full bg-gradient-to-r from-primary via-indigo-500 to-primary animate-[pulse_1.5s_infinite] rounded-full w-3/4" />
           </div>
 
-          <div className="w-full mt-2 rounded-xl border border-slate-200/80 dark:border-slate-700/70 bg-slate-900/95 text-white overflow-hidden flex items-center shadow-md">
-            <div className="px-3 py-2 bg-primary text-white text-[10px] font-extrabold uppercase tracking-wider shrink-0 flex items-center gap-1.5">
+          <div className="w-full mt-2 rounded-xl border border-[#E9DDFB] dark:border-slate-700/70 bg-[#1B1433] text-white overflow-hidden flex items-center shadow-md">
+            <div className="px-3 py-2 bg-gradient-to-r from-[#7C3AED] to-[#B55FA8] text-white text-[10px] font-extrabold uppercase tracking-wider shrink-0 flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-white animate-ping" />
               {brandNews.length > 0 ? 'Google News' : 'Live Audit Telemetry'}
             </div>
@@ -1643,21 +1643,21 @@ ${JSON.stringify(unifiedGraph, null, 2)}
 
           {/* Entity Knowledge Graph & Grounding Status Card */}
           {result.meta?.live_signals?.entity_grounding && (
-            <div className="glass-panel rounded-2xl p-5 border border-indigo-500/20 bg-indigo-50/40 dark:bg-indigo-950/20 mb-6 shadow-sm animate-fade-in">
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-indigo-200/50 dark:border-indigo-800/40 pb-3">
+            <div className="glass-panel rounded-2xl p-5 border border-[#E9DDFB] dark:border-purple-700/30 bg-[#FAF8FF]/95 dark:bg-purple-950/20 mb-6 shadow-sm animate-fade-in">
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-[#EFEAF8] dark:border-purple-800/40 pb-3">
                 <div className="flex items-center gap-2.5">
-                  <div className="p-2 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+                  <div className="p-2 rounded-xl bg-[#F4ECFD] dark:bg-purple-900/40 text-[#7C3AED] dark:text-purple-300">
                     <Network className="w-5 h-5" />
                   </div>
                   <div>
-                    <h4 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                      <span>Entity Knowledge Graph & AI Grounding</span>
-                      <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-700">
+                    <h4 className="text-sm font-bold text-[#141026] dark:text-white flex items-center gap-2">
+                      <span>Entity Knowledge Graph &amp; AI Grounding</span>
+                      <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-[#F4ECFD] dark:bg-purple-900/60 text-[#6D28D9] dark:text-purple-300 border border-[#E9DDFB] dark:border-purple-700">
                         Disambiguation Audit
                       </span>
                     </h4>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      How effectively ChatGPT Search, Perplexity, and Gemini disambiguate this brand's authority
+                    <p className="text-xs text-[#524C66] dark:text-slate-400">
+                      How effectively ChatGPT Search, Perplexity, and Gemini disambiguate this brand&apos;s authority
                     </p>
                   </div>
                 </div>
@@ -1665,14 +1665,14 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                 {/* Grounding Health Score */}
                 <div className="flex items-center gap-3 shrink-0 self-end sm:self-center">
                   <div className="text-right">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Grounding Health</div>
-                    <div className="text-base font-extrabold text-indigo-600 dark:text-indigo-400">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#6E6585] dark:text-slate-400">Grounding Health</div>
+                    <div className="text-base font-extrabold text-[#7C3AED] dark:text-purple-300">
                       {result.meta.live_signals.entity_grounding.entity_grounding_score || 0}%
                     </div>
                   </div>
-                  <div className="w-16 h-2 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
+                  <div className="w-16 h-2 bg-[#EDE6FA] dark:bg-slate-800 rounded-full overflow-hidden">
                     <div 
-                      className="h-full bg-gradient-to-r from-indigo-500 to-primary rounded-full transition-all duration-500" 
+                      className="h-full bg-gradient-to-r from-[#7C3AED] to-[#B55FA8] rounded-full transition-all duration-500" 
                       style={{ width: `${result.meta.live_signals.entity_grounding.entity_grounding_score || 0}%` }} 
                     />
                   </div>
@@ -1781,9 +1781,9 @@ ${JSON.stringify(unifiedGraph, null, 2)}
 
           {/* VISION TOGGLE */}
           <div className="flex items-center justify-center mb-8">
-            <div className="bg-slate-100 dark:bg-slate-800/50 p-1 rounded-xl flex items-center shadow-inner">
-              <button type="button" onClick={() => setVisionMode('human')} className={`px-6 py-2 rounded-lg text-sm font-bold transition-all ${visionMode === 'human' ? 'bg-white dark:bg-slate-900 shadow text-primary' : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'}`}>Human Vision</button>
-              <button type="button" onClick={() => setVisionMode('machine')} className={`px-6 py-2 rounded-lg text-sm font-bold transition-all flex items-center gap-2 ${visionMode === 'machine' ? 'bg-white dark:bg-slate-900 shadow text-amber-500' : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'}`}><Cpu className="w-4 h-4"/>Machine Vision</button>
+            <div className="bg-[#F4ECFD] dark:bg-slate-800/60 p-1 rounded-xl border border-[#E9DDFB] dark:border-white/10 flex items-center shadow-inner">
+              <button type="button" onClick={() => setVisionMode('human')} className={`px-6 py-2 rounded-lg text-sm font-bold transition-all cursor-pointer ${visionMode === 'human' ? 'bg-white dark:bg-slate-900 shadow text-[#7C3AED] dark:text-purple-300' : 'text-[#524C66] dark:text-slate-400 hover:text-[#141026] dark:hover:text-slate-200'}`}>Human Vision</button>
+              <button type="button" onClick={() => setVisionMode('machine')} className={`px-6 py-2 rounded-lg text-sm font-bold transition-all flex items-center gap-2 cursor-pointer ${visionMode === 'machine' ? 'bg-white dark:bg-slate-900 shadow text-[#B55FA8] dark:text-fuchsia-300' : 'text-[#524C66] dark:text-slate-400 hover:text-[#141026] dark:hover:text-slate-200'}`}><Cpu className="w-4 h-4"/>Machine Vision</button>
             </div>
           </div>
 
@@ -1911,7 +1911,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                     type="number" 
                     domain={[0, 10]} 
                     tick={{ fill: 'currentColor', fontSize: 10 }} 
-                    className="text-slate-550 dark:text-slate-400"
+                    className="text-slate-500 dark:text-slate-400"
                   />
                   <YAxis 
                     dataKey="name" 
@@ -2792,7 +2792,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                                 </pre>
                                 <button
                                   onClick={() => copyToClipboard(solution.code_content, item.id || idx)}
-                                  className="absolute top-2 right-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-250 dark:border-white/5 text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white px-2.5 py-1 rounded text-xs flex items-center gap-1 transition-all shadow"
+                                  className="absolute top-2 right-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-white/5 text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white px-2.5 py-1 rounded text-xs flex items-center gap-1 transition-all shadow"
                                 >
                                   <Copy className="w-3.5 h-3.5" />
                                   <span>{copiedId === (item.id || idx) ? "Copied!" : "Copy Document"}</span>

@@ -138,20 +138,20 @@ function AuthenticatedLayout({ children }) {
   }
 
   return (
-    <div className="flex min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden font-sans transition-colors duration-300">
+    <div className="flex min-h-screen bg-[#FAF8FF] dark:bg-[#0D0A1A] text-[#141026] dark:text-slate-100 overflow-hidden font-sans transition-colors duration-300">
       {/* Mobile Sidebar Overlay */}
       {sidebarOpen && (
         <div 
-          className="fixed inset-0 bg-slate-950/45 backdrop-blur-sm z-30 lg:hidden"
+          className="fixed inset-0 bg-[#141026]/45 backdrop-blur-sm z-30 lg:hidden"
           onClick={() => setSidebarOpen(false)}
         />
       )}
 
       {/* Sidebar Navigation */}
-      <aside role="complementary" aria-label="Sidebar Navigation" className={`fixed inset-y-0 left-0 w-64 bg-white/95 dark:bg-slate-900/95 lg:bg-white/60 lg:dark:bg-slate-900/60 border-r border-slate-200/80 dark:border-white/5 backdrop-blur-xl flex flex-col z-40 lg:relative lg:translate-x-0 transition-transform duration-300 ease-in-out ${
+      <aside role="complementary" aria-label="Sidebar Navigation" className={`fixed inset-y-0 left-0 w-64 bg-white dark:bg-[#130F24] border-r border-[#EFEAF8] dark:border-white/10 flex flex-col z-40 lg:relative lg:translate-x-0 transition-transform duration-300 ease-in-out ${
         sidebarOpen ? 'translate-x-0' : '-translate-x-full'
       }`}>
-        <div className="h-16 flex items-center justify-between px-6 border-b border-slate-200/80 dark:border-white/5 w-full">
+        <div className="h-16 flex items-center justify-between px-6 border-b border-[#EFEAF8] dark:border-white/10 w-full">
           <Link 
             to="/" 
             onClick={() => {
@@ -180,12 +180,18 @@ function AuthenticatedLayout({ children }) {
               />
             )}
             <div className="flex flex-col min-w-0">
-              <span className="font-bold text-sm leading-tight tracking-tight bg-gradient-to-r from-slate-900 to-slate-600 dark:from-white dark:to-slate-400 bg-clip-text text-transparent truncate block" title={activeBrand.name || 'Enomai AIO'}>
-                {activeBrand.name || 'Enomai AIO'}
-              </span>
-              {activeBrand.name && (
-                <span className="text-[10px] text-slate-500 font-semibold tracking-wider uppercase mt-0.5">
-                  Active Audit
+              {activeBrand.name ? (
+                <>
+                  <span className="font-extrabold text-sm leading-tight tracking-tight text-[#141026] dark:text-white truncate block" title={activeBrand.name}>
+                    {activeBrand.name}
+                  </span>
+                  <span className="text-[10px] text-[#7C3AED] dark:text-purple-400 font-semibold tracking-wider uppercase mt-0.5">
+                    Active Audit
+                  </span>
+                </>
+              ) : (
+                <span className="font-extrabold text-base leading-tight tracking-tight text-[#141026] dark:text-white truncate block">
+                  Enomai<span className="text-[#8B5CF6]">AIO</span>
                 </span>
               )}
             </div>
@@ -193,20 +199,20 @@ function AuthenticatedLayout({ children }) {
 
           <button
             onClick={() => setSidebarOpen(false)}
-            className="lg:hidden p-1.5 rounded-lg border border-slate-200 dark:border-white/10 text-slate-500 hover:text-slate-950 dark:hover:text-white"
+            className="lg:hidden p-1.5 rounded-lg border border-[#EAE2F8] dark:border-white/10 text-[#6E6585] hover:text-[#141026] dark:hover:text-white"
           >
-            <X className="w-4.5 h-4.5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="px-4 py-4 border-b border-slate-200/80 dark:border-white/5 bg-slate-100/20 dark:bg-slate-950/20">
-          <div className="glass-panel rounded-xl p-3 flex items-center gap-3">
-            <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
-              <User className="w-4 h-4 text-primary" />
+        <div className="px-4 py-4 border-b border-[#EFEAF8] dark:border-white/10 bg-[#FAF8FF]/70 dark:bg-black/15">
+          <div className="bg-white dark:bg-[#1A1430] border border-[#EAE2F8] dark:border-white/10 shadow-sm rounded-xl p-3 flex items-center gap-3">
+            <div className="w-8 h-8 rounded-full bg-[#F4ECFD] dark:bg-purple-900/40 flex items-center justify-center shrink-0">
+              <User className="w-4 h-4 text-[#7C3AED] dark:text-purple-300" />
             </div>
             <div className="flex flex-col min-w-0">
-              <span className="text-xs text-slate-600 dark:text-slate-400 truncate">{user?.email}</span>
-              <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+              <span className="text-xs text-[#524C66] dark:text-slate-300 truncate">{user?.email}</span>
+              <span className="text-[11px] font-bold text-[#7C3AED] dark:text-emerald-400">
                 {isAdminUser(user) ? 'System Admin (Unlimited)' : user?.is_premium ? 'Premium Mode' : `${user?.tokens_remaining ?? 5} tokens left`}
               </span>
             </div>
@@ -227,14 +233,14 @@ function AuthenticatedLayout({ children }) {
                   }
                   setSidebarOpen(false);
                 }}
-                className={`flex items-center px-4 py-3 rounded-xl transition-all duration-200 group ${
+                className={`flex items-center px-4 py-2.5 rounded-xl transition-all duration-200 group ${
                   isActive 
-                    ? 'bg-primary text-white shadow-lg shadow-primary/20' 
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5'
+                    ? 'bg-gradient-to-r from-[#7C3AED] to-[#9D4EDD] text-white shadow-md shadow-[#7C3AED]/20' 
+                    : 'text-[#524C66] dark:text-slate-400 hover:text-[#7C3AED] dark:hover:text-slate-100 hover:bg-[#FAF8FF] dark:hover:bg-white/5'
                 }`}
               >
-                <Icon className={`w-5 h-5 mr-3 transition-transform duration-200 ${isActive ? '' : 'group-hover:scale-110'}`} />
-                <span className="text-sm font-medium">{item.name}</span>
+                <Icon className={`w-4 h-4 mr-3 transition-transform duration-200 ${isActive ? '' : 'group-hover:scale-110'}`} />
+                <span className="text-sm font-semibold">{item.name}</span>
                 {isActive && <ChevronRight className="w-4 h-4 ml-auto text-white" />}
               </Link>
             );
@@ -242,17 +248,17 @@ function AuthenticatedLayout({ children }) {
         </nav>
 
         {/* Dynamic Theme Selector Toolbar */}
-        <div className="px-4 py-2 border-t border-slate-200/80 dark:border-white/5 flex items-center justify-between bg-slate-100/20 dark:bg-slate-950/20">
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-            Dark Mode
+        <div className="px-4 py-2.5 border-t border-[#EFEAF8] dark:border-white/10 flex items-center justify-between bg-[#FAF8FF]/70 dark:bg-black/15">
+          <span className="text-[10px] font-bold text-[#6E6585] dark:text-slate-400 uppercase tracking-widest">
+            Appearance
           </span>
-          <div className="flex gap-1.5">
+          <div className="flex gap-1">
             <button
               onClick={() => setTheme('light')}
-              className={`p-1.5 rounded-lg border transition-colors ${
+              className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
                 theme === 'light' 
-                  ? 'bg-white dark:bg-slate-950 text-amber-500 border-slate-200 dark:border-white/10' 
-                  : 'text-slate-400 border-transparent hover:text-slate-600'
+                  ? 'bg-white dark:bg-slate-900 text-[#7C3AED] border-[#E4DBF5] dark:border-white/15 shadow-sm' 
+                  : 'text-[#8B7FA8] border-transparent hover:text-[#141026] dark:hover:text-slate-200'
               }`}
               title="Light Theme"
             >
@@ -260,10 +266,10 @@ function AuthenticatedLayout({ children }) {
             </button>
             <button
               onClick={() => setTheme('dark')}
-              className={`p-1.5 rounded-lg border transition-colors ${
+              className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
                 theme === 'dark' 
-                  ? 'bg-white dark:bg-slate-950 text-indigo-400 border-slate-200 dark:border-white/10' 
-                  : 'text-slate-400 border-transparent hover:text-slate-200'
+                  ? 'bg-white dark:bg-slate-900 text-indigo-500 border-[#E4DBF5] dark:border-white/15 shadow-sm' 
+                  : 'text-[#8B7FA8] border-transparent hover:text-[#141026] dark:hover:text-slate-200'
               }`}
               title="Dark Theme"
             >
@@ -271,10 +277,10 @@ function AuthenticatedLayout({ children }) {
             </button>
             <button
               onClick={() => setTheme('system')}
-              className={`p-1.5 rounded-lg border transition-colors ${
+              className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
                 theme === 'system' 
-                  ? 'bg-white dark:bg-slate-950 text-primary border-slate-200 dark:border-white/10' 
-                  : 'text-slate-400 border-transparent hover:text-slate-600'
+                  ? 'bg-white dark:bg-slate-900 text-[#B55FA8] border-[#E4DBF5] dark:border-white/15 shadow-sm' 
+                  : 'text-[#8B7FA8] border-transparent hover:text-[#141026] dark:hover:text-slate-200'
               }`}
               title="System Theme"
             >
@@ -283,31 +289,31 @@ function AuthenticatedLayout({ children }) {
           </div>
         </div>
 
-        <div className="p-4 border-t border-slate-200/80 dark:border-white/5 bg-slate-100/10 dark:bg-slate-950/20">
+        <div className="p-4 border-t border-[#EFEAF8] dark:border-white/10 bg-[#FAF8FF]/40 dark:bg-black/15">
           <button
             onClick={() => {
               logout();
               navigate('/');
             }}
-            className="flex items-center w-full px-4 py-3 rounded-xl text-slate-600 dark:text-slate-400 hover:text-red-500 dark:hover:text-red-400 hover:bg-red-500/5 dark:hover:bg-red-500/10 transition-all duration-200"
+            className="flex items-center w-full px-4 py-2.5 rounded-xl text-[#524C66] dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-all duration-200 cursor-pointer"
           >
-            <LogOut className="w-5 h-5 mr-3" />
-            <span className="text-sm font-medium">Sign Out</span>
+            <LogOut className="w-4 h-4 mr-3" />
+            <span className="text-sm font-semibold">Sign Out</span>
           </button>
         </div>
       </aside>
 
       <main id="main-content" role="main" className="flex-1 flex flex-col relative overflow-y-auto min-w-0">
         {/* Mobile Header Bar */}
-        <header role="banner" className="h-16 border-b border-slate-200/80 dark:border-white/5 bg-white/60 dark:bg-slate-900/60 backdrop-blur-xl flex items-center justify-between px-6 z-20 lg:hidden shrink-0">
+        <header role="banner" className="h-16 border-b border-[#EFEAF8] dark:border-white/10 bg-white/90 dark:bg-[#130F24]/90 backdrop-blur-xl flex items-center justify-between px-6 z-20 lg:hidden shrink-0">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setSidebarOpen(true)}
-              className="p-2 -ml-2 rounded-xl text-slate-650 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5"
+              className="p-2 -ml-2 rounded-xl text-[#524C66] dark:text-slate-300 hover:bg-[#FAF8FF] dark:hover:bg-white/5"
             >
               <Menu className="w-6 h-6" />
             </button>
-            <span className="font-bold text-sm tracking-tight text-slate-900 dark:text-white">
+            <span className="font-extrabold text-sm tracking-tight text-[#141026] dark:text-white">
               {activeBrand.name || 'Enomai AIO'}
             </span>
           </div>
@@ -324,7 +330,7 @@ function AuthenticatedLayout({ children }) {
           />
         </header>
 
-        <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-primary/5 rounded-full blur-[120px] pointer-events-none z-0" />
+        <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-[#7C3AED]/5 rounded-full blur-[120px] pointer-events-none z-0" />
         <div className="p-3 sm:p-6 md:p-8 relative z-10 flex-1 flex flex-col min-w-0">
           {children}
         </div>
@@ -336,43 +342,52 @@ function AuthenticatedLayout({ children }) {
 function UnauthenticatedLayout({ children }) {
   const { theme, setTheme } = useTheme();
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors duration-300">
-      <header role="banner" className="h-16 bg-white/60 dark:bg-slate-900/60 border-b border-slate-200/80 dark:border-white/5 backdrop-blur-xl flex items-center justify-between px-6 z-20 sticky top-0">
-        <Link to="/" className="flex items-center gap-3" aria-label="Enomai AIO Home">
-          <img 
-            src="/logo.png" 
-            alt="Enomai AIO - Generative Engine Optimization Platform Logo" 
-            width="32"
-            height="32"
-            loading="eager"
-            decoding="async"
-            className="w-8 h-8 rounded-lg object-contain shrink-0" 
-            onError={(e) => { e.currentTarget.style.display = 'none'; }}
-          />
-          <span className="font-extrabold text-sm tracking-tight bg-gradient-to-r from-slate-900 to-slate-600 dark:from-white dark:to-slate-400 bg-clip-text text-transparent">
-            Enomai AIO Docs
-          </span>
-        </Link>
-
-        <div className="flex items-center gap-4">
-          <button
-            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-            className="p-2 rounded-xl border border-slate-200 dark:border-white/10 text-slate-500 hover:text-slate-900 dark:hover:text-white transition-colors"
-            title="Toggle theme"
-          >
-            {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-          </button>
-          
-          <Link
-            to="/"
-            className="px-4 py-2 bg-primary hover:bg-primary/95 text-white font-bold text-xs rounded-xl transition-all shadow-md shadow-primary/10"
-          >
-            Sign In / Register
+    <div className="min-h-screen bg-[#FAF8FF] dark:bg-[#0D0A1A] text-[#141026] dark:text-slate-100 flex flex-col font-sans transition-colors duration-300">
+      <header role="banner" className="h-16 bg-white/90 dark:bg-[#130F24]/90 border-b border-[#EFEAF8] dark:border-white/10 backdrop-blur-xl flex items-center justify-between px-4 sm:px-6 z-20 sticky top-0">
+        <div className="max-w-6xl w-full mx-auto flex items-center justify-between gap-4">
+          <Link to="/" className="flex items-center gap-2.5" aria-label="Enomai AIO Home">
+            <img 
+              src="/logo.png" 
+              alt="Enomai AIO - Generative Engine Optimization Platform Logo" 
+              width="32"
+              height="32"
+              loading="eager"
+              decoding="async"
+              className="w-8 h-8 rounded-lg object-contain shrink-0" 
+              onError={(e) => { e.currentTarget.style.display = 'none'; }}
+            />
+            <span className="font-extrabold text-base tracking-tight text-[#141026] dark:text-white">
+              Enomai<span className="text-[#8B5CF6]">AIO</span>
+            </span>
           </Link>
+
+          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[#524C66] dark:text-slate-300">
+            <Link to="/" className="hover:text-[#7C3AED] transition-colors">Home</Link>
+            <Link to="/help" className="hover:text-[#7C3AED] transition-colors">Docs</Link>
+            <Link to="/research/state-of-geo-2024" className="hover:text-[#7C3AED] transition-colors">Research</Link>
+            <Link to="/blog" className="hover:text-[#7C3AED] transition-colors">Blog</Link>
+          </nav>
+
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+              className="p-2 rounded-xl border border-[#EAE2F8] dark:border-white/10 text-[#6E6585] hover:text-[#141026] dark:text-slate-400 dark:hover:text-white bg-white dark:bg-transparent transition-colors cursor-pointer"
+              title="Toggle theme"
+            >
+              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+            
+            <Link
+              to="/"
+              className="px-4 py-2 bg-[#7C3AED] hover:bg-[#6D28D9] text-white font-bold text-xs rounded-xl transition-all shadow-sm shadow-[#7C3AED]/20"
+            >
+              Sign In / Register
+            </Link>
+          </div>
         </div>
       </header>
 
-      <main id="main-content" role="main" tabIndex={-1} className="flex-1 max-w-5xl w-full mx-auto py-10 px-6">
+      <main id="main-content" role="main" tabIndex={-1} className="flex-1 max-w-5xl w-full mx-auto py-10 px-4 sm:px-6">
         {children}
       </main>
       <Footer />
@@ -384,9 +399,9 @@ function App() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   
-  // Theme state defaulting to user preference or system
+  // Light-first default appearance with persistent Light / Dark / System switcher
   const [theme, setTheme] = useState(() => {
-    return localStorage.getItem('enomai_theme') || 'dark';
+    return localStorage.getItem('enomai_theme_v2') || 'light';
   });
 
   const [activeBrand, setActiveBrand] = useState({
@@ -438,7 +453,7 @@ function App() {
     };
     
     applyTheme(theme);
-    localStorage.setItem('enomai_theme', theme);
+    localStorage.setItem('enomai_theme_v2', theme);
 
     if (theme === 'system') {
       const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');

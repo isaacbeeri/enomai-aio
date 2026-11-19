@@ -205,7 +205,7 @@ export default function APIKeysPage() {
                     <code className="text-xs font-mono font-bold text-slate-900 dark:text-white">{doc.endpoint}</code>
                   </div>
 
-                  <p className="text-xs text-slate-550 dark:text-slate-400">{doc.desc}</p>
+                  <p className="text-xs text-[#524C66] dark:text-slate-400">{doc.desc}</p>
 
                   <div className="grid md:grid-cols-2 gap-4 text-[10px]">
                     <div>
