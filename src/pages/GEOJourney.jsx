@@ -73,6 +73,48 @@ async function safeParseJson(res) {
   }
 }
 
+function isTransientNetworkError(err) {
+  const msg = String(err?.message || '').toLowerCase();
+  const name = String(err?.name || '').toLowerCase();
+  return (
+    name === 'aborterror' ||
+    name === 'timeouterror' ||
+    msg === 'load failed' ||
+    msg.includes('load failed') ||
+    msg.includes('failed to fetch') ||
+    msg.includes('networkerror') ||
+    msg.includes('network request failed') ||
+    msg.includes('the internet connection appears to be offline') ||
+    msg.includes('aborted')
+  );
+}
+
+async function fetchWithTimeout(resource, options = {}, timeoutMs = 18000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(resource, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchWithRetry(resource, options = {}, { retries = 1, timeoutMs = 18000, retryDelayMs = 800 } = {}) {
+  let lastErr;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await fetchWithTimeout(resource, options, timeoutMs);
+    } catch (err) {
+      lastErr = err;
+      if (!isTransientNetworkError(err) || attempt === retries) {
+        throw err;
+      }
+      await new Promise(r => setTimeout(r, retryDelayMs));
+    }
+  }
+  throw lastErr;
+}
+
 export default function GEOJourney() {
   const location = useLocation();
   const { activeBrand, updateBrandTheme } = useBrandTheme();
@@ -247,63 +289,109 @@ export default function GEOJourney() {
 
     let handedOffToSolutions = false;
     try {
-      setCrawlingStage('Resolving domain and initializing socket...');
-      await new Promise(r => setTimeout(r, 800));
-
-      setCrawlingStage('Cheerio crawling site HTML...');
+      setCrawlingStage('Resolving domain and verifying live website...');
       setActiveEngine('Scraper');
-      
-      const previewRes = await fetch('/api/journey/preview', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url })
-      });
-      const previewData = await safeParseJson(previewRes);
 
-      if (!previewRes.ok || previewData.is_unreachable) {
-        setLogoUrl('');
-        throw new Error(previewData.error || previewData.message || `The website "${domain}" does not exist or could not be reached.`);
+      let previewData = null;
+      try {
+        const previewRes = await fetchWithRetry('/api/journey/preview', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url })
+        }, { retries: 1, timeoutMs: 18000 });
+        previewData = await safeParseJson(previewRes);
+
+        if (!previewRes.ok || previewData.is_unreachable) {
+          setLogoUrl('');
+          throw new Error(previewData.error || previewData.message || `The website "${domain}" does not exist or could not be reached.`);
+        }
+
+        // Use the actual scraped company logo if available, with robust fallback
+        const resolvedLogo = previewData.logo_url || initialLogo;
+        setLogoUrl(resolvedLogo);
+        if (previewData.company_name) {
+          updateBrandTheme(previewData.company_name, resolvedLogo, previewData.primary_color);
+        }
+      } catch (previewErr) {
+        // Only abort immediately if preview confirmed the domain is invalid/unreachable;
+        // if preview hit a transient mobile network drop, proceed to background job start.
+        if (!isTransientNetworkError(previewErr)) {
+          throw previewErr;
+        }
       }
-      
-      // Use the actual scraped company logo if available, with robust fallback
-      const resolvedLogo = previewData.logo_url || initialLogo;
-      setLogoUrl(resolvedLogo);
-      if (previewData.company_name) {
-        updateBrandTheme(previewData.company_name, resolvedLogo, previewData.primary_color);
-      }
-
-      setCrawlingStage('Evaluating technical accessibility...');
-      setActiveEngine('Google Gemini');
-      await new Promise(r => setTimeout(r, 1200));
-
-      setCrawlingStage('Parsing semantic structure and entities...');
-      setActiveEngine('OpenAI GPT');
-      await new Promise(r => setTimeout(r, 1000));
-
-      setCrawlingStage('Calculating topical proof density...');
-      setActiveEngine('Anthropic Claude');
-      await new Promise(r => setTimeout(r, 1000));
-
-      setCrawlingStage('Aggregating multi-engine trait matrices...');
-      setActiveEngine('Consensus Scorer');
 
       const token = localStorage.getItem('geo_token');
-      const auditRes = await fetch('/api/journey/run', {
+      setCrawlingStage('Starting multi-model GEO audit...');
+      setActiveEngine('Google Gemini');
+
+      const startRes = await fetchWithRetry('/api/journey/start', {
         method: 'POST',
-        headers: { 
+        headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`,
           'X-Idempotency-Key': idempotencyKey
         },
         body: JSON.stringify({ url })
-      });
+      }, { retries: 2, timeoutMs: 15000 });
 
-      const auditData = await safeParseJson(auditRes);
-      if (auditRes.status === 401) {
+      const startData = await safeParseJson(startRes);
+      if (startRes.status === 401) {
         throw new Error('AUTH_REQUIRED: Please sign in with your email to unlock live multi-model website audits.');
       }
-      if (!auditRes.ok) {
-        throw new Error(auditData.error || 'Audit analysis failed');
+      if (!startRes.ok) {
+        throw new Error(startData.error || 'Audit analysis failed');
+      }
+
+      let auditData = startData.status === 'completed' ? startData.result : null;
+      if (!auditData) {
+        const jobId = startData.job_id;
+        if (!jobId) {
+          throw new Error('Audit job failed to initialize. Please retry.');
+        }
+        const pollDeadline = Date.now() + 240000;
+        let consecutivePollErrors = 0;
+
+        while (Date.now() < pollDeadline) {
+          await new Promise(r => setTimeout(r, 1800));
+          try {
+            const statusRes = await fetchWithTimeout(`/api/journey/status/${encodeURIComponent(jobId)}`, {
+              method: 'GET',
+              headers: { 'Authorization': `Bearer ${token}` }
+            }, 12000);
+            const statusData = await safeParseJson(statusRes);
+            if (statusRes.status === 401) {
+              throw new Error('AUTH_REQUIRED: Please sign in with your email to unlock live multi-model website audits.');
+            }
+            if (!statusRes.ok) {
+              throw new Error(statusData.error || 'Failed to check audit progress.');
+            }
+            consecutivePollErrors = 0;
+            if (statusData.stage) setCrawlingStage(statusData.stage);
+            if (statusData.engine) setActiveEngine(statusData.engine);
+
+            if (statusData.status === 'completed') {
+              auditData = statusData.result;
+              break;
+            }
+            if (statusData.status === 'failed') {
+              if (statusData.status_code === 401) {
+                throw new Error('AUTH_REQUIRED: Please sign in with your email to unlock live multi-model website audits.');
+              }
+              throw new Error(statusData.error || statusData.payload?.error || 'Audit analysis failed');
+            }
+          } catch (pollErr) {
+            if (!isTransientNetworkError(pollErr)) {
+              throw pollErr;
+            }
+            consecutivePollErrors += 1;
+            if (consecutivePollErrors >= 6) {
+              throw new Error('Connection was interrupted repeatedly while running the audit. Please check your connection and try again.');
+            }
+          }
+        }
+        if (!auditData) {
+          throw new Error('Audit timed out while waiting for multi-model results. Please try again.');
+        }
       }
 
       const isBlocked = Boolean(auditData.crawl_blocked || auditData.crawl_status === 'blocked');
@@ -318,7 +406,7 @@ export default function GEOJourney() {
       if (auditData.tokens_remaining !== undefined && typeof setUser === 'function') {
         setUser(prev => prev ? ({ ...prev, tokens_remaining: auditData.tokens_remaining }) : prev);
       }
-      
+
       const finalLogo = auditData.meta?.logo_url || previewData?.logo_url || initialLogo;
       setLogoUrl(finalLogo);
       updateBrandTheme(
@@ -328,7 +416,10 @@ export default function GEOJourney() {
       );
 
     } catch (err) {
-      setError(err.message);
+      const friendlyMsg = isTransientNetworkError(err)
+        ? 'Network connection was interrupted or timed out before the audit completed. Please check your connection and try again.'
+        : (err?.message || 'Audit analysis failed.');
+      setError(friendlyMsg);
       setPreparingSolutions(false);
       setCrawlingStage('');
       setActiveEngine('');
@@ -1304,10 +1395,9 @@ ${JSON.stringify(unifiedGraph, null, 2)}
           const paramKey = item?.paramId ? `aio-param-${item.paramId}` : itemKey;
           const actionText = typeof item === 'string' ? item : (item.action || item.recommendation || item.title || '');
           try {
-            const res = await fetch('/api/journey/generate-solution', {
+            const res = await fetchWithTimeout('/api/journey/generate-solution', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-              signal: AbortSignal.timeout(25000),
               body: JSON.stringify({
                 actionItem: actionText,
                 url: targetUrl,

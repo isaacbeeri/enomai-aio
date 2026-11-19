@@ -997,18 +997,24 @@ function safeParseJson(rawText) {
   }
 }
 
-async function generateContentWithGeminiFallback(genAI, config, prompt, fallbackModels = null) {
+async function generateContentWithGeminiFallback(genAI, config, prompt, fallbackModels = null, timeoutMs = 28000) {
   if (!Array.isArray(fallbackModels) || fallbackModels.length === 0) {
     fallbackModels = await getCandidateGeminiModels();
   }
   let lastError = null;
   for (const modelName of fallbackModels) {
+    let timer;
     try {
       const model = genAI.getGenerativeModel({
         ...config,
         model: modelName
       });
-      const result = await model.generateContent(prompt);
+      const result = await Promise.race([
+        model.generateContent(prompt),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`Gemini request timed out after ${timeoutMs}ms (${modelName})`)), timeoutMs);
+        })
+      ]);
       if (result && typeof result === 'object') {
         result.__modelUsed = modelName;
       }
@@ -1021,6 +1027,8 @@ async function generateContentWithGeminiFallback(genAI, config, prompt, fallback
         throw err;
       }
       console.warn(`[GEMINI SERVICE] Model ${modelName} failed: ${msg}. Trying next fallback candidate...`);
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
   throw lastError;
