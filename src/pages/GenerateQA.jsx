@@ -718,14 +718,14 @@ export default function GenerateQA() {
                     ></div>
                   </div>
                   
-                  <div className="w-full text-left border border-slate-200 dark:border-white/5 bg-slate-50/50 dark:bg-slate-900/40 p-5 rounded-2xl shadow-sm">
-                    <h4 className="text-[10px] font-bold text-slate-4/50 dark:text-slate-500 uppercase tracking-widest mb-3">Generation Pipeline Status</h4>
+                  <div className="w-full text-left border border-[#EAE2F8] dark:border-white/5 bg-[#FAF8FF] dark:bg-slate-900/40 p-5 rounded-2xl shadow-sm">
+                    <h4 className="text-[10px] font-bold text-[#6E6585] dark:text-slate-500 uppercase tracking-widest mb-3">Generation Pipeline Status</h4>
                     <div className="space-y-3">
                       {progressStates.map((state, idx) => {
                         const isCompleted = idx < progressStep;
                         const isActive = idx === progressStep;
                         return (
-                          <div key={idx} className={`flex items-start gap-2.5 text-xs transition-all duration-305 ${isCompleted ? 'text-slate-500 dark:text-slate-450' : isActive ? 'text-slate-800 dark:text-slate-100 font-bold' : 'text-slate-400 dark:text-slate-600 opacity-60'}`}>
+                          <div key={idx} className={`flex items-start gap-2.5 text-xs transition-all duration-300 ${isCompleted ? 'text-[#524C66] dark:text-slate-400' : isActive ? 'text-[#141026] dark:text-slate-100 font-bold' : 'text-slate-400 dark:text-slate-600 opacity-60'}`}>
                             {isCompleted ? (
                               <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
                             ) : isActive ? (
@@ -750,9 +750,9 @@ export default function GenerateQA() {
             )}
 
             {!loading && qas.length === 0 ? (
-              <div className="glass-panel rounded-2xl p-12 text-center text-slate-500">
-                <BrainCircuit className="w-12 h-12 text-slate-400 dark:text-slate-700 mx-auto mb-4" />
-                <h4 className="text-base font-semibold text-slate-650 dark:text-slate-400">Workspace Empty</h4>
+              <div className="glass-panel rounded-2xl p-12 text-center text-[#524C66] dark:text-slate-400">
+                <BrainCircuit className="w-12 h-12 text-[#8B5CF6]/50 dark:text-slate-700 mx-auto mb-4" />
+                <h4 className="text-base font-bold text-[#141026] dark:text-slate-300">Workspace Empty</h4>
                 <p className="text-xs mt-1">Configure your parameters and trigger generation to begin.</p>
               </div>
             ) : (
@@ -775,7 +775,7 @@ export default function GenerateQA() {
                             <AlertCircle className="w-3 h-3" /> Unverified Draft
                           </span>
                         )}
-                        <span className="text-[10px] text-slate-550 dark:text-slate-400 font-semibold tracking-wider uppercase bg-slate-100 dark:bg-slate-900 px-2 py-0.5 rounded-lg border border-slate-200 dark:border-white/5">
+                        <span className="text-[10px] text-[#6E6585] dark:text-slate-400 font-semibold tracking-wider uppercase bg-[#F4ECFD] dark:bg-slate-900 px-2 py-0.5 rounded-lg border border-[#E9DDFB] dark:border-white/5">
                           {qa.category}
                         </span>
                       </div>

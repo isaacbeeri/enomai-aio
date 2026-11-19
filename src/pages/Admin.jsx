@@ -958,7 +958,7 @@ export default function AdminPage() {
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs border-collapse min-w-[700px]">
                 <thead>
-                  <tr className="bg-slate-100/50 dark:bg-slate-900/50 border-b border-slate-200 dark:border-white/5 text-slate-550 dark:text-slate-400 font-bold uppercase tracking-wider select-none">
+                  <tr className="bg-slate-100/50 dark:bg-slate-900/50 border-b border-slate-200 dark:border-white/5 text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider select-none">
                     <th className="p-4 cursor-pointer hover:text-primary transition-colors" onClick={() => handleSort('id')}>
                       <div className="flex items-center gap-1">
                         <span>ID</span>
@@ -1093,7 +1093,7 @@ export default function AdminPage() {
                                className={`flex items-center gap-1 px-3 py-1 rounded-full text-[10px] font-bold uppercase transition-all border ${
                                  u.is_premium 
                                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20' 
-                                   : 'bg-slate-100 border-slate-250 text-slate-600 dark:bg-slate-800 dark:border-white/5 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                   : 'bg-slate-100 border-slate-200 text-slate-600 dark:bg-slate-800 dark:border-white/5 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
                                }`}
                             >
                               {u.is_premium ? (
@@ -1134,7 +1134,7 @@ export default function AdminPage() {
                             <div className="flex items-center justify-center gap-1.5">
                               <button
                                 onClick={() => handleUpdateUser(u.id, Math.max(0, u.tokens_remaining - 5), u.is_premium)}
-                                className="w-6 h-6 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-white/5 text-slate-650 dark:text-slate-450 hover:bg-slate-200 dark:hover:bg-slate-700 font-bold transition-all text-[10px] flex items-center justify-center shadow-sm"
+                                className="w-6 h-6 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-white/5 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 font-bold transition-all text-[10px] flex items-center justify-center shadow-sm"
                                 title="Deduct 5 tokens"
                               >
                                 -5
@@ -1155,7 +1155,7 @@ export default function AdminPage() {
                               />
                               <button
                                 onClick={() => handleUpdateUser(u.id, u.tokens_remaining + 5, u.is_premium)}
-                                className="w-6 h-6 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-white/5 text-slate-650 dark:text-slate-450 hover:bg-slate-200 dark:hover:bg-slate-700 font-bold transition-all text-[10px] flex items-center justify-center shadow-sm"
+                                className="w-6 h-6 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-white/5 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 font-bold transition-all text-[10px] flex items-center justify-center shadow-sm"
                                 title="Add 5 tokens"
                               >
                                 +5
@@ -1290,7 +1290,7 @@ export default function AdminPage() {
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs border-collapse min-w-[700px]">
                 <thead>
-                  <tr className="bg-slate-100/50 dark:bg-slate-900/50 border-b border-slate-200 dark:border-white/5 text-slate-550 dark:text-slate-400 font-bold uppercase tracking-wider">
+                  <tr className="bg-slate-100/50 dark:bg-slate-900/50 border-b border-slate-200 dark:border-white/5 text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider">
                     <th className="p-4">Time</th>
                     <th className="p-4">User</th>
                     <th className="p-4">Action</th>
@@ -1334,7 +1334,7 @@ export default function AdminPage() {
                           <td className="p-4 text-slate-500 font-sans">{new Date(log.timestamp).toLocaleString()}</td>
                           <td className="p-4 font-sans font-bold text-slate-700 dark:text-slate-300">{log.email}</td>
                           <td className="p-4">
-                            <span className="px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-850 border border-slate-300 dark:border-white/5 text-[9px] font-bold text-slate-655 dark:text-slate-300 uppercase tracking-wide font-sans">
+                            <span className="px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-white/5 text-[9px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wide font-sans">
                               {log.action}
                             </span>
                           </td>
@@ -1344,7 +1344,7 @@ export default function AdminPage() {
                           <td className="p-4 text-right">
                             <button
                               onClick={() => setSelectedLog(log)}
-                              className="p-1.5 rounded-lg border border-slate-200 dark:border-white/5 text-slate-550 dark:text-slate-400 hover:text-primary dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                              className="p-1.5 rounded-lg border border-slate-200 dark:border-white/5 text-slate-500 dark:text-slate-400 hover:text-primary dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                               title="Inspect log JSON payload"
                             >
                               <Eye className="w-3.5 h-3.5" />
@@ -1421,7 +1421,7 @@ export default function AdminPage() {
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse min-w-[700px]">
                   <thead>
-                    <tr className="bg-slate-100/50 dark:bg-slate-900/50 border-b border-slate-200 dark:border-white/5 text-slate-550 dark:text-slate-400 font-bold uppercase tracking-wider">
+                    <tr className="bg-slate-100/50 dark:bg-slate-900/50 border-b border-slate-200 dark:border-white/5 text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider">
                       <th className="p-4 w-12">ID</th>
                       <th className="p-4">Report Title</th>
                       <th className="p-4">Executive Summary</th>
@@ -1448,7 +1448,7 @@ export default function AdminPage() {
                             <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wide ${
                               rep.status === 'active' 
                                 ? 'bg-emerald-500/10 border border-emerald-500/20 text-emerald-500' 
-                                : 'bg-slate-100 border-slate-250 text-slate-500 dark:bg-slate-800 dark:border-white/5 dark:text-slate-400'
+                                : 'bg-slate-100 border-slate-200 text-slate-500 dark:bg-slate-800 dark:border-white/5 dark:text-slate-400'
                             }`}>
                               {rep.status}
                             </span>
@@ -1525,7 +1525,7 @@ export default function AdminPage() {
                       onClick={() => window.location.href = '/api/auth/linkedin?type=personal'}
                       className={`px-3 py-1.5 text-[11px] font-bold rounded-lg transition-all ${
                         linkedinStatus.personal?.linked 
-                          ? 'border border-slate-250 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 text-slate-650 dark:text-slate-350' 
+                          ? 'border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 text-slate-600 dark:text-slate-300' 
                           : 'bg-primary hover:bg-primary/90 text-white shadow-md shadow-primary/10'
                       }`}
                     >
@@ -1555,7 +1555,7 @@ export default function AdminPage() {
                       onClick={() => window.location.href = '/api/auth/linkedin?type=company'}
                       className={`px-3 py-1.5 text-[11px] font-bold rounded-lg transition-all ${
                         linkedinStatus.company?.linked 
-                          ? 'border border-slate-250 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 text-slate-650 dark:text-slate-350' 
+                          ? 'border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 text-slate-600 dark:text-slate-300' 
                           : 'bg-blue-650 hover:bg-blue-600 text-white shadow-md shadow-blue-500/10'
                       }`}
                     >
@@ -1586,7 +1586,7 @@ export default function AdminPage() {
                       onClick={() => window.location.href = '/api/auth/facebook'}
                       className={`px-3 py-1.5 text-[11px] font-bold rounded-lg transition-all ${
                         facebookStatus.linked 
-                          ? 'border border-slate-250 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 text-slate-650 dark:text-slate-350' 
+                          ? 'border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 text-slate-600 dark:text-slate-300' 
                           : 'bg-blue-600 hover:bg-blue-500 text-white shadow-md shadow-blue-500/10'
                       }`}
                     >
@@ -1617,7 +1617,7 @@ export default function AdminPage() {
                       onClick={() => window.location.href = '/api/auth/facebook-personal'}
                       className={`px-3 py-1.5 text-[11px] font-bold rounded-lg transition-all ${
                         facebookPersonalStatus.linked 
-                          ? 'border border-slate-250 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 text-slate-650 dark:text-slate-350' 
+                          ? 'border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 text-slate-600 dark:text-slate-300' 
                           : 'bg-blue-600 hover:bg-blue-500 text-white shadow-md shadow-blue-500/10'
                       }`}
                     >
@@ -2164,7 +2164,7 @@ export default function AdminPage() {
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-2xl w-full max-w-lg p-6 relative shadow-2xl animate-scale-up text-left flex flex-col max-h-[80vh]">
             <button 
               onClick={() => setSelectedLog(null)}
-              className="absolute top-4 right-4 p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/5 text-slate-400 hover:text-slate-650 dark:hover:text-white transition-colors"
+              className="absolute top-4 right-4 p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-white/5 text-slate-400 hover:text-slate-600 dark:hover:text-white transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
@@ -2311,7 +2311,7 @@ export default function AdminPage() {
       {/* Password & 2FA Reset Modal */}
       {resettingUser && (
         <div className="fixed inset-0 bg-slate-950/45 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-250 dark:border-white/10 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-6 text-left relative animate-scale-up">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-6 text-left relative animate-scale-up">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 <RefreshCw className="w-5 h-5 text-primary" />
@@ -2371,7 +2371,7 @@ export default function AdminPage() {
                     setResetPasswordInput('');
                     setResetMessage('');
                   }}
-                  className="px-4 py-2 border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl text-xs text-slate-500 dark:text-slate-350 font-bold transition-all"
+                  className="px-4 py-2 border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl text-xs text-slate-500 dark:text-slate-300 font-bold transition-all"
                 >
                   Cancel
                 </button>

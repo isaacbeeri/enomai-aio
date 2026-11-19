@@ -546,7 +546,7 @@ export default function HistoryPage() {
                     <div className="grid sm:grid-cols-2 gap-3 text-xs">
                       {Object.entries(activeAudit.geo_traits || {}).map(([k, v]) => (
                         <div key={k} className="p-3 bg-slate-50 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-white/5 flex justify-between items-center">
-                          <span className="text-slate-550 dark:text-slate-400 capitalize">{k.replace(/_/g, ' ')}</span>
+                          <span className="text-[#524C66] dark:text-slate-400 capitalize">{k.replace(/_/g, ' ')}</span>
                           <span className="font-extrabold text-slate-900 dark:text-white">{v}/100</span>
                         </div>
                       ))}

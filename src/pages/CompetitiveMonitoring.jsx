@@ -442,11 +442,11 @@ export default function CompetitiveMonitoring() {
                       <XAxis 
                         dataKey="name" 
                         tick={{ fill: 'currentColor', fontSize: 10 }} 
-                        className="text-slate-550 dark:text-slate-400"
+                        className="text-slate-500 dark:text-slate-400"
                       />
                       <YAxis 
                         tick={{ fill: 'currentColor', fontSize: 9 }} 
-                        className="text-slate-550 dark:text-slate-400"
+                        className="text-slate-500 dark:text-slate-400"
                         label={{ value: 'Citation Prob %', angle: -90, position: 'insideLeft', fill: 'currentColor', style: { textAnchor: 'middle', fontSize: 10 } }} 
                       />
                       <Tooltip 
@@ -482,12 +482,12 @@ export default function CompetitiveMonitoring() {
                             </span>
                           )}
                           {details.target_brand_mention_sentiment === 'negative' && (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-500/10 border border-emerald-500/20 text-rose-650 dark:text-rose-450 text-[10px] font-bold">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-[10px] font-bold">
                               Mention: Negative
                             </span>
                           )}
                           {details.target_brand_mention_sentiment === 'omitted' && (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-500/10 border border-emerald-500/20 text-slate-550 dark:text-slate-400 text-[10px] font-bold">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-500/10 border border-slate-500/20 text-slate-500 dark:text-slate-400 text-[10px] font-bold">
                               Mention: Not Cited / Omitted
                             </span>
                           )}
@@ -498,7 +498,7 @@ export default function CompetitiveMonitoring() {
                               Target Cited
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-500/10 border border-emerald-500/20 text-rose-650 dark:text-rose-455 text-[10px] font-bold">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-[10px] font-bold">
                               Target Not Cited
                             </span>
                           )}
@@ -537,17 +537,17 @@ export default function CompetitiveMonitoring() {
 
                     {/* Simulated output from AI engine */}
                     <div className="space-y-1">
-                      <span className="text-[9px] font-semibold text-slate-450 dark:text-slate-400 uppercase tracking-wider block">
+                      <span className="text-[9px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider block">
                         Real Simulated Response
                       </span>
-                      <p className="text-xs text-slate-705 dark:text-slate-350 bg-slate-50 dark:bg-slate-900/40 p-4 rounded-xl border border-slate-200 dark:border-white/5 leading-relaxed font-mono whitespace-pre-wrap">
+                      <p className="text-xs text-[#524C66] dark:text-slate-300 bg-[#FAF8FF] dark:bg-slate-900/40 p-4 rounded-xl border border-[#EAE2F8] dark:border-white/5 leading-relaxed font-mono whitespace-pre-wrap">
                         {details.simulated_response}
                       </p>
                     </div>
 
                     {details.citations_list?.length > 0 && (
                       <div className="text-[10px] text-slate-500 flex gap-2">
-                        <span className="font-semibold text-slate-450 dark:text-slate-400">Cited Domains:</span>
+                        <span className="font-semibold text-slate-500 dark:text-slate-400">Cited Domains:</span>
                         <span>{details.citations_list.join(', ')}</span>
                       </div>
                     )}

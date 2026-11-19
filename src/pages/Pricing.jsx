@@ -183,8 +183,8 @@ export default function PricingPage() {
               aria-disabled={purchasingDisabled}
               className={`glass-panel rounded-2xl p-6 flex flex-col justify-between relative transition-all ${
                 purchasingDisabled
-                  ? 'opacity-60 grayscale bg-slate-100/80 dark:bg-slate-900/40 border border-slate-200 dark:border-white/5 cursor-not-allowed select-none'
-                  : `hover:border-slate-350 dark:hover:border-white/10 ${sub.popular ? 'ring-2 ring-primary bg-primary/[0.02]' : ''}`
+                  ? 'opacity-60 grayscale bg-slate-100/80 dark:bg-slate-900/40 border border-[#EAE2F8] dark:border-white/5 cursor-not-allowed select-none'
+                  : `hover:border-[#D5C3F7] dark:hover:border-white/15 ${sub.popular ? 'ring-2 ring-[#7C3AED] bg-[#FAF8FF]' : ''}`
               }`}
             >
               {sub.popular && (
@@ -262,8 +262,8 @@ export default function PricingPage() {
               aria-disabled={purchasingDisabled}
               className={`glass-panel rounded-2xl p-6 flex flex-col justify-between relative transition-all ${
                 purchasingDisabled
-                  ? 'opacity-60 grayscale bg-slate-100/80 dark:bg-slate-900/40 border border-slate-200 dark:border-white/5 cursor-not-allowed select-none'
-                  : `hover:border-slate-350 dark:hover:border-white/10 ${pkg.popular ? 'ring-2 ring-primary bg-primary/[0.02]' : ''}`
+                  ? 'opacity-60 grayscale bg-slate-100/80 dark:bg-slate-900/40 border border-[#EAE2F8] dark:border-white/5 cursor-not-allowed select-none'
+                  : `hover:border-[#D5C3F7] dark:hover:border-white/15 ${pkg.popular ? 'ring-2 ring-[#7C3AED] bg-[#FAF8FF]' : ''}`
               }`}
             >
               {pkg.popular && (
@@ -342,7 +342,7 @@ export default function PricingPage() {
             <span>WhatsApp Support</span>
           </a>
         </div>
-        <p className="text-[10px] text-slate-400 dark:text-slate-655">
+        <p className="text-[10px] text-slate-500 dark:text-slate-400">
           &copy; 2026 Enomai AIO. All rights reserved.
         </p>
       </footer>
