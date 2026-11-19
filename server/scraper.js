@@ -5,16 +5,44 @@ import http from 'node:http';
 import https from 'node:https';
 import zlib from 'node:zlib';
 
-function safeHttpGet(targetUrl, headers = {}, timeoutMs = 7000, redirectsLeft = 8) {
+const MAX_SCRAPE_BYTES = 4 * 1024 * 1024;
+
+function safeHttpGet(targetUrl, headers = {}, timeoutMs = 7000, redirectsLeft = 8, deadlineAt = Date.now() + timeoutMs) {
   return new Promise((resolve, reject) => {
+    const remainingMs = deadlineAt - Date.now();
+    if (remainingMs <= 0) {
+      return reject(new Error('Request timeout'));
+    }
     let parsed;
     try {
       parsed = new URL(targetUrl);
     } catch (err) {
       return reject(err);
     }
+    let settled = false;
+    let req = null;
+    const overallTimer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try { req?.destroy(new Error('Request timeout')); } catch (_) {}
+      reject(new Error('Request timeout'));
+    }, remainingMs);
+
+    const finishResolve = (val) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(overallTimer);
+      resolve(val);
+    };
+    const finishReject = (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(overallTimer);
+      reject(err);
+    };
+
     const lib = parsed.protocol === 'https:' ? https : http;
-    const req = lib.get(
+    req = lib.get(
       targetUrl,
       {
         headers: {
@@ -26,16 +54,30 @@ function safeHttpGet(targetUrl, headers = {}, timeoutMs = 7000, redirectsLeft = 
         const status = res.statusCode || 0;
         if (status >= 300 && status < 400 && res.headers.location && redirectsLeft > 0) {
           res.resume();
+          clearTimeout(overallTimer);
+          settled = true;
           try {
             const nextUrl = new URL(res.headers.location, targetUrl).href;
-            return resolve(safeHttpGet(nextUrl, headers, timeoutMs, redirectsLeft - 1));
+            return resolve(safeHttpGet(nextUrl, headers, timeoutMs, redirectsLeft - 1, deadlineAt));
           } catch (err) {
             return reject(err);
           }
         }
         const chunks = [];
-        res.on('data', (chunk) => chunks.push(chunk));
-        res.on('end', () => {
+        let totalBytes = 0;
+        let truncated = false;
+        res.on('data', (chunk) => {
+          if (settled || truncated) return;
+          totalBytes += chunk.length;
+          if (totalBytes > MAX_SCRAPE_BYTES) {
+            truncated = true;
+            chunks.push(chunk.subarray(0, Math.max(0, chunk.length - (totalBytes - MAX_SCRAPE_BYTES))));
+            try { res.destroy(); } catch (_) {}
+            return;
+          }
+          chunks.push(chunk);
+        });
+        const finalizeBody = () => {
           let buf = Buffer.concat(chunks);
           const enc = String(res.headers['content-encoding'] || '').toLowerCase();
           try {
@@ -46,20 +88,27 @@ function safeHttpGet(targetUrl, headers = {}, timeoutMs = 7000, redirectsLeft = 
             // Fall back to raw buffer if decompression fails
           }
           const headerMap = new Map(Object.entries(res.headers || {}).map(([k, v]) => [k.toLowerCase(), Array.isArray(v) ? v.join(', ') : String(v || '')]));
-          resolve({
+          finishResolve({
             status,
             url: targetUrl,
             headers: { get: (k) => headerMap.get(String(k || '').toLowerCase()) || null },
             text: async () => buf.toString('utf8'),
           });
+        };
+        res.on('end', finalizeBody);
+        res.on('close', () => {
+          if (!settled && truncated) finalizeBody();
         });
-        res.on('error', reject);
+        res.on('error', (err) => {
+          if (truncated) finalizeBody();
+          else finishReject(err);
+        });
       }
     );
-    req.setTimeout(timeoutMs, () => {
-      req.destroy(new Error('Request timeout'));
+    req.setTimeout(remainingMs, () => {
+      try { req.destroy(new Error('Request timeout')); } catch (_) {}
     });
-    req.on('error', reject);
+    req.on('error', finishReject);
   });
 }
 
@@ -951,14 +1000,17 @@ export function evaluateCrawlSufficiency({
   return { insufficient: false, reason: null };
 }
 
-async function fetchSubpagePassages(urls, companyName, originHost, preferredUa = null, acceptLanguage = 'en-US,en;q=0.9') {
+async function fetchSubpagePassages(urls, companyName, originHost, preferredUa = null, acceptLanguage = 'en-US,en;q=0.9', deadlineAt = Date.now() + 18000) {
   const cheerioMod = await import('cheerio');
   const cheerioLoad = cheerioMod.load || cheerioMod.default?.load;
   const subPassages = [];
   const crawledPages = [];
-  const concurrency = 3;
+  const concurrency = 4;
 
   for (let i = 0; i < urls.length; i += concurrency) {
+    const remaining = deadlineAt - Date.now();
+    if (remaining <= 1000) break;
+    const perReqTimeout = Math.min(5500, remaining);
     const batch = urls.slice(i, i + concurrency);
     await Promise.all(batch.map(async (subUrl) => {
       try {
@@ -969,7 +1021,7 @@ async function fetchSubpagePassages(urls, companyName, originHost, preferredUa =
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
             'Accept-Language': acceptLanguage,
           },
-          6500
+          perReqTimeout
         );
         if (res.status < 200 || res.status >= 300) return;
         const finalUrl = res.url || subUrl;
@@ -1029,8 +1081,11 @@ async function fetchSubpagePassages(urls, companyName, originHost, preferredUa =
   return { subPassages, crawledPages };
 }
 
-export async function scrapeWebsiteMeta(url) {
-  const res = await _scrapeWebsiteMetaCore(url);
+export async function scrapeWebsiteMeta(url, options = {}) {
+  const previewOnly = Boolean(options?.previewOnly);
+  const deadlineMs = Number(options?.deadlineMs) > 0 ? Number(options.deadlineMs) : (previewOnly ? 12000 : 28000);
+  const deadlineAt = Date.now() + deadlineMs;
+  const res = await _scrapeWebsiteMetaCore(url, { previewOnly, deadlineAt });
   if (!res || typeof res !== 'object') return res;
 
   if (res.is_bot_protected || res.crawl_blocked) {
@@ -1076,6 +1131,16 @@ export async function scrapeWebsiteMeta(url) {
   res.crawl_blocked = false;
   res.crawl_status = 'ok';
   res.verified_dom_extracted = true;
+
+  if (previewOnly) {
+    delete res._homePassages;
+    delete res._subpageCandidates;
+    delete res._htmlLang;
+    delete res._htmlDir;
+    delete res._ogLocale;
+    delete res._loginWallReason;
+    return res;
+  }
 
   if (res.live_signals && typeof res.live_signals === 'object') {
     res.live_signals.verified_dom_extracted = true;
@@ -1134,7 +1199,8 @@ export async function scrapeWebsiteMeta(url) {
         res.company_name,
         originHost,
         preferredUa,
-        subpageAcceptLang
+        subpageAcceptLang,
+        Math.max(Date.now() + 8000, deadlineAt)
       );
       if (subPages.length > 0) {
         const seenPageUrls = new Set(crawledPages.map(p => String(p.url || '').replace(/\/+$/, '').toLowerCase()));
@@ -1251,7 +1317,7 @@ export async function scrapeWebsiteMeta(url) {
   return res;
 }
 
-async function _scrapeWebsiteMetaCore(url) {
+async function _scrapeWebsiteMetaCore(url, { previewOnly = false, deadlineAt = Date.now() + 25000 } = {}) {
   let normalizedUrl = String(url || '').trim();
   if (!normalizedUrl) {
     return {
@@ -1365,7 +1431,11 @@ async function _scrapeWebsiteMetaCore(url) {
 
   let fetchProvenance = null;
   for (const targetUrl of tryUrls) {
+    if (Date.now() >= deadlineAt) break;
     for (const userAgent of USER_AGENTS) {
+      const remainingMs = deadlineAt - Date.now();
+      if (remainingMs <= 500) break;
+      const attemptTimeout = Math.min(previewOnly ? 4500 : 7000, remainingMs);
       try {
         const res = await safeHttpGet(
           targetUrl,
@@ -1380,7 +1450,9 @@ async function _scrapeWebsiteMetaCore(url) {
             'Upgrade-Insecure-Requests': '1',
             'Cache-Control': 'max-age=0'
           },
-          7000
+          attemptTimeout,
+          8,
+          Date.now() + attemptTimeout
         );
 
         if (res.url) {
@@ -1451,6 +1523,8 @@ async function _scrapeWebsiteMetaCore(url) {
           result.unreachable_message = `The domain "${hostname}" does not exist or has no DNS records. Audit stopped.`;
           return result;
         }
+        // Transport/timeout/TLS failure is host-level, not User-Agent-level — advance to next URL candidate
+        break;
       }
     }
     if (response && html && html.trim().length >= 40 && !wafDetected && response.status >= 200 && response.status < 300) {
@@ -1500,6 +1574,10 @@ async function _scrapeWebsiteMetaCore(url) {
     result.is_unreachable = false;
     result.is_bot_protected = true;
     result.crawling_issues.push(`Website returned ${botReason}. Direct automated HTML crawling was blocked by edge security.`);
+    if (previewOnly) {
+      result.logo_url = `https://www.google.com/s2/favicons?domain=${bareHost}&sz=128`;
+      return result;
+    }
 
     // Enrich entity grounding using Google SERP & Wikidata Knowledge Graph
     let serpInfo = await fetchGoogleSerpInfo(bareHost);
@@ -1833,7 +1911,7 @@ async function _scrapeWebsiteMetaCore(url) {
       isRootAudit = !reqPath || reqPath === '/' || /^\/(?:he|en|ar|fr|es|de)\/?$/.test(reqPath);
     } catch {}
     let wikidataDescription = null;
-    if (!wikidataUrl) {
+    if (!wikidataUrl && !previewOnly) {
       const bareHost = (destinationHost || hostname).replace(/^www\./i, '');
       const brandCandidate = (primaryEntity?.legalName || primaryEntity?.name || ogSiteName || bareHost.split('.')[0] || '').trim();
       const wd = await lookupWikidataEntity([brandCandidate, bareHost, bareHost.split('.')[0]], candidateHosts, combinedSameAs, { isRootAudit });
