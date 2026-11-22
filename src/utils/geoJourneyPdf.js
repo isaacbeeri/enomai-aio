@@ -96,13 +96,17 @@ export function validateRemedySnippetProvenance(code, paramName = '', { domain =
   };
 }
 
-function relabelStaticHtmlParamName(name) {
+function relabelStaticHtmlParamName(name, { cwvMeasuredByPsi = false } = {}) {
   const n = String(name || '');
   if (/core web vitals|inp responsiveness/i.test(n)) {
-    return 'HTML Performance Hygiene (Static HTML — INP/CLS not measured)';
+    return cwvMeasuredByPsi
+      ? 'Core Web Vitals & INP (Google PSI)'
+      : 'HTML Performance Hygiene (Static HTML — INP/CLS not measured)';
   }
   if (/mobile usability|layout stability/i.test(n)) {
-    return 'Viewport & Image Alt Hygiene (Static HTML)';
+    return cwvMeasuredByPsi
+      ? 'Mobile Usability & Layout Stability (Google PSI)'
+      : 'Viewport & Image Alt Hygiene (Static HTML)';
   }
   if (/e-e-a-t/i.test(n)) {
     return 'Entity & Authority Signals (Static HTML — sameAs/Wikidata check)';
@@ -178,13 +182,21 @@ export const generateGeoJourneyPdf = async ({
   const liveSignals = result.meta?.live_signals || {};
   const grounding = liveSignals.entity_grounding || {};
 
+  const isPsiFallback = Boolean(
+    result.crawl_status === 'psi_fallback' ||
+    result.meta?.verified_psi_extracted ||
+    liveSignals?.psi_telemetry
+  );
+  const cwvMeasuredByPsi = Boolean(isPsiFallback && liveSignals?.psi_telemetry?.core_web_vitals);
   const isCrawlBlocked = Boolean(
-    result.crawl_blocked ||
-    result.crawl_status === 'blocked' ||
-    (result.meta?.is_bot_protected && result.meta?.verified_dom_extracted === false)
+    !isPsiFallback && (
+      result.crawl_blocked ||
+      result.crawl_status === 'blocked' ||
+      (result.meta?.is_bot_protected && result.meta?.verified_dom_extracted === false)
+    )
   );
   const isCrawlInsufficient = Boolean(
-    !isCrawlBlocked && (result.crawl_insufficient || result.crawl_status === 'insufficient_data')
+    !isCrawlBlocked && !isPsiFallback && (result.crawl_insufficient || result.crawl_status === 'insufficient_data')
   );
   const isUnscoredDiagnostic = isCrawlBlocked || isCrawlInsufficient ||
     result.geo_overall_score === null ||
@@ -203,7 +215,7 @@ export const generateGeoJourneyPdf = async ({
     ? result.sampled_pages
     : (crawledPagesFromSignals.length > 0
       ? crawledPagesFromSignals
-      : [{ url: canonicalUrl, status: result.meta?.verified_dom_extracted ? '200 OK' : 'Partial', category: 'homepage' }]);
+      : [{ url: canonicalUrl, status: isPsiFallback ? '200 OK (Google PSI)' : (result.meta?.verified_dom_extracted ? '200 OK' : 'Partial'), category: 'homepage' }]);
   const siteCrawlSummary = liveSignals.site_crawl_summary || null;
   const robotsPolicy = liveSignals.robots_policy || null;
   const sitemapDiscovery = liveSignals.sitemap_discovery || null;
@@ -357,7 +369,7 @@ export const generateGeoJourneyPdf = async ({
   const runProvenance = result.run_provenance || result.meta?.run_provenance || {};
   const crawlQuality = result.crawl_quality || result.meta?.crawl_quality || 'adequate';
   const wordCount = Number(liveSignals.aio_signals?.word_count ?? 999);
-  const isInconclusiveCrawl = crawlQuality === 'inconclusive_thin_dom' || (liveSignals.aio_signals?.is_spa && wordCount < 50);
+  const isInconclusiveCrawl = !isPsiFallback && (crawlQuality === 'inconclusive_thin_dom' || (liveSignals.aio_signals?.is_spa && wordCount < 50));
 
   builder.drawBanner({
     eyebrow: isPlaybook
@@ -380,8 +392,12 @@ export const generateGeoJourneyPdf = async ({
       { label: `GEO Overall: ${geoScore !== null ? `${geoScore}/100` : 'N/A'} (${scopeLabel})`, bg: builder.brandDarkBgRgb, color: [255, 255, 255] },
       { label: `HTML Signals: ${googleScore !== null ? `${googleScore}/100` : 'N/A'}`, bg: [30, 41, 59], color: [226, 232, 240] },
       {
-        label: result.meta?.verified_dom_extracted ? 'Static HTML: 200 OK' : 'DOM: Partial Extraction',
-        bg: result.meta?.verified_dom_extracted ? [22, 101, 52] : [180, 83, 9],
+        label: isPsiFallback
+          ? 'Google PSI: Lighthouse Verified'
+          : (result.meta?.verified_dom_extracted ? 'Static HTML: 200 OK' : 'DOM: Partial Extraction'),
+        bg: isPsiFallback
+          ? [14, 116, 144]
+          : (result.meta?.verified_dom_extracted ? [22, 101, 52] : [180, 83, 9]),
         color: [255, 255, 255],
       },
     ],
@@ -443,7 +459,7 @@ export const generateGeoJourneyPdf = async ({
         ],
         rows: playbookParams.slice(0, 12).map((param, pIdx) => {
           const es = param.engine_scores || {};
-          const pLabel = relabelStaticHtmlParamName(param.fullName || param.name || param.parameter || `Parameter ${pIdx + 1}`);
+          const pLabel = relabelStaticHtmlParamName(param.fullName || param.name || param.parameter || `Parameter ${pIdx + 1}`, { cwvMeasuredByPsi });
           const isNotTested = param.measured === false || param.score === null || param.score === undefined || (param.id === 'core_web_vitals' && (param.score == null || param.measured === false));
           const suppressScore = !isNotTested && isInconclusiveCrawl && !/entity|schema/i.test(pLabel);
           const sNum = Number(param.score);
@@ -486,7 +502,7 @@ export const generateGeoJourneyPdf = async ({
     : `${missingAlts} on homepage`;
 
   const execFindings = [
-    `• Site & Engine Coverage: Audited ${scopeLabel} (avg ${siteCrawlSummary?.avg_word_count || wordCount} words/page) across ${liveEngineCount} live AI engine(s) + DOM heuristic.`,
+    `• Site & Engine Coverage: Audited ${scopeLabel} (${isPsiFallback ? `${siteCrawlSummary?.dom_size_elements || 'N/A'} rendered DOM elements via Google PSI` : `avg ${siteCrawlSummary?.avg_word_count || wordCount} words/page`}) across ${liveEngineCount} live AI engine(s) + DOM heuristic.`,
     `• Technical GEO vs. AI Visibility: Technical GEO readiness scored ${geoScore !== null ? `${geoScore}/100` : 'N/A'} (HTML Signals: ${googleScore !== null ? `${googleScore}/100` : 'N/A'}${isInconclusiveCrawl ? ' — Note: thin static homepage DOM <50 words, likely JS-rendered' : ''}); unbranded AI discovery surfaced the brand in ${execUnbranded.length > 0 ? `${execUnbrandedHits}/${execUnbranded.length}` : '0/0'} non-branded queries${execLiveWeb.length > 0 ? ` (${execLiveWebHits}/${execLiveWeb.length} live web citations)` : ''}.`,
     blockedBots.length > 0
       ? `• Critical AI Crawler Block: robots.txt currently disallows ${blockedBots.join(', ')} — limiting AI training/retrieval visibility.`
@@ -529,13 +545,15 @@ export const generateGeoJourneyPdf = async ({
 
   builder.drawAlertBox({
     tone: isInconclusiveCrawl || promptCount === 0 || !isTrueMultiModel ? 'warning' : 'info',
-    badge: isInconclusiveCrawl ? 'INCONCLUSIVE CRAWL' : 'METHOD & SCOPE DISCLOSURE',
+    badge: isInconclusiveCrawl ? 'INCONCLUSIVE CRAWL' : (isPsiFallback ? 'METHOD & SCOPE (GOOGLE PSI FALLBACK)' : 'METHOD & SCOPE DISCLOSURE'),
     title: isInconclusiveCrawl
       ? `INCONCLUSIVE STATIC CRAWL (${wordCount} words) | ${promptCount} Prompts`
-      : `Scope: ${scopeLabel} | Static HTML | ${promptCount} Prompts`,
+      : (isPsiFallback
+        ? `Scope: ${scopeLabel} | Google PSI (Lighthouse) | ${promptCount} Prompts`
+        : `Scope: ${scopeLabel} | Static HTML | ${promptCount} Prompts`),
     body:
-      `${isInconclusiveCrawl ? 'WARNING: Static HTML returned fewer than 50 visible words (likely client-rendered SPA shell); HTML scores are INCONCLUSIVE. ' : ''}${scoreCalcNote} Telemetry: ${engineScopeSummary}. ${provLine}\n` +
-      `NOT TESTED in this run: ${promptCount === 0 ? 'Consumer AI prompts & live citation share (0 prompts run — see Sec. 2), ' : ''}${sampledPages.length === 1 ? 'inner category/article/support pages (homepage only), ' : ''}live CrUX Core Web Vitals (INP/CLS) and rendered JS-only DOM${evidenceProbes.some(p => p.citation_basis === 'live_web_search') ? '.' : ', and live web-search grounding.'}\n` +
+      `${isInconclusiveCrawl ? 'WARNING: Static HTML returned fewer than 50 visible words (likely client-rendered SPA shell); HTML scores are INCONCLUSIVE. ' : ''}${isPsiFallback ? `FALLBACK MODE: Direct HTTP crawl encountered edge WAF (${result.meta?.direct_crawl_block_reason || 'Bot Shield'}); Google PageSpeed Insights / Lighthouse rendered the live page and measured Core Web Vitals. ` : ''}${scoreCalcNote} Telemetry: ${engineScopeSummary}. ${provLine}\n` +
+      `NOT TESTED in this run: ${promptCount === 0 ? 'Consumer AI prompts & live citation share (0 prompts run — see Sec. 2), ' : ''}${sampledPages.length === 1 ? 'inner category/article/support pages (homepage only), ' : ''}${isPsiFallback ? 'raw unauthenticated static HTML & JSON-LD (blocked behind edge WAF)' : 'live CrUX Core Web Vitals (INP/CLS) and rendered JS-only DOM'}${evidenceProbes.some(p => p.citation_basis === 'live_web_search') ? '.' : ', and live web-search grounding.'}\n` +
       `Score Stability Note: Multi-model LLM scoring runs at temperature 0 for maximum determinism; minor ±2-4 pt run-to-run variance may still occur across live provider responses.`,
   });
 
@@ -563,7 +581,9 @@ export const generateGeoJourneyPdf = async ({
         'Increase owned-domain citation rate & entity accuracy across agreed audience prompts',
       ],
       [
-        `Static HTML hygiene: ${missingAlts} on homepage (${siteWideMissingAlts} across ${pagesCrawledCount} audited page(s)) missing alt, ${genericLinks} generic link(s) (Ticket T-01)`,
+        isPsiFallback
+          ? `Google PSI hygiene: ${missingAlts} missing alt, ${genericLinks} generic link(s) (Ticket T-01)`
+          : `Static HTML hygiene: ${missingAlts} on homepage (${siteWideMissingAlts} across ${pagesCrawledCount} audited page(s)) missing alt, ${genericLinks} generic link(s) (Ticket T-01)`,
         { text: 'Observed', bold: true, color: [22, 163, 74] },
         'Review flagged alt attributes & generic anchors on sampled URL (Web / Accessibility)',
         'S',
@@ -826,12 +846,14 @@ export const generateGeoJourneyPdf = async ({
       howToVerify: 'Run a rendered headless-browser crawl (Playwright/CrUX) to inspect hydrated DOM.',
     });
   }
-  appendixInconclusiveItems.push({
-    item: 'Live Core Web Vitals (INP / CLS)',
-    status: 'Unmeasured',
-    reason: 'Static HTML fetch does not execute JS or measure field Core Web Vitals.',
-    howToVerify: 'Check Google PageSpeed Insights / CrUX field telemetry for production URLs.',
-  });
+  if (!cwvMeasuredByPsi) {
+    appendixInconclusiveItems.push({
+      item: 'Live Core Web Vitals (INP / CLS)',
+      status: 'Unmeasured',
+      reason: 'Static HTML fetch does not execute JS or measure field Core Web Vitals.',
+      howToVerify: 'Check Google PageSpeed Insights / CrUX field telemetry for production URLs.',
+    });
+  }
   if (!evidenceProbes.some((p) => p.citation_basis === 'live_web_search')) {
     appendixInconclusiveItems.push({
       item: 'Live Web-Search Grounding',
@@ -851,8 +873,8 @@ export const generateGeoJourneyPdf = async ({
 
   const mappedParams = resolvedBarParams.slice(0, 12).map((param, pIdx) => {
     const es = param.engine_scores || {};
-    const pLabel = relabelStaticHtmlParamName(param.fullName || param.name || param.parameter || `Parameter ${pIdx + 1}`);
-    const isTraditionalSeoOnly = /INP\/CLS not measured|Viewport & Image Alt/i.test(pLabel);
+    const pLabel = relabelStaticHtmlParamName(param.fullName || param.name || param.parameter || `Parameter ${pIdx + 1}`, { cwvMeasuredByPsi });
+    const isTraditionalSeoOnly = (!cwvMeasuredByPsi && /INP\/CLS not measured/i.test(pLabel)) || /Viewport & Image Alt/i.test(pLabel);
     const suppressScore = (isInconclusiveCrawl && !/entity|schema/i.test(pLabel)) || isTraditionalSeoOnly;
     if (suppressScore) {
       appendixInconclusiveItems.push({
@@ -907,7 +929,7 @@ export const generateGeoJourneyPdf = async ({
         { label: 'Observed Finding & Note', width: 2.6 },
       ],
       rows: googleParams.slice(0, 12).map((p) => {
-        const paramLabel = relabelStaticHtmlParamName(p.name || p.parameter || '');
+        const paramLabel = relabelStaticHtmlParamName(p.name || p.parameter || '', { cwvMeasuredByPsi });
         const rawNote = sanitizeCausalLanguage(p.explanation || p.reason || p.recommendation || '-');
         const suppressScore = isInconclusiveCrawl && !/entity|schema/i.test(paramLabel);
         return [
@@ -1232,7 +1254,7 @@ ${pillarExamples.slice(0, 3).map((p, i) => `    {
       id: param.id || param.name,
       title: param.remedy_title || sol?.title || `Remediate: ${param.name}`,
       category: param.category || 'Selected Parameter Remedy',
-      parameterName: relabelStaticHtmlParamName(param.fullName || param.name),
+      parameterName: relabelStaticHtmlParamName(param.fullName || param.name, { cwvMeasuredByPsi }),
       score: param.score ?? null,
       verified_signals: param.verified_signals || '',
       explanation: sanitizeCausalLanguage(param.explanation || param.reason || ''),
@@ -1253,7 +1275,7 @@ ${pillarExamples.slice(0, 3).map((p, i) => `    {
   resolvedActions.forEach((item, idx) => {
     if (item && typeof item === 'object') {
       const keyName = item.parameterName || item.name || item.title;
-      const paramLabel = relabelStaticHtmlParamName(item.parameterName || item.category || 'GEO Parameter');
+      const paramLabel = relabelStaticHtmlParamName(item.parameterName || item.category || 'GEO Parameter', { cwvMeasuredByPsi });
       const sol = solutions[item.id] || solutions[idx] || expandedFullDetails[item.id] || expandedFullDetails[keyName] || solutions[keyName] || null;
       pushRemedy({
         id: item.id || `action-${idx}`,

@@ -887,7 +887,14 @@ export default function Landing() {
                           />
                         </div>
                         <div>
-                          <h3 className="text-base font-extrabold text-[#141026] uppercase tracking-wide">{showcaseResult.company_name}</h3>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h3 className="text-base font-extrabold text-[#141026] uppercase tracking-wide">{showcaseResult.company_name}</h3>
+                            {(showcaseResult.crawl_status === 'psi_fallback' || showcaseResult.crawl_fallback_used) && (
+                              <span className="px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-700 border border-cyan-500/25 text-[10px] font-bold uppercase tracking-wider">
+                                Recovered via Google PSI
+                              </span>
+                            )}
+                          </div>
                           <p className="text-xs text-[#6E6585] font-mono">{showcaseResult.website_url}</p>
                         </div>
                       </div>

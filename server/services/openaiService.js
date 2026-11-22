@@ -11,7 +11,7 @@ async function createDynamicCompletion(openai, params, tier = 'fast') {
   }
   return completion;
 }
-import { geoResponseSchema, googleResponseSchema, qaResponseSchema, normalizeGoogleAuditResult, stampAuditDateOnSolution } from './geminiService.js';
+import { geoResponseSchema, googleResponseSchema, qaResponseSchema, normalizeGoogleAuditResult, stampAuditDateOnSolution, formatPsiPromptBlock } from './geminiService.js';
 
 const getOpenAI = () => createOpenAIClient(process.env.OPENAI_API_KEY);
 
@@ -50,7 +50,7 @@ export async function runOpenAIGeoAudit(url, companyName, crawlingIssues = [], l
   - Headings: ${JSON.stringify(liveSignals.headings || {})}
   - Landmarks: ${JSON.stringify(liveSignals.landmarks || {})}
   - Site-Wide Crawl Summary: ${JSON.stringify(liveSignals.site_crawl_summary || { pages_audited: 1 })}
-  - Robots.txt AI Crawler Policy: ${JSON.stringify(liveSignals.robots_policy || { found: false })}
+  - Robots.txt AI Crawler Policy: ${JSON.stringify(liveSignals.robots_policy || { found: false })}${formatPsiPromptBlock(liveSignals)}
 
   SCHEMA ONTOLOGY RULES:
   - If the site uses an Organization subtype (such as 'NGO', 'Corporation', 'LocalBusiness', 'MedicalOrganization', 'Hospital'), recognize it as a valid Organization schema. Do not report it missing.
@@ -221,7 +221,7 @@ export async function runOpenAIGoogleAudit(url, companyName, liveSignals = {}, c
   - Site-Wide Crawl Summary: ${JSON.stringify(liveSignals.site_crawl_summary || { pages_audited: 1 })}
   - Robots.txt AI Policy: ${JSON.stringify(liveSignals.robots_policy || { found: false })}
   - Sitemap Discovery: ${JSON.stringify(liveSignals.sitemap_discovery || { found: false })}
-  - Crawling Issues: ${Array.isArray(crawlingIssues) && crawlingIssues.length ? crawlingIssues.join(', ') : 'None'}
+  - Crawling Issues: ${Array.isArray(crawlingIssues) && crawlingIssues.length ? crawlingIssues.join(', ') : 'None'}${formatPsiPromptBlock(liveSignals)}
   - Page Content Snippet: ${liveSignals.content_snippet ? liveSignals.content_snippet.substring(0, 600) : ''}...
 
   SCORING CALIBRATION RULES (DO NOT COLLAPSE ALL PARAMETERS TO ONE FLOOR SCORE):
@@ -280,7 +280,7 @@ export async function runOpenAICrossEngineAudit(engineName, url, companyName, cr
   - Entity Grounding & Knowledge Graph: ${JSON.stringify(liveSignals?.entity_grounding || {})}
   - Headings Structure: ${JSON.stringify(liveSignals?.headings || {})}
   - Semantic Landmarks: ${JSON.stringify(liveSignals?.landmarks || {})}
-  - AIO Signals: ${JSON.stringify(liveSignals?.aio_signals || {})}
+  - AIO Signals: ${JSON.stringify(liveSignals?.aio_signals || {})}${formatPsiPromptBlock(liveSignals)}
   - Text Snippet: ${(liveSignals?.content_snippet || '').slice(0, 450)}
 
   Score each metric independently from 1.0 to 9.8 out of 10 based strictly on its specific observed signals (including site-wide crawl coverage, robots.txt, and sitemap) and ${engineName}'s retrieval weighting.`;
