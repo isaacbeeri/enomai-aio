@@ -1097,7 +1097,7 @@ async function fetchSubpagePassages(urls, companyName, originHost, preferredUa =
 export async function scrapeWebsiteMeta(url, options = {}) {
   const previewOnly = Boolean(options?.previewOnly);
   const enablePsiFallback = !previewOnly && options?.enablePsiFallback !== false;
-  const psiTimeoutMs = Number(options?.psiTimeoutMs) > 0 ? Number(options.psiTimeoutMs) : 38000;
+  const psiTimeoutMs = Number(options?.psiTimeoutMs) > 0 ? Number(options.psiTimeoutMs) : 75000;
   const onProgress = typeof options?.onProgress === 'function' ? options.onProgress : null;
   const deadlineMs = Number(options?.deadlineMs) > 0 ? Number(options.deadlineMs) : (previewOnly ? 12000 : 28000);
   const deadlineAt = Date.now() + deadlineMs;
@@ -1353,7 +1353,7 @@ export async function scrapeWebsiteMeta(url, options = {}) {
   return res;
 }
 
-async function _scrapeWebsiteMetaCore(url, { previewOnly = false, deadlineAt = Date.now() + 25000, enablePsiFallback = !previewOnly, psiTimeoutMs = 38000, onProgress = null } = {}) {
+async function _scrapeWebsiteMetaCore(url, { previewOnly = false, deadlineAt = Date.now() + 25000, enablePsiFallback = !previewOnly, psiTimeoutMs = 75000, onProgress = null } = {}) {
   let normalizedUrl = String(url || '').trim();
   if (!normalizedUrl) {
     return {

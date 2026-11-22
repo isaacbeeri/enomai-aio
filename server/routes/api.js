@@ -1316,7 +1316,7 @@ async function executeJourneyAuditJob({ user, url, forceRefresh = false, idempot
       // 1. Scrape & Crawl Site HTML (0 tokens charged until DOM or PSI inspection succeeds)
       let meta;
       try {
-        meta = await scrapeWebsiteMeta(url, { deadlineMs: 28000, psiTimeoutMs: 38000, onProgress });
+        meta = await scrapeWebsiteMeta(url, { deadlineMs: 28000, psiTimeoutMs: 75000, onProgress });
       } catch (e) {
         meta = {
           is_unreachable: true,
