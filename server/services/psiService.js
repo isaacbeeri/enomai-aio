@@ -1,5 +1,6 @@
 import { cleanApiKey } from './aiClients.js';
 
+// PageSpeed Insights v5 API client
 const PSI_ENDPOINT = 'https://www.googleapis.com/pagespeedonline/v5/runPagespeed';
 const KEY_REJECT_RE = /API_KEY_INVALID|API_KEY_SERVICE_BLOCKED|accessNotConfigured|API key not valid/i;
 const CURATED_AUDIT_IDS = [
