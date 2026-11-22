@@ -217,7 +217,7 @@ export function parsePageSpeedResponse(psiJson, { requestedUrl = '', strategy = 
  */
 export async function fetchPageSpeedInsights(targetUrl, options = {}) {
   const strategy = options.strategy || 'mobile';
-  const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 38000;
+  const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 75000;
   const fetchImpl = options.fetchImpl || globalThis.fetch;
   const apiKey = cleanApiKey(options.apiKey ?? process.env.PAGESPEED_API_KEY ?? process.env.GOOGLE_PSI_API_KEY ?? '');
   const deadlineAt = Date.now() + timeoutMs;
