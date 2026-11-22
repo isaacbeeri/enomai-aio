@@ -11,10 +11,12 @@ export async function fetchSearchSnippet(query, tbsParam = null) {
   const apiKey = getSerperKey();
   if (!apiKey) {
     console.warn('SERPER_API_KEY is not configured. Returning dummy search results.');
-    return [
+    const dummy = [
       { title: "Example Authority Site", link: "https://example.com/authority", snippet: "Organic authority guidelines for SEO and GEO." },
       { title: "Standard Blog Post", link: "https://sampleblog.org/seo-tips", snippet: "Simple SEO strategies for modern creators." }
     ];
+    dummy.__serperError = 'SERPER_API_KEY not configured';
+    return dummy;
   }
 
   try {
@@ -29,11 +31,12 @@ export async function fetchSearchSnippet(query, tbsParam = null) {
         'X-API-KEY': apiKey,
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(8000)
     });
     
     if (!response.ok) {
-      throw new Error(`Serper API error: ${response.status}`);
+      throw new Error(`Serper API error: HTTP ${response.status}`);
     }
 
     const data = await response.json();
@@ -45,7 +48,36 @@ export async function fetchSearchSnippet(query, tbsParam = null) {
     }));
   } catch (err) {
     console.error('Error fetching Serper search:', err.message);
-    return [];
+    const empty = [];
+    empty.__serperError = err.message || 'Serper request failed';
+    return empty;
+  }
+}
+
+export async function fetchWikipediaSummary(wikipediaUrl) {
+  if (!wikipediaUrl || typeof wikipediaUrl !== 'string') return null;
+  try {
+    const u = new URL(wikipediaUrl);
+    if (!/wikipedia\.org$/i.test(u.hostname)) return null;
+    const parts = u.pathname.split('/wiki/');
+    if (parts.length < 2 || !parts[1]) return null;
+    const pageTitle = decodeURIComponent(parts[1]);
+    const apiUrl = `https://${u.hostname}/api/rest_v1/page/summary/${encodeURIComponent(pageTitle)}`;
+    const res = await fetch(apiUrl, {
+      headers: { 'User-Agent': 'Enomai-GEO-Audit/1.0 (https://enomai.com)' },
+      signal: AbortSignal.timeout(4500),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const extract = String(data?.extract || '').trim();
+    if (!extract) return null;
+    return {
+      title: data.title || pageTitle.replace(/_/g, ' '),
+      link: data.content_urls?.desktop?.page || wikipediaUrl,
+      snippet: extract.slice(0, 1200),
+    };
+  } catch {
+    return null;
   }
 }
 

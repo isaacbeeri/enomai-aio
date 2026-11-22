@@ -16,7 +16,7 @@ import { runGeminiGeoAudit, runGeminiGoogleAudit, normalizeGoogleAuditResult, CA
 import { runOpenAIGeoAudit, runOpenAIGoogleAudit, runOpenAICrossEngineAudit, validateQAPair, checkOpenAIEngineReferral, generateOpenAIActionSolution } from '../services/openaiService.js';
 import { generateMultiEngineQA, isProviderCreditOrAuthError } from '../services/qaService.js';
 import { runClaudeGeoAudit, runClaudeGoogleAudit, CLAUDE_FALLBACK_MODELS, createClaudeMessage, validateClaudeQAPair } from '../services/claudeService.js';
-import { fetchSearchSnippet, simulateEngineSearch } from '../services/searchService.js';
+import { fetchSearchSnippet, fetchWikipediaSummary, simulateEngineSearch } from '../services/searchService.js';
 import { logUserAction } from '../services/auditService.js';
 import { generateMfaSecret, verifyTotp, buildOtpAuthUrl } from '../services/mfaService.js';
 
@@ -2694,20 +2694,30 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
           .map(t => String(t || '').trim())
           .filter(Boolean);
 
-    // Fetch Serper site snippets when WAF blocked DOM, OR when custom target_questions need deeper subpage evidence (e.g. /pricing)
+    // Fetch Serper site snippets & Wikipedia/Wikidata grounding when WAF blocked DOM, OR when custom target_questions need deeper subpage evidence
     let searchSnippets = [];
     const serperKey = cleanEnvKey('SERPER_API_KEY');
+    let serperDiagnostic = serperKey ? null : 'SERPER_API_KEY not configured';
     const isBlockedSite = Boolean(meta.crawl_blocked || (meta.is_bot_protected && !meta.verified_dom_extracted));
+    const brandName = String(meta.company_name || domain.split('.')[0] || domain).trim();
+    const focusText = (Array.isArray(focus_areas) ? focus_areas : []).slice(0, 3).join(' ').trim() || 'services about';
     if (isBlockedSite || (serperKey && (normalizedTargetQuestions.length > 0 || (meta.live_signals?.passages?.length || 0) < 12))) {
       if (serperKey) {
         const searchQueries = isBlockedSite
-          ? [`site:${domain} OR "${domain}"`]
+          ? [
+              `site:${domain}`,
+              `"${brandName}" official`,
+              `"${brandName}" ${focusText} faq`,
+              ...normalizedTargetQuestions.slice(0, 2).map(q => `"${brandName}" ${q}`)
+            ]
           : [
               ...normalizedTargetQuestions.slice(0, 3).map(q => `site:${domain} ${q}`),
               ((meta.live_signals?.passages?.length || 0) < 12 ? `site:${domain} pricing features about faq` : null)
             ].filter(Boolean);
         try {
           const allResults = await Promise.all(searchQueries.map(q => fetchSearchSnippet(q).catch(() => [])));
+          const firstErr = allResults.find(arr => arr?.__serperError)?.__serperError;
+          if (firstErr) serperDiagnostic = firstErr;
           const merged = allResults.flat();
           const seenUrls = new Set();
           searchSnippets = merged.filter(r => {
@@ -2718,7 +2728,24 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
             return true;
           }).slice(0, 15);
         } catch (serpErr) {
+          serperDiagnostic = serpErr.message;
           console.warn('[QA GENERATOR] Serper snippet enrichment failed:', serpErr.message);
+        }
+      }
+      if (isBlockedSite && searchSnippets.length < 3) {
+        const eg = meta.live_signals?.entity_grounding || {};
+        if (eg.wikipedia_url) {
+          const wikiSummary = await fetchWikipediaSummary(eg.wikipedia_url).catch(() => null);
+          if (wikiSummary?.snippet) {
+            searchSnippets.push(wikiSummary);
+          }
+        }
+        if (searchSnippets.length === 0 && (meta.description || eg.wikidata_description)) {
+          searchSnippets.push({
+            title: `${brandName} — Knowledge Graph Summary`,
+            link: eg.wikidata_url || meta.canonical_url || url,
+            snippet: String(meta.description || `${brandName} — ${eg.wikidata_description}`).trim(),
+          });
         }
       }
       if (isBlockedSite && searchSnippets.length === 0) {
@@ -2726,7 +2753,7 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
           statusCode: 422,
           tokensCharged: 0,
           payload: {
-            error: `Live DOM inspection on ${domain} was blocked by WAF/bot mitigation and no verified public search snippets were retrieved. Allowlist Enomai crawlers or supply a staging URL to generate grounded Q&As.`,
+            error: `Live DOM inspection on ${domain} was blocked by WAF/bot mitigation and no verified public search snippets were retrieved${serperDiagnostic ? ` (${serperDiagnostic})` : ''}. Allowlist Enomai crawlers or supply a staging URL to generate grounded Q&As.`,
             crawl_blocked: true,
             waf_guidance: WAF_ALLOWLIST_GUIDANCE
           }
