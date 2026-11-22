@@ -192,6 +192,33 @@ test('5. fetchPageSpeedInsights retries without key on 403 API_KEY_SERVICE_BLOCK
   assert.equal(limited.ok, false);
   assert.equal(limited.rateLimited, true);
   assert.equal(limited.status, 429);
+  assert.match(limited.error, /PAGESPEED_API_KEY not configured/);
+
+  const keyFailThen429Fetch = async (url) => {
+    if (url.includes('key=bad-key')) {
+      return {
+        ok: false,
+        status: 403,
+        statusText: 'Forbidden',
+        text: async () => JSON.stringify({ error: { message: 'API_KEY_SERVICE_BLOCKED: PageSpeed API disabled' } }),
+      };
+    }
+    return {
+      ok: false,
+      status: 429,
+      statusText: 'Too Many Requests',
+      text: async () => JSON.stringify({ error: { message: 'Quota exceeded' } }),
+    };
+  };
+  const bothFailed = await fetchPageSpeedInsights('https://www.airfrance.fr/', {
+    apiKey: 'bad-key',
+    fetchImpl: keyFailThen429Fetch,
+    timeoutMs: 10000,
+  });
+  assert.equal(bothFailed.ok, false);
+  assert.equal(bothFailed.rateLimited, true);
+  assert.match(bothFailed.error, /Configured PAGESPEED_API_KEY rejected.*403/);
+  assert.match(bothFailed.error, /unauthenticated fallback failed.*429/);
 });
 
 test('6. geminiService measures core_web_vitals with PSI cwv_score_10 when present and keeps it unmeasured when absent', () => {

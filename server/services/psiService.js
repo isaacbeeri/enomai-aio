@@ -281,6 +281,7 @@ export async function fetchPageSpeedInsights(targetUrl, options = {}) {
 
   try {
     let attempt = await runRequest(Boolean(apiKey));
+    let firstKeyError = null;
     if (
       !attempt.ok &&
       apiKey &&
@@ -288,14 +289,19 @@ export async function fetchPageSpeedInsights(targetUrl, options = {}) {
       KEY_REJECT_RE.test(attempt.rawErrorText || attempt.error || '') &&
       deadlineAt - Date.now() > 3000
     ) {
+      firstKeyError = attempt.error || `PSI HTTP ${attempt.status}`;
       attempt = await runRequest(false);
     }
     if (!attempt.ok) {
+      const baseErr = attempt.error || 'PSI request failed';
+      const combinedErr = firstKeyError
+        ? `Configured PAGESPEED_API_KEY rejected (${firstKeyError}); unauthenticated fallback failed (${baseErr})`
+        : (!apiKey && attempt.rateLimited ? `${baseErr} (PAGESPEED_API_KEY not configured in runtime environment)` : baseErr);
       return {
         ok: false,
         status: attempt.status ?? null,
         rateLimited: Boolean(attempt.rateLimited),
-        error: attempt.error || 'PSI request failed',
+        error: combinedErr,
       };
     }
     return attempt;
