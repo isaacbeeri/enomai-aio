@@ -257,6 +257,37 @@ export function resolveBrandProfileContext(cleanHost = '', brand = '', liveSigna
   };
 }
 
+export function formatPsiPromptBlock(liveSignals = {}) {
+  const psi = liveSignals?.psi_telemetry;
+  if (!psi || typeof psi !== 'object') return '';
+  const compact = {
+    source: psi.source,
+    strategy: psi.strategy,
+    categories: psi.categories,
+    core_web_vitals: psi.core_web_vitals,
+    seo_audits: {
+      is_crawlable: psi.seo_audits?.is_crawlable,
+      robots_txt_valid: psi.seo_audits?.robots_txt_valid,
+      has_document_title: psi.seo_audits?.has_document_title,
+      has_meta_description: psi.seo_audits?.has_meta_description,
+      has_canonical: psi.seo_audits?.has_canonical,
+      has_viewport: psi.seo_audits?.has_viewport,
+      crawlable_anchors_ok: psi.seo_audits?.crawlable_anchors_ok,
+      descriptive_link_text_ok: psi.seo_audits?.descriptive_link_text_ok,
+      heading_order_ok: psi.seo_audits?.heading_order_ok,
+      has_main_landmark: psi.seo_audits?.has_main_landmark,
+      html_has_lang: psi.seo_audits?.html_has_lang,
+      dom_size_elements: psi.seo_audits?.dom_size_elements,
+      missing_alt_count: psi.seo_audits?.missing_alt_count,
+      generic_link_count: psi.seo_audits?.generic_link_count,
+      unsized_images_count: psi.seo_audits?.unsized_images_count,
+      render_blocking_count: psi.seo_audits?.render_blocking_count,
+    },
+    failed_audits: Array.isArray(psi.failed_audits) ? psi.failed_audits : [],
+  };
+  return `\n  GOOGLE PAGESPEED INSIGHTS / LIGHTHOUSE FALLBACK TELEMETRY (DIRECT HTTP HIT WAF; GOOGLE RENDERED THE LIVE PAGE):\n  - PSI Telemetry: ${JSON.stringify(compact)}\n  - Calibration Note: Direct datacenter HTTP requests were blocked by the site's edge WAF, so raw static HTML tables/lists/JSON-LD could not be read directly. Google PageSpeed Insights / Lighthouse rendered the live page and measured SEO (${psi.categories?.seo ?? 'N/A'}/100), Performance (${psi.categories?.performance ?? 'N/A'}/100), Accessibility (${psi.categories?.accessibility ?? 'N/A'}/100), Core Web Vitals, and DOM size (${psi.seo_audits?.dom_size_elements ?? 'N/A'} elements). Do NOT report "0 H1s", "0 links", or "empty page" — evaluate crawlability, Core Web Vitals, mobile usability, and entity grounding using the PSI telemetry and Knowledge Graph signals while noting that edge WAF limits unauthenticated AI crawlers.`;
+}
+
 export function computeSignalBasedGoogleParameter(paramDef, idx, url, companyName, liveSignals = {}, crawlingIssues = []) {
   const rawUrl = String(url || 'example.com').trim();
   const cleanHost = rawUrl.replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
@@ -269,7 +300,10 @@ export function computeSignalBasedGoogleParameter(paramDef, idx, url, companyNam
   const landmarks = liveSignals?.landmarks || {};
   const images = liveSignals?.images || { with_alt: 0, without_alt: 0 };
   const aio = liveSignals?.aio_signals || {};
+  const psi = liveSignals?.psi_telemetry || null;
+  const isPsiFallback = Boolean(psi && typeof psi === 'object');
   const hasCrawlIssue = Array.isArray(crawlingIssues) && crawlingIssues.length > 0;
+  const isHardCrawlBlock = !isPsiFallback && hasCrawlIssue;
   const crawlIssueSummary = hasCrawlIssue ? crawlingIssues.join(', ') : '';
   const snippetLen = (liveSignals?.content_snippet || '').length;
   const profile = resolveBrandProfileContext(cleanHost, brand, liveSignals);
@@ -291,15 +325,22 @@ export function computeSignalBasedGoogleParameter(paramDef, idx, url, companyNam
       const tableCount = Number(aio.tables) || 0;
       const listCount = (Number(aio.ordered_lists) || 0) + (Number(aio.unordered_lists) || 0);
       const hasListsOrTables = tableCount > 0 || listCount > 1;
-      score = 6.8 + (hasFaq ? 1.1 : 0) + (hasListsOrTables ? 0.9 : 0) + ((headings.h2 || 0) >= 2 ? 0.5 : 0) - (hasCrawlIssue ? 0.8 : 0);
-      verified_signals = hasCrawlIssue
-        ? `Verified Bot Probe: Bot/WAF Challenge (${crawlIssueSummary}) • 0 Unauthenticated HTML Tables • 0 Static Lists • FAQPage Schema: Unexposed to Crawlers`
-        : `Verified DOM: ${tableCount} HTML table(s) • ${listCount} list(s) • FAQ Schema: ${hasFaq ? 'Detected' : 'Missing'} • H2 Headings: ${headings.h2 || 0}`;
-      explanation = hasCrawlIssue
-        ? `Verified on ${cleanHost}: Automated crawler requests encountered a WAF/bot challenge (${crawlIssueSummary}), returning 0 extractable HTML tables and 0 static definition blocks to unauthenticated AI bots. Serving a pre-rendered 45-word direct answer paragraph and 3-column HTML comparison table in initial server HTML allows Google Gemini AI Overviews, ChatGPT Search, and Perplexity to quote ${displayBrand} directly.`
-        : (hasFaq && hasListsOrTables
-          ? `Verified on ${cleanHost}: Detected ${tableCount} HTML table(s), ${listCount} structured list(s), and active FAQ markup, enabling high-velocity passage extraction by Google Gemini AI Overviews and ChatGPT.`
-          : `Verified on ${cleanHost}: Detected ${tableCount} HTML table(s) and ${listCount} list(s) (${hasFaq ? 'FAQPage schema is active' : 'no FAQPage schema detected'}). Adding a self-contained 45-word definition paragraph paired with a comparison <table> directly under your primary heading optimizes content extractability for generative search engines and AI Overviews.`);
+      if (isPsiFallback) {
+        const seoPct = Number(psi.categories?.seo);
+        score = 5.6 + (Number.isFinite(seoPct) ? (seoPct / 100) * 1.4 : 0.8) + (psi.seo_audits?.has_document_title ? 0.3 : 0) + (psi.seo_audits?.has_meta_description ? 0.3 : 0);
+        verified_signals = `Google PSI Fallback (${psi.strategy || 'mobile'}): Rendered DOM ${psi.seo_audits?.dom_size_elements ?? 'N/A'} elements • Lighthouse SEO ${psi.categories?.seo ?? 'N/A'}/100 • Raw Static HTML/JSON-LD Blocked by Edge WAF`;
+        explanation = `Observed via Google PageSpeed Insights fallback on ${cleanHost}: Direct unauthenticated HTML fetch was blocked by edge WAF, preventing direct inspection of static HTML <table>/FAQ blocks, while Google Lighthouse rendered the live page (${psi.seo_audits?.dom_size_elements ?? 'N/A'} DOM elements, SEO ${psi.categories?.seo ?? 'N/A'}/100). Exposing pre-rendered 45-word answer paragraphs and 3-column HTML comparison tables to verified AI search crawlers supports direct AIO citation.`;
+      } else {
+        score = 6.8 + (hasFaq ? 1.1 : 0) + (hasListsOrTables ? 0.9 : 0) + ((headings.h2 || 0) >= 2 ? 0.5 : 0) - (isHardCrawlBlock ? 0.8 : 0);
+        verified_signals = isHardCrawlBlock
+          ? `Verified Bot Probe: Bot/WAF Challenge (${crawlIssueSummary}) • 0 Unauthenticated HTML Tables • 0 Static Lists • FAQPage Schema: Unexposed to Crawlers`
+          : `Verified DOM: ${tableCount} HTML table(s) • ${listCount} list(s) • FAQ Schema: ${hasFaq ? 'Detected' : 'Missing'} • H2 Headings: ${headings.h2 || 0}`;
+        explanation = isHardCrawlBlock
+          ? `Verified on ${cleanHost}: Automated crawler requests encountered a WAF/bot challenge (${crawlIssueSummary}), returning 0 extractable HTML tables and 0 static definition blocks to unauthenticated AI bots. Serving a pre-rendered 45-word direct answer paragraph and 3-column HTML comparison table in initial server HTML allows Google Gemini AI Overviews, ChatGPT Search, and Perplexity to quote ${displayBrand} directly.`
+          : (hasFaq && hasListsOrTables
+            ? `Verified on ${cleanHost}: Detected ${tableCount} HTML table(s), ${listCount} structured list(s), and active FAQ markup, enabling high-velocity passage extraction by Google Gemini AI Overviews and ChatGPT.`
+            : `Verified on ${cleanHost}: Detected ${tableCount} HTML table(s) and ${listCount} list(s) (${hasFaq ? 'FAQPage schema is active' : 'no FAQPage schema detected'}). Adding a self-contained 45-word definition paragraph paired with a comparison <table> directly under your primary heading optimizes content extractability for generative search engines and AI Overviews.`);
+      }
       recommendation = `Insert a self-contained 40–50 word direct answer paragraph starting with "${displayBrand} is..." followed by a 3-column HTML <table> directly below your main H1/H2 heading on ${cleanHost}.`;
       implementation_steps = [
         `Step 1 (Add a 45-Word Definition Block): Directly below your main <h1> or first <h2> on ${cleanHost}, place a single <p> paragraph (40–50 words) starting with "${displayBrand} is..." that states your core services and verified facts.`,
@@ -337,15 +378,22 @@ ${profile.aioTableRows.map(r => `      <tr>
       const tableCount = Number(aio.tables) || 0;
       const hasStatsOrTables = tableCount > 0 || /\d+%|\$\d+|\b202[4-6]\b/.test(liveSignals?.content_snippet || '');
       const wordCount = Number(aio.word_count) || Math.round(snippetLen / 6);
-      score = 6.6 + (hasStatsOrTables ? 1.2 : 0) + (snippetLen > 1200 ? 0.7 : 0) + ((eg.knows_about?.length || 0) > 0 ? 0.5 : 0);
-      verified_signals = hasCrawlIssue
-        ? `Verified Bot Probe: Bot/WAF Challenge (${crawlIssueSummary}) • ~0 Unauthenticated Crawlable Words • 0 Exposed Data Tables`
-        : `Verified DOM: ~${wordCount} crawlable words • ${tableCount} data table(s) • Quantitative markers: ${hasStatsOrTables ? 'Detected' : 'Limited'}`;
-      explanation = hasCrawlIssue
-        ? `Verified on ${cleanHost}: Because unauthenticated bot fetches are challenged by the edge firewall (${crawlIssueSummary}), AI crawlers extract ~0 visible words and 0 quantitative tables from the initial response. Exposing a server-rendered "Verified Key Facts & Benchmarks" callout box with concrete first-party metrics gives LLMs high-Information-Gain facts to cite.`
-        : (hasStatsOrTables && tableCount > 0
-          ? `Verified on ${cleanHost}: Page copy includes ${tableCount} structured data table(s) and quantitative indicators across ~${wordCount} crawlable words, contributing positive Information Gain.`
-          : `Verified on ${cleanHost}: Crawled ~${wordCount} visible words and ${tableCount} data tables in initial HTML. To maximize AI citation priority over competitors, publish a dedicated First-Party Benchmark & Key Facts callout block with concrete numbers.`);
+      if (isPsiFallback) {
+        const passageCount = Array.isArray(liveSignals?.passages) ? liveSignals.passages.length : 0;
+        score = 5.5 + (hasStatsOrTables ? 0.8 : 0) + (passageCount >= 3 ? 0.6 : 0) + ((psi.categories?.seo ?? 0) >= 85 ? 0.4 : 0);
+        verified_signals = `Google PSI + Search Index Fallback: ${passageCount} Indexed Search Passage(s) • Lighthouse SEO ${psi.categories?.seo ?? 'N/A'}/100 • Direct Static HTML Blocked by WAF`;
+        explanation = `Observed via Google PageSpeed Insights & Search Index fallback on ${cleanHost}: Direct automated HTML fetch was challenged by edge WAF, while Google Lighthouse rendered ${psi.seo_audits?.dom_size_elements ?? 'N/A'} DOM elements and ${passageCount} indexed search passage(s) were retrieved. Publishing a server-rendered "Verified Key Facts & Benchmarks" callout box accessible to verified AI crawlers strengthens first-party Information Gain.`;
+      } else {
+        score = 6.6 + (hasStatsOrTables ? 1.2 : 0) + (snippetLen > 1200 ? 0.7 : 0) + ((eg.knows_about?.length || 0) > 0 ? 0.5 : 0);
+        verified_signals = isHardCrawlBlock
+          ? `Verified Bot Probe: Bot/WAF Challenge (${crawlIssueSummary}) • ~0 Unauthenticated Crawlable Words • 0 Exposed Data Tables`
+          : `Verified DOM: ~${wordCount} crawlable words • ${tableCount} data table(s) • Quantitative markers: ${hasStatsOrTables ? 'Detected' : 'Limited'}`;
+        explanation = isHardCrawlBlock
+          ? `Verified on ${cleanHost}: Because unauthenticated bot fetches are challenged by the edge firewall (${crawlIssueSummary}), AI crawlers extract ~0 visible words and 0 quantitative tables from the initial response. Exposing a server-rendered "Verified Key Facts & Benchmarks" callout box with concrete first-party metrics gives LLMs high-Information-Gain facts to cite.`
+          : (hasStatsOrTables && tableCount > 0
+            ? `Verified on ${cleanHost}: Page copy includes ${tableCount} structured data table(s) and quantitative indicators across ~${wordCount} crawlable words, contributing positive Information Gain.`
+            : `Verified on ${cleanHost}: Crawled ~${wordCount} visible words and ${tableCount} data tables in initial HTML. To maximize AI citation priority over competitors, publish a dedicated First-Party Benchmark & Key Facts callout block with concrete numbers.`);
+      }
       recommendation = `Publish a dedicated "Verified Key Facts & Operational Benchmarks" HTML callout box on ${cleanHost} containing 3–4 concrete metrics specific to ${displayBrand} and a dated source attribution line.`;
       implementation_steps = [
         `Step 1 (Gather 3–4 Concrete Brand Metrics): Select 3–4 verifiable numbers specific to ${displayBrand} (e.g., verified active customers/clients, platform uptime/availability, throughput/volume, or operational standards).`,
@@ -382,13 +430,19 @@ ${profile.benchmarks.map(b => `      <tr>
     case 'eeat_knowledge_graph': {
       const egScore = Number(eg.entity_grounding_score) || 0;
       const sameAsCount = eg.same_as_links?.length || 0;
-      score = Math.max(5.8, Math.min(9.6, 6.2 + (egScore / 30) + (eg.wikidata_url ? 0.8 : 0) + (sameAsCount >= 2 ? 0.5 : 0)));
-      verified_signals = `Verified DOM: Grounding Score ${egScore}% • Recommended Schema: @type "${safeSchemaType}" • Exposed sameAs Links: ${sameAsCount} • Wikidata QID: ${eg.wikidata_url ? 'Linked' : 'Missing in HTML'}`;
-      explanation = hasCrawlIssue
-        ? `Verified on ${cleanHost}: Edge bot protection (${crawlIssueSummary}) prevented AI crawlers from reading a public Organization JSON-LD graph (0 exposed sameAs links and 0 'knowsAbout' topics in initial response). Exposing a valid Schema.org "${safeSchemaType}" JSON-LD block in <head> with Wikidata QID disambiguation (${profile.wikidataUrl || 'https://www.wikidata.org'}), official social profiles, and 'knowsAbout' topics enables ChatGPT, Gemini, and Perplexity to disambiguate ${displayBrand} using verified canonical entity records.`
-        : (eg.wikidata_url
-          ? `Verified on ${cleanHost}: Strong Knowledge Graph grounding (${egScore}%) with Wikidata QID linkage and ${sameAsCount} verified authority profile(s) (${(eg.same_as_links || []).slice(0, 3).join(', ')}).`
-          : `Verified on ${cleanHost}: Detected ${sameAsCount} sameAs authority profile(s) in initial HTML, but missing explicit Wikidata QID disambiguation and 'knowsAbout' topical authority declarations inside a Schema.org "${safeSchemaType}" JSON-LD block.`);
+      if (isPsiFallback) {
+        score = Math.max(5.5, Math.min(9.2, 5.6 + (egScore / 35) + (eg.wikidata_url ? 0.8 : 0) + (eg.wikipedia_url ? 0.4 : 0)));
+        verified_signals = `Google PSI + Knowledge Graph: Grounding Health ${egScore}% • Wikidata QID: ${eg.wikidata_url ? 'Verified' : 'Unconfirmed'} • Wikipedia: ${eg.wikipedia_url ? 'Linked' : 'None'} • JSON-LD Uninspected (WAF)`;
+        explanation = `Observed via Google PageSpeed Insights & Wikidata fallback on ${cleanHost}: Edge WAF prevented direct static JSON-LD extraction, while external Knowledge Graph verification shows ${egScore}% grounding health (${eg.wikidata_url ? `Wikidata ${eg.wikidata_qid || 'QID'} verified` : 'no verified Wikidata QID'}, ${sameAsCount} authority link(s)). Exposing a valid Schema.org "${safeSchemaType}" JSON-LD block with Wikidata sameAs and knowsAbout topics to verified AI crawlers completes entity disambiguation.`;
+      } else {
+        score = Math.max(5.8, Math.min(9.6, 6.2 + (egScore / 30) + (eg.wikidata_url ? 0.8 : 0) + (sameAsCount >= 2 ? 0.5 : 0)));
+        verified_signals = `Verified DOM: Grounding Score ${egScore}% • Recommended Schema: @type "${safeSchemaType}" • Exposed sameAs Links: ${sameAsCount} • Wikidata QID: ${eg.wikidata_url ? 'Linked' : 'Missing in HTML'}`;
+        explanation = isHardCrawlBlock
+          ? `Verified on ${cleanHost}: Edge bot protection (${crawlIssueSummary}) prevented AI crawlers from reading a public Organization JSON-LD graph (0 exposed sameAs links and 0 'knowsAbout' topics in initial response). Exposing a valid Schema.org "${safeSchemaType}" JSON-LD block in <head> with Wikidata QID disambiguation (${profile.wikidataUrl || 'https://www.wikidata.org'}), official social profiles, and 'knowsAbout' topics enables ChatGPT, Gemini, and Perplexity to disambiguate ${displayBrand} using verified canonical entity records.`
+          : (eg.wikidata_url
+            ? `Verified on ${cleanHost}: Strong Knowledge Graph grounding (${egScore}%) with Wikidata QID linkage and ${sameAsCount} verified authority profile(s) (${(eg.same_as_links || []).slice(0, 3).join(', ')}).`
+            : `Verified on ${cleanHost}: Detected ${sameAsCount} sameAs authority profile(s) in initial HTML, but missing explicit Wikidata QID disambiguation and 'knowsAbout' topical authority declarations inside a Schema.org "${safeSchemaType}" JSON-LD block.`);
+      }
       recommendation = `Deploy a valid Schema.org "${safeSchemaType}" JSON-LD block in <head> on ${cleanHost} with explicit 'knowsAbout' domain topics, verified 'sameAs' profile URLs (including Wikidata QID), and official corporate identifiers.`;
       implementation_steps = [
         `Step 1 (Use Valid Schema.org @type "${safeSchemaType}"): Open your main HTML <head> on ${cleanHost} and ensure your JSON-LD uses "@type": "${safeSchemaType}" (a valid Schema.org Organization type).`,
@@ -422,11 +476,19 @@ ${JSON.stringify(schemaExampleObj, null, 2)}
       const h3Count = Number(headings.h3) || 0;
       const totalSubheadings = h2Count + h3Count;
       const hasFaq = schemas.some(s => s.toLowerCase().includes('faq'));
-      score = 6.9 + Math.min(2.2, totalSubheadings * 0.15) + (snippetLen > 800 ? 0.5 : -0.4);
-      verified_signals = `Verified DOM: H1: ${h1Count} • H2: ${h2Count} • H3: ${h3Count} • FAQPage Schema: ${hasFaq ? 'Detected' : 'Missing'}`;
-      explanation = totalSubheadings >= 5
-        ? `Verified on ${cleanHost}: Content is structured across ${h1Count} H1, ${h2Count} H2, and ${h3Count} H3 headings (${hasFaq ? 'with FAQPage schema' : 'without FAQPage schema'}), supporting multi-turn conversational queries.`
-        : `Verified on ${cleanHost}: Initial HTML response exposed ${h1Count} H1, ${h2Count} H2, and ${h3Count} H3 visible headings (${hasFaq ? 'FAQPage JSON-LD is present in <head>' : 'no FAQPage JSON-LD detected'}). Adding customer-focused question <h2>/<h3> headings paired with direct 2–3 sentence answers and matching FAQPage JSON-LD ensures AI assistants cite ${displayBrand} for high-intent customer questions.`;
+      if (isPsiFallback) {
+        const sa = psi.seo_audits || {};
+        const seoPct = Number(psi.categories?.seo);
+        score = 5.8 + (sa.has_document_title === true ? 0.5 : 0) + (sa.has_meta_description === true ? 0.5 : 0) + (sa.heading_order_ok === true ? 0.5 : (sa.heading_order_ok === false ? -0.4 : 0)) + (Number.isFinite(seoPct) && seoPct >= 85 ? 0.4 : 0);
+        verified_signals = `Google PSI Fallback: Document Title: ${sa.has_document_title === true ? 'Pass' : (sa.has_document_title === false ? 'Fail' : 'N/A')} • Meta Description: ${sa.has_meta_description === true ? 'Pass' : (sa.has_meta_description === false ? 'Fail' : 'N/A')} • Heading Order: ${sa.heading_order_ok === true ? 'Pass' : (sa.heading_order_ok === false ? 'Fail' : 'N/A')}`;
+        explanation = `Observed via Google PageSpeed Insights on ${cleanHost}: Rendered Lighthouse audit checked document title (${sa.has_document_title === true ? 'pass' : 'check needed'}), meta description (${sa.has_meta_description === true ? 'pass' : 'missing/failing'}), and heading hierarchy order (${sa.heading_order_ok === true ? 'valid' : (sa.heading_order_ok === false ? 'needs fix' : 'untested')}). Raw HTML FAQPage schema could not be extracted directly behind the edge WAF; publishing visible customer Q&A clusters and FAQPage JSON-LD to verified AI search bots deepens conversational coverage.`;
+      } else {
+        score = 6.9 + Math.min(2.2, totalSubheadings * 0.15) + (snippetLen > 800 ? 0.5 : -0.4);
+        verified_signals = `Verified DOM: H1: ${h1Count} • H2: ${h2Count} • H3: ${h3Count} • FAQPage Schema: ${hasFaq ? 'Detected' : 'Missing'}`;
+        explanation = totalSubheadings >= 5
+          ? `Verified on ${cleanHost}: Content is structured across ${h1Count} H1, ${h2Count} H2, and ${h3Count} H3 headings (${hasFaq ? 'with FAQPage schema' : 'without FAQPage schema'}), supporting multi-turn conversational queries.`
+          : `Verified on ${cleanHost}: Initial HTML response exposed ${h1Count} H1, ${h2Count} H2, and ${h3Count} H3 visible headings (${hasFaq ? 'FAQPage JSON-LD is present in <head>' : 'no FAQPage JSON-LD detected'}). Adding customer-focused question <h2>/<h3> headings paired with direct 2–3 sentence answers and matching FAQPage JSON-LD ensures AI assistants cite ${displayBrand} for high-intent customer questions.`;
+      }
       recommendation = `Add 3–4 visible customer-focused question <h2>/<h3> headings with direct 2–3 sentence factual answers and matching FAQPage JSON-LD schema on ${cleanHost}.`;
       implementation_steps = [
         `Step 1 (Write Customer Question H2/H3 Headings): Phrase 3–4 section subheadings on ${cleanHost} as exact natural-language questions customers ask AI assistants about ${displayBrand}.`,
@@ -465,12 +527,29 @@ ${JSON.stringify(faqSchemaObj, null, 2)}
       break;
     }
     case 'core_web_vitals': {
-      const landmarkCount = Object.values(landmarks).filter(Boolean).length;
-      const missingAlt = Number(images.without_alt) || 0;
-      score = null;
-      verified_signals = `Not Tested in Static HTML — Live CrUX / PageSpeed Insights field metrics (INP, CLS, LCP) are not measured by static HTTP crawl (Observed HTML hints: ${landmarkCount}/5 landmarks, ${missingAlt} image(s) missing alt on homepage)`;
-      explanation = `Not Tested in Static HTML on ${cleanHost}: Live Core Web Vitals (Interaction to Next Paint / INP and Cumulative Layout Shift / CLS) require real-user CrUX telemetry or a headless browser run (PageSpeed Insights). Static HTML fetch checks performance hygiene hints only and does not assign a verified CWV score.`;
-      recommendation = `Run Google PageSpeed Insights / CrUX on ${cleanHost} to measure live INP/CLS; as general HTML hygiene, defer non-critical third-party scripts and apply CSS 'content-visibility: auto' to below-the-fold sections.`;
+      if (psi?.core_web_vitals) {
+        const cwv = psi.core_web_vitals;
+        const cats = psi.categories || {};
+        score = cwv.cwv_score_10 ?? (cats.performance != null ? cats.performance / 10 : 6.0);
+        const sourceLabel = cwv.source === 'crux_field' ? 'CrUX Field' : 'Lighthouse Lab';
+        const lcpLabel = cwv.lcp_ms != null ? `LCP ${(cwv.lcp_ms / 1000).toFixed(2)}s` : 'LCP N/A';
+        const respLabel = cwv.inp_ms != null ? `INP ${cwv.inp_ms}ms` : `TBT ${cwv.tbt_ms != null ? `${cwv.tbt_ms}ms` : 'N/A'}`;
+        const clsLabel = `CLS ${cwv.cls != null ? cwv.cls : 'N/A'}`;
+        const metricSummary = `${lcpLabel} • ${respLabel} • ${clsLabel}`;
+        const renderBlockingNote = (psi.seo_audits?.render_blocking_count || 0) > 0
+          ? ` (${psi.seo_audits.render_blocking_count} render-blocking resource(s) flagged)`
+          : '';
+        verified_signals = `Google PSI (${sourceLabel}, ${psi.strategy || 'mobile'}): Performance ${cats.performance ?? 'N/A'}/100 • ${metricSummary}`;
+        explanation = `Measured live via Google PageSpeed Insights (${sourceLabel}, ${psi.strategy || 'mobile'}) on ${cleanHost}: Lighthouse Performance ${cats.performance ?? 'N/A'}/100 with ${lcpLabel}, ${respLabel}, and ${clsLabel}${renderBlockingNote}.`;
+        recommendation = `Target LCP <= 2.5s, INP <= 200ms, and CLS <= 0.1 on ${cleanHost} by deferring render-blocking scripts, reserving explicit media dimensions, and applying CSS 'content-visibility: auto' to below-the-fold sections.`;
+      } else {
+        const landmarkCount = Object.values(landmarks).filter(Boolean).length;
+        const missingAlt = Number(images.without_alt) || 0;
+        score = null;
+        verified_signals = `Not Tested in Static HTML — Live CrUX / PageSpeed Insights field metrics (INP, CLS, LCP) are not measured by static HTTP crawl (Observed HTML hints: ${landmarkCount}/5 landmarks, ${missingAlt} image(s) missing alt on homepage)`;
+        explanation = `Not Tested in Static HTML on ${cleanHost}: Live Core Web Vitals (Interaction to Next Paint / INP and Cumulative Layout Shift / CLS) require real-user CrUX telemetry or a headless browser run (PageSpeed Insights). Static HTML fetch checks performance hygiene hints only and does not assign a verified CWV score.`;
+        recommendation = `Run Google PageSpeed Insights / CrUX on ${cleanHost} to measure live INP/CLS; as general HTML hygiene, defer non-critical third-party scripts and apply CSS 'content-visibility: auto' to below-the-fold sections.`;
+      }
       implementation_steps = [
         `Step 1 (Defer Non-Critical Third-Party Scripts): Add the 'defer' attribute to analytics and tag-manager <script> tags in <head> so they never block main-thread HTML parsing or INP responsiveness.`,
         `Step 2 (Enable CSS Content-Visibility Containment): Add 'content-visibility: auto; contain-intrinsic-size: auto 500px;' to below-the-fold <section> blocks in your stylesheet.`,
@@ -506,13 +585,22 @@ ${JSON.stringify(faqSchemaObj, null, 2)}
       const presentLandmarks = Object.entries(landmarks).filter(([, v]) => v).map(([k]) => `<${k}>`);
       const missingLandmarks = Object.entries(landmarks).filter(([, v]) => !v).map(([k]) => `<${k}>`);
       const landmarkCount = presentLandmarks.length;
-      score = hasCrawlIssue ? 6.2 : Math.min(9.6, 7.8 + (landmarkCount * 0.35) + (aio.has_canonical !== false ? 0.4 : -0.8));
-      verified_signals = hasCrawlIssue
-        ? `Verified Bot Probe: ${crawlIssueSummary} • Static Landmarks Exposed: ${landmarkCount}/5`
-        : `Verified DOM: HTTP 200 OK • Canonical: ${aio.has_canonical !== false ? 'Present' : 'Missing'} • Landmarks Present: ${presentLandmarks.join(', ') || 'None'} (${landmarkCount}/5)`;
-      explanation = hasCrawlIssue
-        ? `Verified on ${cleanHost}: Automated crawler probe encountered an edge firewall / bot challenge (${crawlIssueSummary}), resulting in 0/5 semantic HTML5 landmarks (<header>, <nav>, <main>, <article>, <footer>) being exposed to unauthenticated crawlers. Whitelisting verified AI search bots (OAI-SearchBot, GPTBot, ClaudeBot, PerplexityBot, Google-Extended) in your WAF/CDN and wrapping page content in HTML5 landmarks ensures full indexation.`
-        : `Verified on ${cleanHost}: Page returned HTTP 200 OK with canonical tag (${aio.has_canonical !== false ? 'present' : 'missing'}) and ${landmarkCount}/5 semantic HTML5 landmarks (Present: ${presentLandmarks.join(', ') || 'none'}; Missing in static HTML: ${missingLandmarks.join(', ') || 'none'}).`;
+      if (isPsiFallback) {
+        const sa = psi.seo_audits || {};
+        const seoPct = Number(psi.categories?.seo);
+        const baseSeo10 = Number.isFinite(seoPct) ? (seoPct / 10) : 7.2;
+        score = baseSeo10 + (sa.is_crawlable === true ? 0.3 : (sa.is_crawlable === false ? -1.8 : 0)) + (sa.has_canonical === true ? 0.3 : (sa.has_canonical === false ? -0.6 : 0)) + (sa.robots_txt_valid === false ? -0.5 : 0) + (sa.has_main_landmark === true ? 0.2 : 0) - 1.2;
+        verified_signals = `Google PSI (${psi.strategy || 'mobile'}): SEO ${psi.categories?.seo ?? 'N/A'}/100 • Crawlable: ${sa.is_crawlable === true ? 'Pass' : (sa.is_crawlable === false ? 'Blocked' : 'N/A')} • Canonical: ${sa.has_canonical === true ? 'Pass' : (sa.has_canonical === false ? 'Fail' : 'N/A')} • Robots.txt: ${sa.robots_txt_valid === true ? 'Valid' : (sa.robots_txt_valid === false ? 'Invalid' : 'N/A')} • <main>: ${sa.has_main_landmark === true ? 'Present' : 'Check'} • Direct Bot Fetch: WAF Blocked`;
+        explanation = `Observed via Google PageSpeed Insights on ${cleanHost}: Google Lighthouse rendered the page with SEO ${psi.categories?.seo ?? 'N/A'}/100 (Crawlable: ${sa.is_crawlable === true ? 'Yes' : (sa.is_crawlable === false ? 'No' : 'Unknown')}, Canonical: ${sa.has_canonical === true ? 'Pass' : 'Check'}, <main> landmark: ${sa.has_main_landmark === true ? 'Present' : 'Unconfirmed'}). However, direct unauthenticated crawler requests encountered the edge WAF, which can also restrict AI search bots (GPTBot, OAI-SearchBot, ClaudeBot, PerplexityBot) unless explicitly allowlisted.`;
+      } else {
+        score = isHardCrawlBlock ? 6.2 : Math.min(9.6, 7.8 + (landmarkCount * 0.35) + (aio.has_canonical !== false ? 0.4 : -0.8));
+        verified_signals = isHardCrawlBlock
+          ? `Verified Bot Probe: ${crawlIssueSummary} • Static Landmarks Exposed: ${landmarkCount}/5`
+          : `Verified DOM: HTTP 200 OK • Canonical: ${aio.has_canonical !== false ? 'Present' : 'Missing'} • Landmarks Present: ${presentLandmarks.join(', ') || 'None'} (${landmarkCount}/5)`;
+        explanation = isHardCrawlBlock
+          ? `Verified on ${cleanHost}: Automated crawler probe encountered an edge firewall / bot challenge (${crawlIssueSummary}), resulting in 0/5 semantic HTML5 landmarks (<header>, <nav>, <main>, <article>, <footer>) being exposed to unauthenticated crawlers. Whitelisting verified AI search bots (OAI-SearchBot, GPTBot, ClaudeBot, PerplexityBot, Google-Extended) in your WAF/CDN and wrapping page content in HTML5 landmarks ensures full indexation.`
+          : `Verified on ${cleanHost}: Page returned HTTP 200 OK with canonical tag (${aio.has_canonical !== false ? 'present' : 'missing'}) and ${landmarkCount}/5 semantic HTML5 landmarks (Present: ${presentLandmarks.join(', ') || 'none'}; Missing in static HTML: ${missingLandmarks.join(', ') || 'none'}).`;
+      }
       recommendation = `Wrap primary page regions in semantic <header>, <nav>, <main>, and <footer> HTML5 landmarks and explicitly allow verified AI search bots in /robots.txt and CDN WAF rules.`;
       implementation_steps = [
         `Step 1 (Wrap Page Regions in Semantic HTML5 Landmarks): Ensure your server-rendered HTML wraps core sections in <header>, <nav>, <main id="main-content">, and <footer> so AI parsers isolate primary content immediately.`,
@@ -558,9 +646,19 @@ Sitemap: ${baseOrigin}/sitemap.xml
       const descAnchors = Number(aio.descriptive_anchor_count) || 0;
       const genAnchors = Number(aio.generic_anchor_count) || 0;
       const isSpa = !!aio.is_spa;
-      score = 7.2 + (hasBreadcrumb ? 1.1 : 0) + (intLinks >= 10 ? 0.7 : (intLinks >= 4 ? 0.3 : 0)) + (landmarks.nav ? 0.4 : 0);
-      verified_signals = `Verified DOM: ${intLinks} static internal <a> link(s) (${descAnchors} descriptive, ${genAnchors} generic) • <nav> Landmark: ${landmarks.nav ? 'Present' : 'Missing'} • BreadcrumbList Schema: ${hasBreadcrumb ? 'Present' : 'Missing'}${isSpa ? ' • SPA Client Root Detected' : ''}`;
-      if (hasCrawlIssue) {
+      if (isPsiFallback) {
+        const sa = psi.seo_audits || {};
+        const seoPct = Number(psi.categories?.seo);
+        score = 6.4 + (sa.crawlable_anchors_ok === true ? 0.8 : (sa.crawlable_anchors_ok === false ? -1.0 : 0)) + (sa.descriptive_link_text_ok === true ? 0.6 : (sa.descriptive_link_text_ok === false ? -0.6 : 0)) + (Number.isFinite(seoPct) && seoPct >= 85 ? 0.4 : 0) - Math.min(0.8, (sa.generic_link_count || 0) * 0.15);
+        verified_signals = `Google PSI Rendered Audit: Crawlable Anchors: ${sa.crawlable_anchors_ok === true ? 'Pass' : (sa.crawlable_anchors_ok === false ? 'Fail' : 'N/A')} • Descriptive Link Text: ${sa.descriptive_link_text_ok === true ? 'Pass' : (sa.descriptive_link_text_ok === false ? 'Fail' : 'N/A')} • Non-Descriptive Links: ${sa.generic_link_count ?? 0} • Static HTML Links Uninspected (WAF)`;
+        explanation = `Observed via Google PageSpeed Insights rendered DOM audit on ${cleanHost}: Lighthouse evaluated crawlable anchors (${sa.crawlable_anchors_ok === true ? 'pass' : (sa.crawlable_anchors_ok === false ? 'issues found' : 'N/A')}) and link text clarity (${sa.descriptive_link_text_ok === true ? 'pass' : `${sa.generic_link_count || 0} non-descriptive link(s) flagged`}). Direct static HTML <nav> and BreadcrumbList JSON-LD inspection was blocked by edge WAF; ensure crawlable <nav> links and BreadcrumbList schema are served in initial HTML.`;
+      } else {
+        score = 7.2 + (hasBreadcrumb ? 1.1 : 0) + (intLinks >= 10 ? 0.7 : (intLinks >= 4 ? 0.3 : 0)) + (landmarks.nav ? 0.4 : 0);
+        verified_signals = `Verified DOM: ${intLinks} static internal <a> link(s) (${descAnchors} descriptive, ${genAnchors} generic) • <nav> Landmark: ${landmarks.nav ? 'Present' : 'Missing'} • BreadcrumbList Schema: ${hasBreadcrumb ? 'Present' : 'Missing'}${isSpa ? ' • SPA Client Root Detected' : ''}`;
+      }
+      if (isPsiFallback) {
+        // Explanation already populated by Google PSI rendered link audit above
+      } else if (isHardCrawlBlock) {
         explanation = `Verified Live DOM Audit on ${cleanHost}: Because unauthenticated crawler requests received a bot challenge (${crawlIssueSummary}), 0 static internal <a href> links, no <nav> landmark, and no BreadcrumbList JSON-LD schema were exposed. Exposing a server-rendered <nav> hub-and-spoke block with entity-rich anchor text plus BreadcrumbList JSON-LD ensures AI crawlers discover and pass citation authority to ${displayBrand}'s core pages.`;
       } else if (intLinks === 0 && isSpa) {
         explanation = `Verified Live DOM Audit on ${cleanHost}: Detected 0 static HTML internal <a href> links in the initial server response (client-rendered SPA root detected), ${landmarks.nav ? 'a <nav> landmark' : 'no static <nav> landmark'}, and ${hasBreadcrumb ? 'BreadcrumbList schema' : 'no BreadcrumbList JSON-LD schema'}. Because AI crawlers (GPTBot, ClaudeBot, PerplexityBot) parse initial HTML without executing client-side JavaScript menus, your core pages receive zero internal link equity unless linked via static HTML <nav> anchors and BreadcrumbList schema.`;
@@ -620,9 +718,16 @@ ${discoveredSamples.slice(0, 4).map((s, idx) => `    {
       const hasH1 = h1Count >= 1;
       const singleH1 = h1Count === 1;
       const knowsCount = eg.knows_about?.length || 0;
-      score = 7.0 + (hasH1 ? 0.8 : -0.8) + (singleH1 ? 0.5 : 0) + (knowsCount > 0 ? 0.9 : 0) + (h2Count >= 3 ? 0.4 : 0);
-      verified_signals = `Verified DOM: H1: ${h1Count}${aio.h1_text ? ` ("${aio.h1_text.slice(0, 45)}...")` : ''} • H2: ${h2Count} • H3: ${h3Count} • knowsAbout Topics: ${knowsCount}`;
-      explanation = `Verified on ${cleanHost}: Detected ${h1Count} H1, ${h2Count} H2, and ${h3Count} H3 heading(s) in initial HTML, and ${knowsCount} explicit 'knowsAbout' topic vector(s) in JSON-LD schema. Aligning a single semantic <h1> and declaring ${displayBrand}'s core industry entities in 'knowsAbout' anchors your topical authority in LLM vector embeddings.`;
+      if (isPsiFallback) {
+        const sa = psi.seo_audits || {};
+        score = 6.2 + (sa.has_document_title === true ? 0.7 : 0) + (sa.heading_order_ok === true ? 0.7 : (sa.heading_order_ok === false ? -0.5 : 0)) + ((psi.categories?.seo ?? 0) >= 85 ? 0.5 : 0) + (knowsCount > 0 ? 0.6 : 0);
+        verified_signals = `Google PSI Rendered Audit: Document Title: ${sa.has_document_title === true ? 'Pass' : 'Check'} • Heading Order: ${sa.heading_order_ok === true ? 'Pass' : (sa.heading_order_ok === false ? 'Fail' : 'N/A')} • Lighthouse SEO: ${psi.categories?.seo ?? 'N/A'}/100 • knowsAbout Uninspected (WAF)`;
+        explanation = `Observed via Google PageSpeed Insights on ${cleanHost}: Lighthouse verified document title (${sa.has_document_title === true ? 'pass' : 'check needed'}) and heading order (${sa.heading_order_ok === true ? 'pass' : (sa.heading_order_ok === false ? 'hierarchy issues flagged' : 'N/A')}) with SEO score ${psi.categories?.seo ?? 'N/A'}/100. Static JSON-LD 'knowsAbout' declarations could not be inspected behind the WAF; align semantic <h1>–<h3> headings and declare core topics in Schema.org JSON-LD.`;
+      } else {
+        score = 7.0 + (hasH1 ? 0.8 : -0.8) + (singleH1 ? 0.5 : 0) + (knowsCount > 0 ? 0.9 : 0) + (h2Count >= 3 ? 0.4 : 0);
+        verified_signals = `Verified DOM: H1: ${h1Count}${aio.h1_text ? ` ("${aio.h1_text.slice(0, 45)}...")` : ''} • H2: ${h2Count} • H3: ${h3Count} • knowsAbout Topics: ${knowsCount}`;
+        explanation = `Verified on ${cleanHost}: Detected ${h1Count} H1, ${h2Count} H2, and ${h3Count} H3 heading(s) in initial HTML, and ${knowsCount} explicit 'knowsAbout' topic vector(s) in JSON-LD schema. Aligning a single semantic <h1> and declaring ${displayBrand}'s core industry entities in 'knowsAbout' anchors your topical authority in LLM vector embeddings.`;
+      }
       recommendation = `Maintain a single semantic <h1> pairing ${displayBrand} with its primary industry category, and declare 5–6 core domain topics in your ${safeSchemaType} 'knowsAbout' JSON-LD.`;
       implementation_steps = [
         `Step 1 (Keep Exactly One <h1> Tag): Ensure your page has a single <h1> heading that includes both "${displayBrand}" and your primary industry category.`,
@@ -651,13 +756,22 @@ ${discoveredSamples.slice(0, 4).map((s, idx) => `    {
       break;
     }
     case 'mobile_usability': {
-      const hasViewport = aio.has_viewport !== false;
-      const withAlt = Number(images.with_alt) || 0;
-      const withoutAlt = Number(images.without_alt) || 0;
-      const altRatio = (withAlt + withoutAlt) > 0 ? withAlt / (withAlt + withoutAlt) : 0.85;
-      score = 7.8 + (hasViewport ? 0.9 : -1.5) + (altRatio >= 0.8 ? 0.6 : -0.3);
-      verified_signals = `Verified DOM: Viewport Meta: ${hasViewport ? 'Active' : 'Missing'} • Images with Alt: ${withAlt} • Images Missing Alt: ${withoutAlt}`;
-      explanation = `Verified on ${cleanHost}: Responsive viewport meta tag is ${hasViewport ? 'active' : 'missing'}, with ${withAlt} accessible alt-tagged image(s) and ${withoutAlt} image(s) missing alt attributes.`;
+      if (isPsiFallback) {
+        const sa = psi.seo_audits || {};
+        const a11yPct = Number(psi.categories?.accessibility);
+        const clsVal = psi.core_web_vitals?.cls;
+        score = 6.0 + (Number.isFinite(a11yPct) ? (a11yPct / 100) * 2.2 : 1.3) + (sa.has_viewport === true ? 0.7 : (sa.has_viewport === false ? -1.5 : 0)) - Math.min(1.0, (sa.missing_alt_count || 0) * 0.12) - Math.min(0.6, (sa.unsized_images_count || 0) * 0.12) + (typeof clsVal === 'number' && clsVal <= 0.1 ? 0.4 : (typeof clsVal === 'number' && clsVal > 0.25 ? -0.6 : 0));
+        verified_signals = `Google PSI (${psi.strategy || 'mobile'}): Accessibility ${psi.categories?.accessibility ?? 'N/A'}/100 • Viewport: ${sa.has_viewport === true ? 'Pass' : (sa.has_viewport === false ? 'Missing' : 'N/A')} • Missing Image Alt: ${sa.missing_alt_count ?? 0} • Unsized Images: ${sa.unsized_images_count ?? 0} • CLS: ${clsVal ?? 'N/A'}`;
+        explanation = `Measured via Google PageSpeed Insights (${psi.strategy || 'mobile'}) on ${cleanHost}: Lighthouse Accessibility scored ${psi.categories?.accessibility ?? 'N/A'}/100, mobile viewport is ${sa.has_viewport === true ? 'configured' : 'missing/unconfirmed'}, CLS is ${clsVal ?? 'N/A'}, with ${sa.missing_alt_count ?? 0} image(s) missing alt attributes and ${sa.unsized_images_count ?? 0} unsized image(s).`;
+      } else {
+        const hasViewport = aio.has_viewport !== false;
+        const withAlt = Number(images.with_alt) || 0;
+        const withoutAlt = Number(images.without_alt) || 0;
+        const altRatio = (withAlt + withoutAlt) > 0 ? withAlt / (withAlt + withoutAlt) : 0.85;
+        score = 7.8 + (hasViewport ? 0.9 : -1.5) + (altRatio >= 0.8 ? 0.6 : -0.3);
+        verified_signals = `Verified DOM: Viewport Meta: ${hasViewport ? 'Active' : 'Missing'} • Images with Alt: ${withAlt} • Images Missing Alt: ${withoutAlt}`;
+        explanation = `Verified on ${cleanHost}: Responsive viewport meta tag is ${hasViewport ? 'active' : 'missing'}, with ${withAlt} accessible alt-tagged image(s) and ${withoutAlt} image(s) missing alt attributes.`;
+      }
       recommendation = `Ensure all <img> tags include descriptive entity-rich alt attributes and explicit width/height dimensions to guarantee zero layout shift.`;
       implementation_steps = [
         `Step 1 (Verify Viewport Meta Tag): Confirm <meta name="viewport" content="width=device-width, initial-scale=1.0" /> is inside <head>.`,
@@ -685,11 +799,18 @@ ${discoveredSamples.slice(0, 4).map((s, idx) => `    {
       const hasOrg = !!eg.has_organization_schema;
       const hasFaq = schemas.some(s => s.toLowerCase().includes('faq'));
       const hasWebSite = schemas.some(s => s.toLowerCase().includes('website'));
-      score = 6.4 + Math.min(2.0, schemaCount * 0.6) + (hasOrg ? 0.8 : 0) + (hasFaq ? 0.6 : 0);
-      verified_signals = `Verified DOM: ${schemaCount} Schema Type(s) (${schemas.join(', ') || 'None'}) • ${safeSchemaType}: ${hasOrg ? 'Present' : 'Missing'} • FAQPage: ${hasFaq ? 'Present' : 'Missing'} • WebSite: ${hasWebSite ? 'Present' : 'Missing'}`;
-      explanation = schemaCount > 0
-        ? `Verified on ${cleanHost}: Detected ${schemaCount} JSON-LD schema type(s) in initial HTML (${schemas.join(', ')}). ${!hasWebSite ? 'Adding WebSite and BreadcrumbList nodes to your @graph completes full entity graph coverage.' : 'Core structured data schemas are active.'}`
-        : `Verified on ${cleanHost}: 0 JSON-LD structured data schemas were detected in the initial HTML payload, limiting rich result eligibility and AI entity disambiguation.`;
+      if (isPsiFallback) {
+        const seoPct = Number(psi.categories?.seo);
+        score = 5.5 + (Number.isFinite(seoPct) ? (seoPct / 100) * 1.2 : 0.7) + (eg.wikidata_url ? 0.5 : 0);
+        verified_signals = `Google PSI Fallback: Lighthouse SEO ${psi.categories?.seo ?? 'N/A'}/100 (${psi.seo_audits?.dom_size_elements ?? 'N/A'} DOM elements) • Raw JSON-LD Uninspected (Edge WAF Blocked Direct Crawler)`;
+        explanation = `Observed via Google PageSpeed Insights fallback on ${cleanHost}: Google Lighthouse verified rendered page health (SEO ${psi.categories?.seo ?? 'N/A'}/100, ${psi.seo_audits?.dom_size_elements ?? 'N/A'} DOM elements), while raw JSON-LD <script> tags were unreachable to direct automated crawlers due to edge WAF. Deploying a unified ${safeSchemaType}, WebSite, and BreadcrumbList @graph visible to verified AI search bots strengthens entity disambiguation.`;
+      } else {
+        score = 6.4 + Math.min(2.0, schemaCount * 0.6) + (hasOrg ? 0.8 : 0) + (hasFaq ? 0.6 : 0);
+        verified_signals = `Verified DOM: ${schemaCount} Schema Type(s) (${schemas.join(', ') || 'None'}) • ${safeSchemaType}: ${hasOrg ? 'Present' : 'Missing'} • FAQPage: ${hasFaq ? 'Present' : 'Missing'} • WebSite: ${hasWebSite ? 'Present' : 'Missing'}`;
+        explanation = schemaCount > 0
+          ? `Verified on ${cleanHost}: Detected ${schemaCount} JSON-LD schema type(s) in initial HTML (${schemas.join(', ')}). ${!hasWebSite ? 'Adding WebSite and BreadcrumbList nodes to your @graph completes full entity graph coverage.' : 'Core structured data schemas are active.'}`
+          : `Verified on ${cleanHost}: 0 JSON-LD structured data schemas were detected in the initial HTML payload, limiting rich result eligibility and AI entity disambiguation.`;
+      }
       recommendation = `Deploy a unified JSON-LD @graph in <head> combining ${safeSchemaType}, WebSite, and BreadcrumbList schemas for ${displayBrand}.`;
       implementation_steps = [
         `Step 1 (Open Your <head> Template): Locate the <head> section of ${cleanHost} (without removing any existing valid schemas).`,
@@ -740,7 +861,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
     }
   }
 
-  if (paramDef.id === 'core_web_vitals') {
+  if (paramDef.id === 'core_web_vitals' && !psi?.core_web_vitals) {
     return {
       id: paramDef.id,
       name: paramDef.name,
@@ -758,13 +879,15 @@ ${JSON.stringify(unifiedGraph, null, 2)}
     };
   }
 
-  const clampedScore = Math.round(Math.min(9.8, Math.max(4.5, score)) * 10) / 10;
+  const minFloor = paramDef.id === 'core_web_vitals' && psi?.core_web_vitals ? 2.0 : 4.5;
+  const clampedScore = Math.round(Math.min(9.8, Math.max(minFloor, score)) * 10) / 10;
   return {
     id: paramDef.id,
     name: paramDef.name,
     short_name: paramDef.shortName,
     score: clampedScore,
     measured: true,
+    ...(paramDef.id === 'core_web_vitals' && psi?.core_web_vitals ? { measurement_source: 'google_pagespeed_insights' } : {}),
     status: clampedScore >= 8 ? 'good' : clampedScore >= 6 ? 'warning' : 'critical',
     explanation,
     recommendation,
@@ -799,6 +922,30 @@ export function normalizeGoogleAuditResult(rawAudit, url, companyName, liveSigna
   const normalizedParameters = CANONICAL_GOOGLE_PARAMETERS.map((def, idx) => {
     const fallbackParam = computeSignalBasedGoogleParameter(def, idx, url, companyName, liveSignals, crawlingIssues);
     if (def.id === 'core_web_vitals') {
+      if (fallbackParam.measured === true && typeof fallbackParam.score === 'number') {
+        return {
+          id: def.id,
+          name: def.name,
+          short_name: def.shortName,
+          score: fallbackParam.score,
+          measured: true,
+          measurement_source: 'google_pagespeed_insights',
+          engine_scores: {
+            gemini: null,
+            openai: null,
+            claude: null,
+            copilot: fallbackParam.score
+          },
+          status: fallbackParam.status,
+          explanation: fallbackParam.explanation,
+          recommendation: fallbackParam.recommendation,
+          remedy_title: fallbackParam.remedy_title,
+          verified_signals: fallbackParam.verified_signals,
+          implementation_steps: fallbackParam.implementation_steps,
+          example_snippet: fallbackParam.example_snippet,
+          reference_links: fallbackParam.reference_links || []
+        };
+      }
       return {
         id: def.id,
         name: def.name,
@@ -868,7 +1015,8 @@ export function normalizeGoogleAuditResult(rawAudit, url, companyName, liveSigna
       const lowerExp = rawExp.toLowerCase();
       const contradictsFaq = hasFaqSchema && (lowerExp.includes('no faq') || lowerExp.includes('missing faq') || lowerExp.includes('lacks faq'));
       const contradictsOrg = hasOrgSchema && (lowerExp.includes('no organization') || lowerExp.includes('missing organization') || lowerExp.includes('lacks organization'));
-      if (!contradictsFaq && !contradictsOrg && def.id !== 'internal_architecture' && rawExp !== fallbackParam.explanation && !fallbackParam.explanation.includes(rawExp.slice(0, 45))) {
+      const contradictsPsi = Boolean(liveSignals?.psi_telemetry) && /\b(?:0\s+(?:h1|headings|internal links|words)|empty page|returned 0 words)\b/i.test(lowerExp);
+      if (!contradictsFaq && !contradictsOrg && !contradictsPsi && def.id !== 'internal_architecture' && rawExp !== fallbackParam.explanation && !fallbackParam.explanation.includes(rawExp.slice(0, 45))) {
         verifiedExplanation = `${fallbackParam.explanation} ${rawExp}`;
       }
     }
@@ -1063,7 +1211,7 @@ export async function runGeminiGeoAudit(url, companyName, crawlingIssues = [], l
   - Semantic Landmarks: ${JSON.stringify(liveSignals.landmarks || {})}
   - Images (Accessibility): ${JSON.stringify(liveSignals.images || {})}
   - Site-Wide Crawl Summary: ${JSON.stringify(liveSignals.site_crawl_summary || { pages_audited: 1 })}
-  - Robots.txt AI Crawler Policy: ${JSON.stringify(liveSignals.robots_policy || { found: false })}
+  - Robots.txt AI Crawler Policy: ${JSON.stringify(liveSignals.robots_policy || { found: false })}${formatPsiPromptBlock(liveSignals)}
   - Page Content Snippet: ${liveSignals.content_snippet ? liveSignals.content_snippet.substring(0, 1000) : ''}...
 
   CRITICAL SCHEMA ONTOLOGY & ENTITY GROUNDING RULES:
@@ -1125,7 +1273,7 @@ export async function runGeminiGoogleAudit(url, companyName, liveSignals = {}, c
   - AIO Structural Signals: ${JSON.stringify(liveSignals.aio_signals || {})}
   - Site-Wide Crawl Summary: ${JSON.stringify(liveSignals.site_crawl_summary || { pages_audited: 1 })}
   - Robots.txt AI Policy: ${JSON.stringify(liveSignals.robots_policy || { found: false })}
-  - Sitemap Discovery: ${JSON.stringify(liveSignals.sitemap_discovery || { found: false })}
+  - Sitemap Discovery: ${JSON.stringify(liveSignals.sitemap_discovery || { found: false })}${formatPsiPromptBlock(liveSignals)}
   - Page Content Snippet: ${liveSignals.content_snippet ? liveSignals.content_snippet.substring(0, 600) : ''}...
 
   SCORING CALIBRATION RULES (DO NOT COLLAPSE ALL PARAMETERS TO ONE FLOOR SCORE):

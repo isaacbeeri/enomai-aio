@@ -114,12 +114,31 @@ async function runSimulatedEngineAudit(engineName, url, companyName, crawlingIss
   const thinContentPen = wordCount < 50 ? 2.6 : (wordCount < 150 ? 1.4 : (wordCount < 300 ? 0.5 : 0));
   const contentBonus = wordCount >= 800 ? 0.8 : (wordCount >= 300 ? 0.3 : 0);
 
-  // Dynamic signal-grounded baseline traits (scale 1 to 10, calibrated across thin vs authority sites)
-  let baseTech = Math.max(2.5, Math.min(9.6, 6.8 - crawlPen - (thinContentPen * 0.4) + (hasLandmarks ? 0.9 : 0) + (schemaCount > 0 ? 1.0 : 0)));
-  let baseContent = Math.max(2.0, Math.min(9.6, 6.2 - thinContentPen + contentBonus + (hasH1 ? 0.7 : -0.5) + (hasH2 ? 0.6 : -0.3) + (liveSignals?.content_snippet ? 0.5 : -0.8)));
-  let baseSemantic = Math.max(2.0, Math.min(9.6, 5.6 - (thinContentPen * 0.6) + Math.min(1.8, schemaCount * 0.45) + (entityScore * 0.18)));
-  let baseTopical = Math.max(2.0, Math.min(9.6, 4.8 - (thinContentPen * 0.5) + (entityScore * 0.32) + (hasWikidata ? 0.8 : 0)));
-  let baseBrand = Math.max(2.0, Math.min(9.6, 4.2 - (thinContentPen * 0.3) + (entityScore * 0.35) + (hasWikipedia ? 0.8 : 0) + (hasWikidata ? 0.5 : 0)));
+  // Dynamic signal-grounded baseline traits (scale 1 to 10, calibrated across thin, PSI-fallback, and authority sites)
+  const psi = liveSignals?.psi_telemetry || null;
+  let baseTech;
+  let baseContent;
+  let baseSemantic;
+  let baseTopical;
+  let baseBrand;
+
+  if (psi && typeof psi === 'object') {
+    const seoScore10 = psi.categories?.seo != null ? (Number(psi.categories.seo) / 10) : 7.0;
+    const a11yScore10 = psi.categories?.accessibility != null ? (Number(psi.categories.accessibility) / 10) : 7.0;
+    const sa = psi.seo_audits || {};
+    const passageCount = Array.isArray(liveSignals?.passages) ? liveSignals.passages.length : 0;
+    baseTech = Math.max(2.5, Math.min(9.6, (seoScore10 * 0.6 + a11yScore10 * 0.4) - 1.0 + (sa.is_crawlable === true ? 0.3 : (sa.is_crawlable === false ? -1.4 : 0)) + (sa.has_canonical === true ? 0.3 : 0)));
+    baseContent = Math.max(2.5, Math.min(9.6, (seoScore10 * 0.72) + (sa.has_document_title === true ? 0.4 : 0) + (sa.has_meta_description === true ? 0.4 : 0) + (sa.heading_order_ok === true ? 0.4 : 0) + (passageCount >= 3 ? 0.4 : 0) - Math.min(0.6, (sa.missing_alt_count || 0) * 0.08)));
+    baseSemantic = Math.max(2.5, Math.min(9.6, 5.2 + (entityScore * 0.22) + (sa.has_main_landmark === true ? 0.5 : 0) + (sa.heading_order_ok === true ? 0.4 : 0) + (seoScore10 >= 8 ? 0.5 : 0)));
+    baseTopical = Math.max(2.5, Math.min(9.6, 4.8 + (entityScore * 0.32) + (hasWikidata ? 0.8 : 0) + (passageCount >= 3 ? 0.4 : 0)));
+    baseBrand = Math.max(2.5, Math.min(9.6, 4.4 + (entityScore * 0.34) + (hasWikipedia ? 0.8 : 0) + (hasWikidata ? 0.5 : 0)));
+  } else {
+    baseTech = Math.max(2.5, Math.min(9.6, 6.8 - crawlPen - (thinContentPen * 0.4) + (hasLandmarks ? 0.9 : 0) + (schemaCount > 0 ? 1.0 : 0)));
+    baseContent = Math.max(2.0, Math.min(9.6, 6.2 - thinContentPen + contentBonus + (hasH1 ? 0.7 : -0.5) + (hasH2 ? 0.6 : -0.3) + (liveSignals?.content_snippet ? 0.5 : -0.8)));
+    baseSemantic = Math.max(2.0, Math.min(9.6, 5.6 - (thinContentPen * 0.6) + Math.min(1.8, schemaCount * 0.45) + (entityScore * 0.18)));
+    baseTopical = Math.max(2.0, Math.min(9.6, 4.8 - (thinContentPen * 0.5) + (entityScore * 0.32) + (hasWikidata ? 0.8 : 0)));
+    baseBrand = Math.max(2.0, Math.min(9.6, 4.2 - (thinContentPen * 0.3) + (entityScore * 0.35) + (hasWikipedia ? 0.8 : 0) + (hasWikidata ? 0.5 : 0)));
+  }
 
   // Deterministic DOM-signal benchmark with zero synthetic engine offsets
   const baseGoogleAudit = normalizeGoogleAuditResult(null, url, companyName, liveSignals, crawlingIssues);
@@ -783,6 +802,11 @@ const INSUFFICIENT_DATA_GUIDANCE = [
   'Publish public Schema.org JSON-LD entity metadata and a clean /llms.txt endpoint outside authenticated routes.'
 ];
 
+const isAuditCrawlBlocked = (meta) => Boolean(
+  meta?.crawl_blocked ||
+  (meta?.is_bot_protected && !meta?.verified_dom_extracted && !meta?.verified_psi_extracted && meta?.crawl_status !== 'psi_fallback')
+);
+
 const inFlightJourneyRuns = new Map();
 const journeyJobs = new Map();
 const journeyJobsByFlightKey = new Map();
@@ -960,7 +984,7 @@ router.post('/public/journey-audit', async (req, res) => {
   try {
     let meta;
     try {
-      meta = await scrapeWebsiteMeta(url);
+      meta = await scrapeWebsiteMeta(url, { deadlineMs: 20000, psiTimeoutMs: 32000 });
     } catch (e) {
       meta = {
         is_unreachable: true,
@@ -982,7 +1006,7 @@ router.post('/public/journey-audit', async (req, res) => {
       });
     }
 
-    if (meta.crawl_blocked || (meta.is_bot_protected && !meta.verified_dom_extracted)) {
+    if (isAuditCrawlBlocked(meta)) {
       const domain = extractDomain(url);
       return res.json({
         url,
@@ -1068,6 +1092,10 @@ router.post('/public/journey-audit', async (req, res) => {
       company_name: companyName,
       logo_url: logoUrl,
       website_url: url,
+      crawl_status: meta.crawl_status === 'psi_fallback' ? 'psi_fallback' : 'completed',
+      crawl_fallback_used: Boolean(meta.crawl_fallback_used),
+      crawl_fallback_source: meta.crawl_fallback_source || null,
+      psi_telemetry: meta.live_signals?.psi_telemetry || null,
       geo_overall_score: overallScore,
       geo_traits: traits,
       google_overall_score: publicGoogleAudit.overall_google_score,
@@ -1075,7 +1103,9 @@ router.post('/public/journey-audit', async (req, res) => {
       primary_color: meta.primary_color || null,
       meta: {
         title: meta.title,
-        description: meta.description
+        description: meta.description,
+        verified_psi_extracted: Boolean(meta.verified_psi_extracted),
+        direct_crawl_block_reason: meta.direct_crawl_block_reason || null,
       }
     });
 
@@ -1085,9 +1115,10 @@ router.post('/public/journey-audit', async (req, res) => {
 });
 
 function isLegacyBlockedOrUnusableShowcase(row, traits, meta, companyName) {
+  const isPsiRow = row?.crawl_status === 'psi_fallback' || meta?.verified_psi_extracted === true;
   if (row?.crawl_status === 'blocked' || row?.crawl_status === 'insufficient_data') return true;
-  if (meta?.crawl_blocked || meta?.crawl_insufficient || meta?.is_bot_protected || meta?.is_unreachable) return true;
-  if (meta && meta.verified_dom_extracted === false) return true;
+  if (meta?.crawl_blocked || meta?.crawl_insufficient || meta?.is_unreachable) return true;
+  if (!isPsiRow && (meta?.is_bot_protected || (meta && meta.verified_dom_extracted === false))) return true;
 
   const cleanName = String(companyName || '').trim();
   if (/^(redirecting\.{0,3}|just a moment\.{0,3}|access denied|attention required!?|403\b.*|404\b.*|cloudflare.*)$/i.test(cleanName)) {
@@ -1282,10 +1313,10 @@ async function executeJourneyAuditJob({ user, url, forceRefresh = false, idempot
     let tokenDeducted = false;
     try {
       onProgress?.('Crawling site HTML, sitemaps & subpages...', 'Scraper');
-      // 1. Scrape & Crawl Site HTML (0 tokens charged until DOM inspection succeeds)
+      // 1. Scrape & Crawl Site HTML (0 tokens charged until DOM or PSI inspection succeeds)
       let meta;
       try {
-        meta = await scrapeWebsiteMeta(url, { deadlineMs: 28000 });
+        meta = await scrapeWebsiteMeta(url, { deadlineMs: 28000, psiTimeoutMs: 38000, onProgress });
       } catch (e) {
         meta = {
           is_unreachable: true,
@@ -1313,7 +1344,7 @@ async function executeJourneyAuditJob({ user, url, forceRefresh = false, idempot
       }
 
       // F1 Gate (WAF / Bot Protection): 0 tokens charged, zero synthetic scores
-      if (meta.crawl_blocked || (meta.is_bot_protected && !meta.verified_dom_extracted)) {
+      if (isAuditCrawlBlocked(meta)) {
         const domain = extractDomain(url);
         const blockReason = meta.crawl_block_reason || meta.crawling_issues?.[0] || 'Target firewall / WAF blocked automated inspection.';
         const blockedMeta = { ...meta, crawl_blocked: true, crawl_status: 'blocked', tokens_charged: 0 };
@@ -1678,6 +1709,8 @@ async function executeJourneyAuditJob({ user, url, forceRefresh = false, idempot
       const aioScore = Number(googleAudit.aio_readiness_score) || Math.round(googleAudit.overall_google_score * 0.94);
       const infoGainScore = Number(googleAudit.information_gain_score) || Math.round(googleAudit.overall_google_score * 0.91);
 
+      const finalCrawlStatus = meta.crawl_status === 'psi_fallback' ? 'psi_fallback' : 'completed';
+
       // 6. Save verified telemetry & scores to database
       const histInsert = await dbRun(
         `INSERT INTO analysis_history
@@ -1703,7 +1736,7 @@ async function executeJourneyAuditJob({ user, url, forceRefresh = false, idempot
             evidence_summary: evidenceResult?.evidence_summary || null,
           }),
           JSON.stringify(engineTelemetry),
-          'completed'
+          finalCrawlStatus
         ]
       );
 
@@ -1740,7 +1773,9 @@ async function executeJourneyAuditJob({ user, url, forceRefresh = false, idempot
           tokens_charged: tokensCharged,
           crawl_blocked: false,
           crawl_insufficient: false,
-          crawl_status: 'completed',
+          crawl_status: finalCrawlStatus,
+          crawl_fallback_used: Boolean(meta.crawl_fallback_used),
+          crawl_fallback_source: meta.crawl_fallback_source || null,
           meta,
           company_name: meta.company_name,
           geo_traits: finalTraits,
@@ -2435,8 +2470,9 @@ router.get('/journey/history', authenticateUser, async (req, res) => {
       const engineTelemetry = safeJsonParse(j.telemetry_json, null);
       const rawGoogleParams = safeJsonParse(j.google_parameters, []);
       const parsedMeta = safeJsonParse(j.meta_json, null);
-      const isBlocked = j.crawl_status === 'blocked' || Boolean(parsedMeta?.crawl_blocked) || Boolean((parsedMeta?.is_bot_protected || parsedMeta?.is_unreachable) && parsedMeta?.verified_dom_extracted === false);
-      const isInsufficient = !isBlocked && (j.crawl_status === 'insufficient_data' || Boolean(parsedMeta?.crawl_insufficient));
+      const isPsiFallback = j.crawl_status === 'psi_fallback' || Boolean(parsedMeta?.verified_psi_extracted);
+      const isBlocked = !isPsiFallback && (j.crawl_status === 'blocked' || Boolean(parsedMeta?.crawl_blocked) || Boolean((parsedMeta?.is_bot_protected || parsedMeta?.is_unreachable) && parsedMeta?.verified_dom_extracted === false));
+      const isInsufficient = !isBlocked && !isPsiFallback && (j.crawl_status === 'insufficient_data' || Boolean(parsedMeta?.crawl_insufficient));
       const isUnscored = isBlocked || isInsufficient;
 
       let resolvedParams = Array.isArray(rawGoogleParams) ? rawGoogleParams : [];
@@ -2474,9 +2510,11 @@ router.get('/journey/history', authenticateUser, async (req, res) => {
         company_name: j.company_name,
         logo_url: j.logo_url,
         analysis_date: j.analysis_date,
-        crawl_status: isBlocked ? 'blocked' : (isInsufficient ? 'insufficient_data' : (j.crawl_status || 'completed')),
+        crawl_status: isBlocked ? 'blocked' : (isInsufficient ? 'insufficient_data' : (isPsiFallback ? 'psi_fallback' : (j.crawl_status || 'completed'))),
         crawl_blocked: isBlocked,
         crawl_insufficient: isInsufficient,
+        crawl_fallback_used: isPsiFallback,
+        crawl_fallback_source: parsedMeta?.crawl_fallback_source || (isPsiFallback ? 'google_pagespeed_insights' : null),
         crawl_insufficient_reason: isInsufficient ? (parsedMeta?.crawl_insufficient_reason || null) : null,
         crawl_metrics: parsedMeta?.crawl_metrics || null,
         meta: parsedMeta,
@@ -2625,7 +2663,7 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
         }
         let meta;
         try {
-          meta = await scrapeWebsiteMeta(url);
+          meta = await scrapeWebsiteMeta(url, { enablePsiFallback: false });
         } catch (e) {
           meta = {
             is_unreachable: true,
@@ -4363,7 +4401,7 @@ router.post('/auth/linkedin/test-publish', authenticateUser, verifyAdmin, async 
       console.log('[PUBLISH LINKEDIN] Scraping metadata for rich URL preview:', url);
       let meta;
       try {
-        meta = await scrapeWebsiteMeta(url);
+        meta = await scrapeWebsiteMeta(url, { enablePsiFallback: false });
       } catch (e) {
         meta = { is_unreachable: true, company_name: extractDomain(url) };
       }
@@ -4539,7 +4577,7 @@ router.post('/brand-safety/suggest', authenticateUser, async (req, res) => {
   if (!url) return res.status(400).json({ error: 'URL is required' });
 
   try {
-    const meta = await scrapeWebsiteMeta(url);
+    const meta = await scrapeWebsiteMeta(url, { enablePsiFallback: false });
     if (meta.is_unreachable) {
       return res.status(400).json({
         error: meta.unreachable_message || `The website "${extractDomain(url)}" does not exist or could not be reached.`,
@@ -4591,7 +4629,7 @@ router.post('/brand-safety/run', authenticateUser, async (req, res) => {
   if (!url || !facts || !Array.isArray(facts)) return res.status(400).json({ error: 'URL and facts array are required' });
 
   try {
-    const meta = (clientMeta && clientMeta.company_name && !clientMeta.is_unreachable) ? clientMeta : await scrapeWebsiteMeta(url);
+    const meta = (clientMeta && clientMeta.company_name && !clientMeta.is_unreachable) ? clientMeta : await scrapeWebsiteMeta(url, { enablePsiFallback: false });
     if (meta.is_unreachable) {
       return res.status(400).json({
         error: meta.unreachable_message || `The website "${extractDomain(url)}" does not exist or could not be reached.`,

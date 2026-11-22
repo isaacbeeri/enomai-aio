@@ -4,7 +4,7 @@ import { cleanApiKey } from './aiClients.js';
 import dotenv from 'dotenv';
 dotenv.config();
 
-import { geoResponseSchema, normalizeGoogleAuditResult } from './geminiService.js';
+import { geoResponseSchema, normalizeGoogleAuditResult, formatPsiPromptBlock } from './geminiService.js';
 
 export const CLAUDE_FALLBACK_MODELS = [
   'claude-sonnet-5-5',
@@ -158,7 +158,7 @@ export async function runClaudeGeoAudit(url, companyName, crawlingIssues = [], l
   - Schemas: ${JSON.stringify(liveSignals.schemas || [])}
   - Entity Grounding & Knowledge Graph Signals: ${JSON.stringify(liveSignals.entity_grounding || {})}
   - Headings: ${JSON.stringify(liveSignals.headings || {})}
-  - Landmarks: ${JSON.stringify(liveSignals.landmarks || {})}
+  - Landmarks: ${JSON.stringify(liveSignals.landmarks || {})}${formatPsiPromptBlock(liveSignals)}
 
   SCHEMA ONTOLOGY RULES:
   - If the site uses an Organization subtype (such as 'NGO', 'Corporation', 'LocalBusiness', 'MedicalOrganization', 'Hospital'), recognize it as a valid Organization schema. Do not report it missing.
@@ -234,7 +234,7 @@ export async function runClaudeGoogleAudit(url, companyName, liveSignals = {}, c
   - AIO Signals: ${JSON.stringify(liveSignals.aio_signals || {})}
   - Site-Wide Crawl Summary: ${JSON.stringify(liveSignals.site_crawl_summary || { pages_audited: 1 })}
   - Robots.txt AI Policy: ${JSON.stringify(liveSignals.robots_policy || { found: false })}
-  - Sitemap Discovery: ${JSON.stringify(liveSignals.sitemap_discovery || { found: false })}
+  - Sitemap Discovery: ${JSON.stringify(liveSignals.sitemap_discovery || { found: false })}${formatPsiPromptBlock(liveSignals)}
 
   SCORING CALIBRATION RULES (DO NOT COLLAPSE ALL PARAMETERS TO ONE FLOOR SCORE):
   - Evaluate each of the 10 parameters INDEPENDENTLY based on its specific observed evidence:

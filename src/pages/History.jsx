@@ -314,7 +314,7 @@ export default function HistoryPage() {
                           ? 'Crawl Blocked — 0 Tokens Charged'
                           : (item.crawl_insufficient || item.crawl_status === 'insufficient_data')
                             ? 'Insufficient Crawlable Data — 0 Tokens Charged'
-                            : `GEO Overall Score: ${normalizeAudit(item).geo_overall_score != null ? `${normalizeAudit(item).geo_overall_score}/100` : '—'}`)}
+                            : `GEO Overall Score: ${normalizeAudit(item).geo_overall_score != null ? `${normalizeAudit(item).geo_overall_score}/100` : '—'}${(item.crawl_status === 'psi_fallback' || item.meta?.verified_psi_extracted) ? ' • PSI Fallback' : ''}`)}
                         {item.type === 'qa' && `Question: ${item.question}`}
                         {item.type === 'competitive' && `Engine Query: "${item.query}"`}
                         {item.type === 'brand_safety' && `Safety Score: ${item.safety_score != null ? `${item.safety_score}%` : 'N/A'} (${item.hallucinations_detected} hallucinations)`}
@@ -468,8 +468,15 @@ export default function HistoryPage() {
                 <div className="space-y-6">
                   <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-slate-50 dark:bg-slate-900/60 p-4 rounded-xl border border-slate-200 dark:border-white/5 gap-3">
                     <div>
-                      <span className="text-xs font-bold text-slate-500 block">Overall GEO Scorecard</span>
-                      <span className="text-2xl font-black text-primary">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-bold text-slate-500">Overall GEO Scorecard</span>
+                        {(activeAudit.crawl_status === 'psi_fallback' || activeAudit.meta?.verified_psi_extracted) && (
+                          <span className="px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border border-cyan-500/25 text-[10px] font-bold uppercase tracking-wider">
+                            Google PSI Fallback
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-2xl font-black text-primary block mt-0.5">
                         {hasJourneyData(activeAudit) ? `${activeAudit.geo_overall_score}/100` : 'N/A'}
                       </span>
                     </div>

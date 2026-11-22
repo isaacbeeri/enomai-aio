@@ -603,8 +603,10 @@ export default function GEOJourney() {
     const landmarks = signals.landmarks || {};
     const images = signals.images || { with_alt: 0, without_alt: 0 };
     const aio = signals.aio_signals || {};
+    const psi = signals.psi_telemetry || null;
+    const isPsiFallback = Boolean(psi && typeof psi === 'object');
     const crawlingIssues = result?.meta?.crawling_issues || [];
-    const hasCrawlIssue = (Array.isArray(crawlingIssues) && crawlingIssues.length > 0) || !!eg.crawl_blocked || eg.organization_type === 'Firewall / Bot-Protected Entity';
+    const hasCrawlIssue = !isPsiFallback && ((Array.isArray(crawlingIssues) && crawlingIssues.length > 0) || !!eg.crawl_blocked || eg.organization_type === 'Firewall / Bot-Protected Entity');
     const crawlIssueSummary = crawlingIssues.length > 0 ? crawlingIssues.join(', ') : 'Edge WAF / Bot Challenge';
     const snippetLen = (signals.content_snippet || '').length;
 
@@ -874,6 +876,49 @@ ${JSON.stringify(faqSchemaObj, null, 2)}
         };
       }
       case 'core_web_vitals': {
+        if (psi?.core_web_vitals) {
+          const cwv = psi.core_web_vitals;
+          const cats = psi.categories || {};
+          const sourceLabel = cwv.source === 'crux_field' ? 'CrUX Field' : 'Lighthouse Lab';
+          const lcpLabel = cwv.lcp_ms != null ? `LCP ${(cwv.lcp_ms / 1000).toFixed(2)}s` : 'LCP N/A';
+          const respLabel = cwv.inp_ms != null ? `INP ${cwv.inp_ms}ms` : `TBT ${cwv.tbt_ms != null ? `${cwv.tbt_ms}ms` : 'N/A'}`;
+          const clsLabel = `CLS ${cwv.cls != null ? cwv.cls : 'N/A'}`;
+          return {
+            verified_signals: `Google PSI (${sourceLabel}, ${psi.strategy || 'mobile'}): Performance ${cats.performance ?? 'N/A'}/100 • ${lcpLabel} • ${respLabel} • ${clsLabel}`,
+            explanation: rawExplanation || `Measured live via Google PageSpeed Insights (${sourceLabel}, ${psi.strategy || 'mobile'}) on ${cleanHost}: Lighthouse Performance ${cats.performance ?? 'N/A'}/100 with ${lcpLabel}, ${respLabel}, and ${clsLabel}.`,
+          recommendation: `Defer non-critical third-party scripts and add CSS 'content-visibility: auto' to below-the-fold sections on ${cleanHost}.`,
+          implementation_steps: [
+            `Step 1 — Defer Non-Essential Scripts: Add the 'defer' attribute to third-party analytics or tag-manager <script> tags in <head> so they do not block initial HTML rendering.`,
+            `Step 2 — Add CSS Content-Visibility: Add the .below-fold-section CSS class below to your stylesheet and apply it to lower page sections.`,
+            `Step 3 — Set Explicit Image Dimensions: Always specify width="" and height="" on <img> tags to prevent layout shifts (CLS).`,
+          ],
+          reference_links: [
+            { label: 'Google Web.dev: Optimize Interaction to Next Paint (INP)', url: 'https://web.dev/articles/optimize-inp' },
+            { label: 'Google Web.dev: CSS content-visibility for Rendering Performance', url: 'https://web.dev/articles/content-visibility' }
+          ],
+          example_title: `Copy-Paste Example: INP Script Deferral & CSS Layout Containment for ${brand}`,
+          example_snippet: `<!-- 1. Defer non-critical third-party scripts in <head> to protect main-thread INP (< 200ms) -->
+<script src="${baseOrigin}/assets/analytics-bundle.js" defer></script>
+
+<!-- 2. Add to your main CSS file for below-the-fold rendering containment -->
+<style>
+  .below-fold-section {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 500px;
+  }
+</style>
+
+<!-- 3. Use explicit dimensions and async decoding on images -->
+<img
+  src="${logoUrl || result?.meta?.logo_url || `${baseOrigin}/logo.png`}"
+  alt="${brand} Official Logo"
+  width="160"
+  height="48"
+  loading="lazy"
+  decoding="async"
+/>`
+          };
+        }
         const landmarkCount = Object.values(landmarks).filter(Boolean).length;
         const missingAlt = Number(images.without_alt) || 0;
         return {
@@ -1173,6 +1218,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
           });
 
       const blueprint = buildVerifiedBlueprint(def.id, matched?.explanation, matched?.recommendation);
+      const hasPsiTelemetry = Boolean(result?.meta?.live_signals?.psi_telemetry);
 
       return {
         id: def.id,
@@ -1181,7 +1227,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
         score,
         measured: !isUnmeasuredCwv,
         engine_scores: engScores,
-        explanation: blueprint.explanation,
+        explanation: hasPsiTelemetry && matched?.explanation ? matched.explanation : blueprint.explanation,
         recommendation: blueprint.recommendation,
         remedy_title: matched?.remedy_title || def.defaultRemedy,
         verified_signals: matched?.verified_signals || blueprint.verified_signals,
@@ -1295,7 +1341,9 @@ ${JSON.stringify(unifiedGraph, null, 2)}
         seenIds.add(mappedParamId);
         seenKeywords.add(cleanLower.slice(0, 35));
 
-        const blueprint = buildVerifiedBlueprint(mappedParamId, null, itemText);
+        const matchedBar = barData.find(p => p.id === mappedParamId);
+        const hasPsi = Boolean(signals.psi_telemetry);
+        const blueprint = buildVerifiedBlueprint(mappedParamId, matchedBar?.explanation || null, itemText);
         const cleanTitle = typeof item === 'object' && item.title
           ? item.title
           : itemText.includes(':')
@@ -1310,8 +1358,8 @@ ${JSON.stringify(unifiedGraph, null, 2)}
           parameterName: mappedLabel,
           score: null,
           title: cleanTitle,
-          verified_signals: blueprint.verified_signals,
-          explanation: blueprint.explanation,
+          verified_signals: (hasPsi && matchedBar?.verified_signals) ? matchedBar.verified_signals : blueprint.verified_signals,
+          explanation: (hasPsi && matchedBar?.explanation) ? matchedBar.explanation : blueprint.explanation,
           recommendation: itemText,
           implementation_steps: blueprint.implementation_steps,
           example_title: blueprint.example_title,
@@ -1608,6 +1656,11 @@ ${JSON.stringify(unifiedGraph, null, 2)}
             <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
               {result.crawl_block_reason || 'The target domain returned a firewall challenge or refused automated retrieval. Because live HTML could not be verified, no GEO or engine citation scores were generated and your token balance was not charged.'}
             </p>
+            {result.meta?.psi_fallback_attempted && result.meta?.psi_fallback_error && (
+              <div className="p-3 rounded-xl bg-white/75 dark:bg-slate-900/60 border border-red-200 dark:border-red-900/40 text-xs text-slate-600 dark:text-slate-300">
+                <strong>Google PageSpeed Insights Fallback Attempted:</strong> {result.meta.psi_fallback_error}
+              </div>
+            )}
 
             <div className="p-4 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-red-200 dark:border-red-900/40 space-y-2">
               <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-900 dark:text-white">
@@ -1695,10 +1748,15 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                 />
               </div>
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
                     Reviewed Brand
                   </span>
+                  {(result.crawl_status === 'psi_fallback' || result.meta?.verified_psi_extracted || result.crawl_fallback_used) && (
+                    <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border border-cyan-500/25">
+                      Google PageSpeed Fallback
+                    </span>
+                  )}
                   <span className="text-xs text-slate-400 font-mono">
                     {new Date(result.audit_date || Date.now()).toLocaleDateString()}
                   </span>
@@ -1730,6 +1788,83 @@ ${JSON.stringify(unifiedGraph, null, 2)}
               </div>
             </div>
           </div>
+
+          {/* Google PageSpeed Insights & Core Web Vitals Summary Card (WAF Fallback) */}
+          {result.meta?.live_signals?.psi_telemetry && (() => {
+            const psi = result.meta.live_signals.psi_telemetry;
+            const cats = psi.categories || {};
+            const cwv = psi.core_web_vitals || {};
+            const sa = psi.seo_audits || {};
+            return (
+              <div className="glass-panel rounded-2xl p-5 border border-cyan-500/30 bg-cyan-50/70 dark:bg-cyan-950/20 mb-6 shadow-sm space-y-4 animate-fade-in">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-cyan-500/20 pb-3">
+                  <div className="flex items-start gap-2.5">
+                    <div className="p-2 rounded-xl bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 shrink-0">
+                      <TrendingUp className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
+                        <span>Google PageSpeed Insights &amp; Lighthouse Recovery</span>
+                        <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border border-cyan-500/30">
+                          {cwv.source === 'crux_field' ? 'CrUX Field + Lighthouse' : 'Lighthouse Lab'} ({psi.strategy || 'mobile'})
+                        </span>
+                      </h4>
+                      <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                        Direct server crawl hit edge WAF ({result.meta?.direct_crawl_block_reason || 'Bot Shield'}); Google Lighthouse rendered the live page ({sa.dom_size_elements ?? 'N/A'} DOM elements). Raw static JSON-LD could not be read directly behind the WAF.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5">
+                  <div className="p-2.5 rounded-xl bg-white/90 dark:bg-slate-900/80 border border-slate-200 dark:border-white/10">
+                    <div className="text-[10px] font-bold text-slate-400 uppercase">Lighthouse SEO</div>
+                    <div className="text-lg font-black text-slate-900 dark:text-white">{cats.seo != null ? `${cats.seo}/100` : 'N/A'}</div>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-white/90 dark:bg-slate-900/80 border border-slate-200 dark:border-white/10">
+                    <div className="text-[10px] font-bold text-slate-400 uppercase">Performance</div>
+                    <div className="text-lg font-black text-slate-900 dark:text-white">{cats.performance != null ? `${cats.performance}/100` : 'N/A'}</div>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-white/90 dark:bg-slate-900/80 border border-slate-200 dark:border-white/10">
+                    <div className="text-[10px] font-bold text-slate-400 uppercase">Accessibility</div>
+                    <div className="text-lg font-black text-slate-900 dark:text-white">{cats.accessibility != null ? `${cats.accessibility}/100` : 'N/A'}</div>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-white/90 dark:bg-slate-900/80 border border-slate-200 dark:border-white/10">
+                    <div className="text-[10px] font-bold text-slate-400 uppercase">LCP</div>
+                    <div className="text-lg font-black text-cyan-700 dark:text-cyan-300">{cwv.lcp_ms != null ? `${(cwv.lcp_ms / 1000).toFixed(2)}s` : 'N/A'}</div>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-white/90 dark:bg-slate-900/80 border border-slate-200 dark:border-white/10">
+                    <div className="text-[10px] font-bold text-slate-400 uppercase">{cwv.inp_ms != null ? 'INP (CrUX)' : 'TBT (Lab)'}</div>
+                    <div className="text-lg font-black text-cyan-700 dark:text-cyan-300">{cwv.inp_ms != null ? `${cwv.inp_ms}ms` : (cwv.tbt_ms != null ? `${cwv.tbt_ms}ms` : 'N/A')}</div>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-white/90 dark:bg-slate-900/80 border border-slate-200 dark:border-white/10">
+                    <div className="text-[10px] font-bold text-slate-400 uppercase">CLS</div>
+                    <div className="text-lg font-black text-cyan-700 dark:text-cyan-300">{cwv.cls != null ? cwv.cls : 'N/A'}</div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2 text-[11px]">
+                  {[
+                    { label: 'Crawlable', val: sa.is_crawlable },
+                    { label: 'Canonical', val: sa.has_canonical },
+                    { label: 'Meta Description', val: sa.has_meta_description },
+                    { label: 'Viewport', val: sa.has_viewport },
+                    { label: 'Robots.txt', val: sa.robots_txt_valid },
+                  ].map((item) => (
+                    <span
+                      key={item.label}
+                      className={`px-2.5 py-1 rounded-full font-semibold border ${item.val === true ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25' : (item.val === false ? 'bg-red-500/10 text-red-700 dark:text-red-300 border-red-500/25' : 'bg-slate-500/10 text-slate-600 dark:text-slate-300 border-slate-500/20')}`}
+                    >
+                      {item.label}: {item.val === true ? 'Pass' : (item.val === false ? 'Fail' : 'N/A')}
+                    </span>
+                  ))}
+                  <span className="px-2.5 py-1 rounded-full font-semibold border bg-slate-500/10 text-slate-700 dark:text-slate-200 border-slate-500/20">
+                    Missing Alt: {sa.missing_alt_count ?? 0}
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Entity Knowledge Graph & Grounding Status Card */}
           {result.meta?.live_signals?.entity_grounding && (
@@ -2038,9 +2173,15 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                 </BarChart>
               </ResponsiveContainer>
             </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 -mt-1 mb-2">
-              Note: Core Web Vitals &amp; INP Responsiveness is excluded from the chart and marked <strong>Not Tested</strong> below (requires CrUX / PageSpeed field telemetry).
-            </p>
+            {barData.some((p) => p.id === 'core_web_vitals' && p.measured) ? (
+              <p className="text-[11px] text-cyan-700 dark:text-cyan-300 -mt-1 mb-2">
+                Core Web Vitals &amp; INP Responsiveness measured live via Google PageSpeed Insights ({result.meta?.live_signals?.psi_telemetry?.core_web_vitals?.source === 'crux_field' ? 'CrUX Field + Lighthouse' : 'Lighthouse Lab'}).
+              </p>
+            ) : (
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 -mt-1 mb-2">
+                Note: Core Web Vitals &amp; INP Responsiveness is excluded from the chart and marked <strong>Not Tested</strong> below (requires CrUX / PageSpeed field telemetry).
+              </p>
+            )}
 
             <div className="flex items-center justify-between p-4 bg-slate-100 dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-white/5">
               <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Google Overall Strength</span>
