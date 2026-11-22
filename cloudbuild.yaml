@@ -7,7 +7,7 @@ steps:
   - name: 'gcr.io/cloud-builders/docker'
     args: ['push', 'gcr.io/$PROJECT_ID/enomai-aio:$COMMIT_SHA']
 
-  # 3. Deploy the container to Cloud Run
+  # 3. Deploy the container to Cloud Run (latest secrets)
   - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
     entrypoint: 'gcloud'
     args:
