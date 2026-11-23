@@ -226,10 +226,10 @@ export async function fetchPageSpeedInsights(targetUrl, options = {}) {
     return { ok: false, status: null, rateLimited: false, error: 'Fetch implementation unavailable' };
   }
 
-  const buildEndpoint = (includeKey) => {
+  const buildEndpoint = (urlToCheck, strat, includeKey) => {
     const params = new URLSearchParams();
-    params.set('url', targetUrl);
-    params.set('strategy', strategy);
+    params.set('url', urlToCheck);
+    params.set('strategy', strat);
     params.append('category', 'seo');
     params.append('category', 'performance');
     params.append('category', 'accessibility');
@@ -239,12 +239,12 @@ export async function fetchPageSpeedInsights(targetUrl, options = {}) {
     return `${PSI_ENDPOINT}?${params.toString()}`;
   };
 
-  const runRequest = async (includeKey) => {
+  const runSingleRequest = async (urlToCheck, strat, includeKey) => {
     const remainingMs = deadlineAt - Date.now();
     if (remainingMs <= 0) {
       return { ok: false, status: null, rateLimited: false, error: `PSI timed out after ${timeoutMs}ms` };
     }
-    const res = await fetchImpl(buildEndpoint(includeKey), {
+    const res = await fetchImpl(buildEndpoint(urlToCheck, strat, includeKey), {
       method: 'GET',
       headers: { Accept: 'application/json' },
       signal: AbortSignal.timeout(remainingMs),
@@ -268,31 +268,71 @@ export async function fetchPageSpeedInsights(targetUrl, options = {}) {
     }
 
     const data = await res.json();
-    const parsed = parsePageSpeedResponse(data, { requestedUrl: targetUrl, strategy });
+    const parsed = parsePageSpeedResponse(data, { requestedUrl: urlToCheck, strategy: strat });
     if (!parsed.ok) {
       return {
         ok: false,
         status: res.status,
         rateLimited: false,
         error: parsed.error,
+        rawErrorText: parsed.error,
       };
     }
     return parsed;
   };
 
+  const isRetryableDocError = (res) => {
+    if (!res || res.ok) return false;
+    if (res.status >= 500 && res.status < 600) return true;
+    const msg = `${res.rawErrorText || ''} ${res.error || ''}`;
+    return /FAILED_DOCUMENT_REQUEST|ERRORED_DOCUMENT_REQUEST|NO_FCP|Lighthouse returned error/i.test(msg);
+  };
+
+  const buildWwwVariant = (raw) => {
+    try {
+      const u = new URL(raw);
+      if (!u.hostname.startsWith('www.') && u.hostname.split('.').length === 2) {
+        u.hostname = `www.${u.hostname}`;
+        return u.toString();
+      }
+    } catch {}
+    return null;
+  };
+
   try {
-    let attempt = await runRequest(Boolean(apiKey));
+    let useKey = Boolean(apiKey);
     let firstKeyError = null;
-    if (
-      !attempt.ok &&
-      apiKey &&
-      (attempt.status === 400 || attempt.status === 403) &&
-      KEY_REJECT_RE.test(attempt.rawErrorText || attempt.error || '') &&
-      deadlineAt - Date.now() > 3000
-    ) {
-      firstKeyError = attempt.error || `PSI HTTP ${attempt.status}`;
-      attempt = await runRequest(false);
+
+    const runWithKeyFallback = async (urlToCheck, strat) => {
+      let res = await runSingleRequest(urlToCheck, strat, useKey);
+      if (
+        !res.ok &&
+        useKey &&
+        (res.status === 400 || res.status === 403) &&
+        KEY_REJECT_RE.test(res.rawErrorText || res.error || '') &&
+        deadlineAt - Date.now() > 3000
+      ) {
+        firstKeyError = res.error || `PSI HTTP ${res.status}`;
+        useKey = false;
+        res = await runSingleRequest(urlToCheck, strat, false);
+      }
+      return res;
+    };
+
+    let attempt = await runWithKeyFallback(targetUrl, strategy);
+
+    // Retry with www. subdomain and/or alternate strategy when Lighthouse hits FAILED_DOCUMENT_REQUEST
+    if (!attempt.ok && isRetryableDocError(attempt) && deadlineAt - Date.now() > 8000) {
+      const wwwUrl = buildWwwVariant(targetUrl);
+      if (wwwUrl) {
+        attempt = await runWithKeyFallback(wwwUrl, strategy);
+      }
+      if (!attempt.ok && isRetryableDocError(attempt) && deadlineAt - Date.now() > 8000) {
+        const altStrategy = strategy === 'mobile' ? 'desktop' : 'mobile';
+        attempt = await runWithKeyFallback(wwwUrl || targetUrl, altStrategy);
+      }
     }
+
     if (!attempt.ok) {
       const baseErr = attempt.error || 'PSI request failed';
       const combinedErr = firstKeyError
