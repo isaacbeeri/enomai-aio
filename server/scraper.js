@@ -1094,6 +1094,301 @@ async function fetchSubpagePassages(urls, companyName, originHost, preferredUa =
   return { subPassages, crawledPages };
 }
 
+
+async function runPsiFallbackEnrichment({
+  result,
+  normalizedUrl,
+  hostname,
+  bareHost,
+  destinationHost,
+  formattedBrand,
+  candidateHosts,
+  botReason,
+  enablePsiFallback = true,
+  psiTimeoutMs = 75000,
+  onProgress = null,
+  isThinShell = false,
+}) {
+    let psiTargetUrl = normalizedUrl;
+    try {
+      const candObj = new URL(result.canonical_url);
+      const candHost = candObj.hostname.toLowerCase();
+      const sameDomain =
+        hostsMatchStrict(candHost, hostname, { allowSharedRoot: true }) ||
+        hostsMatchStrict(candHost, bareHost, { allowSharedRoot: true });
+      if (sameDomain && !/\/(?:cdn-cgi|error|blocked)(?:\/|$)/i.test(candObj.pathname)) {
+        psiTargetUrl = candObj.href;
+      }
+    } catch {}
+
+    onProgress?.(isThinShell ? 'Static HTML was empty/client-rendered — running Google PageSpeed Insights / Lighthouse fallback...' : 'Direct HTML blocked by WAF — running Google PageSpeed Insights / Lighthouse fallback...', 'Google PageSpeed Insights');
+
+    // Run Google PSI fallback, SERP index enrichment, and robots/sitemap checks in parallel
+    const [psiRes, serpInfo, robotsAndSitemaps] = await Promise.all([
+      enablePsiFallback
+        ? fetchPageSpeedInsights(psiTargetUrl, { strategy: 'mobile', timeoutMs: psiTimeoutMs })
+        : Promise.resolve({ ok: false, skipped: true, error: null }),
+      (async () => {
+        let s = await fetchGoogleSerpInfo(bareHost, 6);
+        if (!s?.organic?.[0] && destinationHost !== hostname) {
+          s = await fetchGoogleSerpInfo(hostname, 6);
+        }
+        return s;
+      })(),
+      fetchRobotsAndSitemaps(psiTargetUrl, destinationHost || hostname).catch(() => ({
+        robotsPolicy: { found: false, url: `${new URL(psiTargetUrl).origin}/robots.txt`, sitemap_urls: [], ai_crawlers: {} },
+        sitemapDiscovery: { found: false, sitemap_url: null, total_urls_discovered: 0 },
+        sitemapUrls: [],
+      })),
+    ]);
+
+    const organicHit = serpInfo?.organic?.[0];
+    if (organicHit) {
+      result.title = organicHit.title || '';
+      result.description = organicHit.snippet || '';
+      const candidateBrand = cleanTitleToName(organicHit.title, bareHost);
+      if (candidateBrand && candidateBrand.length >= 2) {
+        result.company_name = candidateBrand;
+      }
+      if (organicHit.link) {
+        result.canonical_url = organicHit.link;
+      }
+    }
+
+    // Live Wikidata lookup for authoritative Knowledge Graph entity
+    let isRootAudit = true;
+    try {
+      const reqPath = new URL(normalizedUrl).pathname;
+      isRootAudit = !reqPath || reqPath === '/' || /^\/(?:he|en|ar|fr|es|de)\/?$/.test(reqPath);
+    } catch {}
+    const searchTerms = [
+      result.company_name,
+      formattedBrand,
+      bareHost.split('.')[0],
+      hostname.replace(/^www\./, '').split('.')[0]
+    ];
+    const wd = await lookupWikidataEntity(searchTerms, candidateHosts, [], { isRootAudit });
+
+    if (wd) {
+      result.company_name = wd.label || result.company_name;
+      if (!result.description && wd.description) {
+        result.description = `${result.company_name} — ${wd.description}.`;
+      }
+      if (!result.title) {
+        result.title = `${result.company_name} — Official Website`;
+      }
+    }
+    result.logo_url = `https://www.google.com/s2/favicons?domain=${bareHost}&sz=128`;
+
+    const orgType = wd
+      ? (wd.label.toLowerCase().includes('airline') ? 'Airline' : 'Corporation')
+      : (bareHost.includes('airline') || result.company_name.toLowerCase().includes('airline') ? 'Airline' : 'Organization');
+
+    if (psiRes?.ok && psiRes.telemetry) {
+      const psi = psiRes.telemetry;
+      const serpItems = Array.isArray(serpInfo?.organic) ? serpInfo.organic : [];
+      const serpPassages = serpItems
+        .filter((o) => o?.snippet && o?.link)
+        .slice(0, 6)
+        .map((o) => ({
+          url: o.link,
+          section: String(o.title || result.company_name).slice(0, 120),
+          text: cleanExtractedText(o.snippet),
+          type: 'serper_snippet',
+          source: 'serper_index',
+        }));
+      const serpTopics = [...new Set(
+        serpItems
+          .map((o) => String(o?.title || '').split(/[|\-—–]/)[0].trim())
+          .filter((t) => t.length >= 3 && t.length <= 55)
+      )].slice(0, 8);
+      const sameAsLinks = dedupeSameAsLinks([wd?.wikipediaUrl, wd?.wikidataUrl].filter(Boolean), true);
+      const entityGroundingScore = Math.min(
+        100,
+        Math.max(
+          15,
+          (wd?.wikidataUrl ? 25 : 0) +
+          (wd?.wikipediaUrl ? 15 : 0) +
+          (psi.seo_audits.has_canonical === true ? 10 : 0) +
+          ((psi.categories.seo ?? 0) >= 80 ? 10 : 0) +
+          (sameAsLinks.length >= 2 ? 8 : (sameAsLinks.length === 1 ? 4 : 0))
+        )
+      );
+
+      if (!result.title) {
+        result.title = `${result.company_name} — Official Website`;
+      }
+
+      result.is_unreachable = false;
+      result.is_bot_protected = !isThinShell;
+      result.direct_crawl_blocked = true;
+      result.direct_crawl_block_reason = botReason;
+      result.crawl_blocked = false;
+      result.crawl_status = 'psi_fallback';
+      result.crawl_insufficient = false;
+      result.crawl_insufficient_reason = null;
+      result.crawl_quality = 'psi_fallback';
+      result.crawl_fallback_used = true;
+      result.crawl_fallback_source = 'google_pagespeed_insights';
+      result.verified_dom_extracted = false;
+      result.verified_psi_extracted = true;
+      result.psi_fallback_attempted = true;
+      result.http_status = 200;
+      result.canonical_url = psi.final_url || organicHit?.link || normalizedUrl;
+      result.crawling_issues = [
+        `Direct automated HTML fetch encountered ${botReason}; live SEO, Accessibility & Core Web Vitals signals were recovered via Google PageSpeed Insights / Lighthouse (${psi.strategy}).`
+      ];
+
+      const snippetParts = [
+        `${result.company_name} (${bareHost})`,
+        result.description || result.title || '',
+        ...serpItems.slice(0, 3).map((o) => o?.snippet || ''),
+      ].filter(Boolean);
+      const contentSnippet = cleanExtractedText(snippetParts.join(' — ')).slice(0, 2500);
+
+      result.live_signals = {
+        verified_dom_extracted: false,
+        verified_psi_extracted: true,
+        crawl_status: 'psi_fallback',
+        is_bot_protected: true,
+        extraction_source: 'google_pagespeed_insights',
+        schemas_uninspected_psi: true,
+        psi_telemetry: psi,
+        schemas: [],
+        entity_grounding: {
+          has_organization_schema: false,
+          organization_type: orgType,
+          crawl_blocked: false,
+          direct_crawl_blocked: true,
+          crawl_status_label: isThinShell ? `Thin / Client-Rendered Shell — Recovered via Google PageSpeed Insights (${botReason})` : `WAF Shield on Direct Crawl — Recovered via Google PageSpeed Insights (${botReason})`,
+          is_subclass: orgType !== 'Organization',
+          legal_name: wd?.label || result.company_name,
+          tax_id: null,
+          has_certifications: [],
+          wikidata_url: wd?.wikidataUrl || null,
+          wikidata_qid: wd?.qid || null,
+          wikidata_description: wd?.description || null,
+          wikidata_in_schema: false,
+          wikipedia_url: wd?.wikipediaUrl || null,
+          same_as_links: sameAsLinks,
+          schema_same_as_count: 0,
+          knows_about: [],
+          inferred_topics: serpTopics.slice(0, 6),
+          related_entities: [],
+          entity_grounding_score: entityGroundingScore,
+        },
+        detected_entities: [{ '@type': orgType, name: result.company_name }],
+        headings: { h1: null, h2: null, h3: null, h4: null },
+        landmarks: {
+          main: psi.seo_audits.has_main_landmark === true,
+          nav: null,
+          article: null,
+          header: null,
+          footer: null,
+        },
+        images: {
+          with_alt: null,
+          without_alt: psi.seo_audits.missing_alt_count,
+          missing_alt_samples: psi.seo_audits.missing_alt_samples,
+        },
+        aio_signals: {
+          tables: null,
+          ordered_lists: null,
+          unordered_lists: null,
+          faq_blocks: null,
+          word_count: null,
+          internal_links: null,
+          external_links: null,
+          descriptive_anchor_count: null,
+          generic_anchor_count: psi.seo_audits.generic_link_count,
+          generic_anchor_samples: psi.seo_audits.generic_anchor_samples,
+          internal_link_samples: [],
+          is_spa: false,
+          has_breadcrumb_schema: false,
+          has_faq_schema: false,
+          h1_text: '',
+          h2_texts: [],
+          has_viewport: psi.seo_audits.has_viewport !== false,
+          has_canonical: psi.seo_audits.has_canonical !== false,
+          has_meta_description: psi.seo_audits.has_meta_description !== false,
+          crawlable_anchors_ok: psi.seo_audits.crawlable_anchors_ok,
+          descriptive_link_text_ok: psi.seo_audits.descriptive_link_text_ok,
+          heading_order_ok: psi.seo_audits.heading_order_ok,
+          dom_size_elements: psi.seo_audits.dom_size_elements,
+        },
+        robots_policy: {
+          ...(robotsAndSitemaps?.robotsPolicy || { found: false }),
+          psi_is_crawlable: psi.seo_audits.is_crawlable,
+          psi_robots_txt_valid: psi.seo_audits.robots_txt_valid,
+        },
+        sitemap_discovery: robotsAndSitemaps?.sitemapDiscovery || { found: false },
+        passages: serpPassages,
+        crawled_pages: [
+          {
+            url: result.canonical_url,
+            title: String(result.title || '').slice(0, 90),
+            h1: '',
+            category: 'homepage',
+            status: '200 OK (Google PSI)',
+            word_count: null,
+            schemas: [],
+            has_h1: null,
+            has_canonical: psi.seo_audits.has_canonical === true,
+            images_total: null,
+            missing_alt_count: psi.seo_audits.missing_alt_count,
+            passage_count: serpPassages.length,
+            source: 'google_pagespeed_insights',
+          },
+        ],
+        site_crawl_summary: {
+          pages_audited: 1,
+          extraction_source: 'google_pagespeed_insights',
+          psi_seo_score: psi.categories.seo,
+          psi_performance_score: psi.categories.performance,
+          psi_accessibility_score: psi.categories.accessibility,
+          dom_size_elements: psi.seo_audits.dom_size_elements,
+          total_missing_alts: psi.seo_audits.missing_alt_count,
+          discovered_topics: serpTopics.slice(0, 10),
+        },
+        content_snippet: contentSnippet,
+      };
+
+      result.run_provenance = {
+        requested_url: normalizedUrl,
+        final_url: result.canonical_url,
+        fetch_method: 'google_pagespeed_insights',
+        render_mode: 'lighthouse_rendered',
+        parser: 'pagespeed_v5',
+        strategy: psi.strategy,
+        lighthouse_version: psi.lighthouse_version,
+        direct_waf_reason: botReason,
+        captured_at: psi.fetched_at,
+        content_hash: crypto
+          .createHash('sha256')
+          .update(JSON.stringify({ final_url: psi.final_url, categories: psi.categories, cwv: psi.core_web_vitals, seo_audits: psi.seo_audits }))
+          .digest('hex')
+          .slice(0, 12),
+      };
+
+      result.crawl_metrics = {
+        http_status: 200,
+        extraction_source: 'google_pagespeed_insights',
+        dom_size_elements: psi.seo_audits.dom_size_elements,
+        psi_seo_score: psi.categories.seo,
+        psi_performance_score: psi.categories.performance,
+        psi_accessibility_score: psi.categories.accessibility,
+        cwv_source: psi.core_web_vitals.source,
+        pages_audited: 1,
+        grounding_health: entityGroundingScore,
+      };
+
+      return { recovered: true, psiRes, wd, orgType };
+    }
+    result.psi_fallback_attempted = Boolean(enablePsiFallback);
+    result.psi_fallback_error = psiRes?.error || null;
+    return { recovered: false, psiRes, wd, orgType };
+}
+
 export async function scrapeWebsiteMeta(url, options = {}) {
   const previewOnly = Boolean(options?.previewOnly);
   const enablePsiFallback = !previewOnly && options?.enablePsiFallback !== false;
@@ -1164,9 +1459,53 @@ export async function scrapeWebsiteMeta(url, options = {}) {
     return res;
   }
 
+  if (!previewOnly && enablePsiFallback && res.crawl_insufficient && !res._loginWallReason && !res.verified_psi_extracted) {
+    let normUrl = String(url || '').trim();
+    if (normUrl && !/^https?:\/\//i.test(normUrl)) normUrl = 'https://' + normUrl;
+    normUrl = normUrl.replace(/^http:\/\//i, 'https://');
+    let host = res.hostname || '';
+    try {
+      if (!host && normUrl) host = new URL(normUrl).hostname.toLowerCase();
+    } catch {}
+    const bare = host.replace(/^www\./, '');
+    const destHost = (() => {
+      try { return new URL(res.canonical_url || normUrl).hostname.toLowerCase(); } catch { return host; }
+    })();
+    const fmtBrand = res.company_name || (bare ? bare.split('.')[0].charAt(0).toUpperCase() + bare.split('.')[0].slice(1) : 'Brand');
+    const candHosts = [...new Set([host, bare, `www.${bare}`, destHost].filter(Boolean))];
+    const thinOutcome = await runPsiFallbackEnrichment({
+      result: res,
+      normalizedUrl: normUrl,
+      hostname: host,
+      bareHost: bare,
+      destinationHost: destHost,
+      formattedBrand: fmtBrand,
+      candidateHosts: candHosts,
+      botReason: res.crawl_insufficient_reason || 'Empty or client-rendered static HTML shell',
+      enablePsiFallback,
+      psiTimeoutMs,
+      onProgress,
+      isThinShell: true,
+    });
+    if (thinOutcome.recovered) {
+      delete res._homePassages;
+      delete res._subpageCandidates;
+      delete res._htmlLang;
+      delete res._htmlDir;
+      delete res._ogLocale;
+      delete res._loginWallReason;
+      return res;
+    }
+    if (thinOutcome.psiRes?.error) {
+      res.crawling_issues = Array.isArray(res.crawling_issues) ? res.crawling_issues : [];
+      res.crawling_issues.push(`Google PageSpeed Insights fallback also failed (${thinOutcome.psiRes.error}).`);
+    }
+  }
+
+  delete res._loginWallReason;
   res.crawl_blocked = false;
-  res.crawl_status = 'ok';
-  res.verified_dom_extracted = true;
+  res.crawl_status = res.crawl_insufficient ? 'insufficient_data' : 'ok';
+  res.verified_dom_extracted = !res.crawl_insufficient;
 
   if (previewOnly) {
     delete res._homePassages;
@@ -1349,7 +1688,6 @@ export async function scrapeWebsiteMeta(url, options = {}) {
   delete res._htmlLang;
   delete res._htmlDir;
   delete res._ogLocale;
-  delete res._loginWallReason;
   return res;
 }
 
@@ -1625,279 +1963,24 @@ async function _scrapeWebsiteMetaCore(url, { previewOnly = false, deadlineAt = D
       return result;
     }
 
-    let psiTargetUrl = normalizedUrl;
-    try {
-      const candObj = new URL(result.canonical_url);
-      const candHost = candObj.hostname.toLowerCase();
-      const sameDomain =
-        hostsMatchStrict(candHost, hostname, { allowSharedRoot: true }) ||
-        hostsMatchStrict(candHost, bareHost, { allowSharedRoot: true });
-      if (sameDomain && !/\/(?:cdn-cgi|error|blocked)(?:\/|$)/i.test(candObj.pathname)) {
-        psiTargetUrl = candObj.href;
-      }
-    } catch {}
-
-    onProgress?.('Direct HTML blocked by WAF — running Google PageSpeed Insights / Lighthouse fallback...', 'Google PageSpeed Insights');
-
-    // Run Google PSI fallback, SERP index enrichment, and robots/sitemap checks in parallel
-    const [psiRes, serpInfo, robotsAndSitemaps] = await Promise.all([
-      enablePsiFallback
-        ? fetchPageSpeedInsights(psiTargetUrl, { strategy: 'mobile', timeoutMs: psiTimeoutMs })
-        : Promise.resolve({ ok: false, skipped: true, error: null }),
-      (async () => {
-        let s = await fetchGoogleSerpInfo(bareHost, 6);
-        if (!s?.organic?.[0] && destinationHost !== hostname) {
-          s = await fetchGoogleSerpInfo(hostname, 6);
-        }
-        return s;
-      })(),
-      fetchRobotsAndSitemaps(psiTargetUrl, destinationHost || hostname).catch(() => ({
-        robotsPolicy: { found: false, url: `${new URL(psiTargetUrl).origin}/robots.txt`, sitemap_urls: [], ai_crawlers: {} },
-        sitemapDiscovery: { found: false, sitemap_url: null, total_urls_discovered: 0 },
-        sitemapUrls: [],
-      })),
-    ]);
-
-    const organicHit = serpInfo?.organic?.[0];
-    if (organicHit) {
-      result.title = organicHit.title || '';
-      result.description = organicHit.snippet || '';
-      const candidateBrand = cleanTitleToName(organicHit.title, bareHost);
-      if (candidateBrand && candidateBrand.length >= 2) {
-        result.company_name = candidateBrand;
-      }
-      if (organicHit.link) {
-        result.canonical_url = organicHit.link;
-      }
-    }
-
-    // Live Wikidata lookup for authoritative Knowledge Graph entity
-    let isRootAudit = true;
-    try {
-      const reqPath = new URL(normalizedUrl).pathname;
-      isRootAudit = !reqPath || reqPath === '/' || /^\/(?:he|en|ar|fr|es|de)\/?$/.test(reqPath);
-    } catch {}
-    const searchTerms = [
-      result.company_name,
+    const fallbackOutcome = await runPsiFallbackEnrichment({
+      result,
+      normalizedUrl,
+      hostname,
+      bareHost,
+      destinationHost,
       formattedBrand,
-      bareHost.split('.')[0],
-      hostname.replace(/^www\./, '').split('.')[0]
-    ];
-    const wd = await lookupWikidataEntity(searchTerms, candidateHosts, [], { isRootAudit });
-
-    if (wd) {
-      result.company_name = wd.label || result.company_name;
-      if (!result.description && wd.description) {
-        result.description = `${result.company_name} — ${wd.description}.`;
-      }
-      if (!result.title) {
-        result.title = `${result.company_name} — Official Website`;
-      }
-    }
-    result.logo_url = `https://www.google.com/s2/favicons?domain=${bareHost}&sz=128`;
-
-    const orgType = wd
-      ? (wd.label.toLowerCase().includes('airline') ? 'Airline' : 'Corporation')
-      : (bareHost.includes('airline') || result.company_name.toLowerCase().includes('airline') ? 'Airline' : 'Organization');
-
-    if (psiRes?.ok && psiRes.telemetry) {
-      const psi = psiRes.telemetry;
-      const serpItems = Array.isArray(serpInfo?.organic) ? serpInfo.organic : [];
-      const serpPassages = serpItems
-        .filter((o) => o?.snippet && o?.link)
-        .slice(0, 6)
-        .map((o) => ({
-          url: o.link,
-          section: String(o.title || result.company_name).slice(0, 120),
-          text: cleanExtractedText(o.snippet),
-          type: 'serper_snippet',
-          source: 'serper_index',
-        }));
-      const serpTopics = [...new Set(
-        serpItems
-          .map((o) => String(o?.title || '').split(/[|\-—–]/)[0].trim())
-          .filter((t) => t.length >= 3 && t.length <= 55)
-      )].slice(0, 8);
-      const sameAsLinks = dedupeSameAsLinks([wd?.wikipediaUrl, wd?.wikidataUrl].filter(Boolean), true);
-      const entityGroundingScore = Math.min(
-        100,
-        Math.max(
-          15,
-          (wd?.wikidataUrl ? 25 : 0) +
-          (wd?.wikipediaUrl ? 15 : 0) +
-          (psi.seo_audits.has_canonical === true ? 10 : 0) +
-          ((psi.categories.seo ?? 0) >= 80 ? 10 : 0) +
-          (sameAsLinks.length >= 2 ? 8 : (sameAsLinks.length === 1 ? 4 : 0))
-        )
-      );
-
-      if (!result.title) {
-        result.title = `${result.company_name} — Official Website`;
-      }
-
-      result.is_unreachable = false;
-      result.is_bot_protected = true;
-      result.direct_crawl_blocked = true;
-      result.direct_crawl_block_reason = botReason;
-      result.crawl_blocked = false;
-      result.crawl_status = 'psi_fallback';
-      result.crawl_quality = 'psi_fallback';
-      result.crawl_fallback_used = true;
-      result.crawl_fallback_source = 'google_pagespeed_insights';
-      result.verified_dom_extracted = false;
-      result.verified_psi_extracted = true;
-      result.psi_fallback_attempted = true;
-      result.http_status = 200;
-      result.canonical_url = psi.final_url || organicHit?.link || normalizedUrl;
-      result.crawling_issues = [
-        `Direct automated HTML fetch encountered ${botReason}; live SEO, Accessibility & Core Web Vitals signals were recovered via Google PageSpeed Insights / Lighthouse (${psi.strategy}).`
-      ];
-
-      const snippetParts = [
-        `${result.company_name} (${bareHost})`,
-        result.description || result.title || '',
-        ...serpItems.slice(0, 3).map((o) => o?.snippet || ''),
-      ].filter(Boolean);
-      const contentSnippet = cleanExtractedText(snippetParts.join(' — ')).slice(0, 2500);
-
-      result.live_signals = {
-        verified_dom_extracted: false,
-        verified_psi_extracted: true,
-        crawl_status: 'psi_fallback',
-        is_bot_protected: true,
-        extraction_source: 'google_pagespeed_insights',
-        schemas_uninspected_psi: true,
-        psi_telemetry: psi,
-        schemas: [],
-        entity_grounding: {
-          has_organization_schema: false,
-          organization_type: orgType,
-          crawl_blocked: false,
-          direct_crawl_blocked: true,
-          crawl_status_label: `WAF Shield on Direct Crawl — Recovered via Google PageSpeed Insights (${botReason})`,
-          is_subclass: orgType !== 'Organization',
-          legal_name: wd?.label || result.company_name,
-          tax_id: null,
-          has_certifications: [],
-          wikidata_url: wd?.wikidataUrl || null,
-          wikidata_qid: wd?.qid || null,
-          wikidata_description: wd?.description || null,
-          wikidata_in_schema: false,
-          wikipedia_url: wd?.wikipediaUrl || null,
-          same_as_links: sameAsLinks,
-          schema_same_as_count: 0,
-          knows_about: [],
-          inferred_topics: serpTopics.slice(0, 6),
-          related_entities: [],
-          entity_grounding_score: entityGroundingScore,
-        },
-        detected_entities: [{ '@type': orgType, name: result.company_name }],
-        headings: { h1: null, h2: null, h3: null, h4: null },
-        landmarks: {
-          main: psi.seo_audits.has_main_landmark === true,
-          nav: null,
-          article: null,
-          header: null,
-          footer: null,
-        },
-        images: {
-          with_alt: null,
-          without_alt: psi.seo_audits.missing_alt_count,
-          missing_alt_samples: psi.seo_audits.missing_alt_samples,
-        },
-        aio_signals: {
-          tables: null,
-          ordered_lists: null,
-          unordered_lists: null,
-          faq_blocks: null,
-          word_count: null,
-          internal_links: null,
-          external_links: null,
-          descriptive_anchor_count: null,
-          generic_anchor_count: psi.seo_audits.generic_link_count,
-          generic_anchor_samples: psi.seo_audits.generic_anchor_samples,
-          internal_link_samples: [],
-          is_spa: false,
-          has_breadcrumb_schema: false,
-          has_faq_schema: false,
-          h1_text: '',
-          h2_texts: [],
-          has_viewport: psi.seo_audits.has_viewport !== false,
-          has_canonical: psi.seo_audits.has_canonical !== false,
-          has_meta_description: psi.seo_audits.has_meta_description !== false,
-          crawlable_anchors_ok: psi.seo_audits.crawlable_anchors_ok,
-          descriptive_link_text_ok: psi.seo_audits.descriptive_link_text_ok,
-          heading_order_ok: psi.seo_audits.heading_order_ok,
-          dom_size_elements: psi.seo_audits.dom_size_elements,
-        },
-        robots_policy: {
-          ...(robotsAndSitemaps?.robotsPolicy || { found: false }),
-          psi_is_crawlable: psi.seo_audits.is_crawlable,
-          psi_robots_txt_valid: psi.seo_audits.robots_txt_valid,
-        },
-        sitemap_discovery: robotsAndSitemaps?.sitemapDiscovery || { found: false },
-        passages: serpPassages,
-        crawled_pages: [
-          {
-            url: result.canonical_url,
-            title: String(result.title || '').slice(0, 90),
-            h1: '',
-            category: 'homepage',
-            status: '200 OK (Google PSI)',
-            word_count: null,
-            schemas: [],
-            has_h1: null,
-            has_canonical: psi.seo_audits.has_canonical === true,
-            images_total: null,
-            missing_alt_count: psi.seo_audits.missing_alt_count,
-            passage_count: serpPassages.length,
-            source: 'google_pagespeed_insights',
-          },
-        ],
-        site_crawl_summary: {
-          pages_audited: 1,
-          extraction_source: 'google_pagespeed_insights',
-          psi_seo_score: psi.categories.seo,
-          psi_performance_score: psi.categories.performance,
-          psi_accessibility_score: psi.categories.accessibility,
-          dom_size_elements: psi.seo_audits.dom_size_elements,
-          total_missing_alts: psi.seo_audits.missing_alt_count,
-          discovered_topics: serpTopics.slice(0, 10),
-        },
-        content_snippet: contentSnippet,
-      };
-
-      result.run_provenance = {
-        requested_url: normalizedUrl,
-        final_url: result.canonical_url,
-        fetch_method: 'google_pagespeed_insights',
-        render_mode: 'lighthouse_rendered',
-        parser: 'pagespeed_v5',
-        strategy: psi.strategy,
-        lighthouse_version: psi.lighthouse_version,
-        direct_waf_reason: botReason,
-        captured_at: psi.fetched_at,
-        content_hash: crypto
-          .createHash('sha256')
-          .update(JSON.stringify({ final_url: psi.final_url, categories: psi.categories, cwv: psi.core_web_vitals, seo_audits: psi.seo_audits }))
-          .digest('hex')
-          .slice(0, 12),
-      };
-
-      result.crawl_metrics = {
-        http_status: 200,
-        extraction_source: 'google_pagespeed_insights',
-        dom_size_elements: psi.seo_audits.dom_size_elements,
-        psi_seo_score: psi.categories.seo,
-        psi_performance_score: psi.categories.performance,
-        psi_accessibility_score: psi.categories.accessibility,
-        cwv_source: psi.core_web_vitals.source,
-        pages_audited: 1,
-        grounding_health: entityGroundingScore,
-      };
-
+      candidateHosts,
+      botReason,
+      enablePsiFallback,
+      psiTimeoutMs,
+      onProgress,
+      isThinShell: false,
+    });
+    if (fallbackOutcome.recovered) {
       return result;
     }
+    const { psiRes, wd, orgType } = fallbackOutcome;
 
     if (isTarpitTimeout) {
       const { codes } = extractFetchErrorCodes(lastFetchError);
