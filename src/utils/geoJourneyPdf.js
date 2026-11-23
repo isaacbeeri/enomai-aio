@@ -140,6 +140,7 @@ export const generateGeoJourneyPdf = async ({
   internalArchData: passedInternalArchData = null,
   expandedFullDetails = {},
   selectedParamRemedy = null,
+  selectedDiagnosticItems = [],
   onProgress = null,
   download = true,
   logoLoader = null,
@@ -1392,6 +1393,38 @@ ${pillarExamples.slice(0, 3).map((p, i) => `    {
       ],
     });
 
+    if (Array.isArray(selectedDiagnosticItems) && selectedDiagnosticItems.length > 0) {
+      builder.drawSectionHeader(
+        'Selected Diagnostic Findings & Recommended Actions',
+        'PageSpeed Insights & Entity Knowledge Graph items explicitly pinned to this Executive Report'
+      );
+      builder.drawTable({
+        columns: [
+          { label: 'Diagnostic Item', width: 1.85 },
+          { label: 'Measured Result', width: 1.15, align: 'center' },
+          { label: 'Analysis & Impact', width: 2.35 },
+          { label: 'Recommended Action', width: 2.35 },
+        ],
+        rows: selectedDiagnosticItems.map((item) => [
+          { text: `${item.title}\n(${item.section})`, bold: true },
+          {
+            text: String(item.valueLabel || 'N/A'),
+            bold: true,
+            color:
+              item.status === 'good'
+                ? [22, 163, 74]
+                : item.status === 'critical'
+                  ? [220, 38, 38]
+                  : item.status === 'needs_work'
+                    ? [217, 119, 6]
+                    : [71, 85, 105],
+          },
+          item.explanation || '',
+          item.recommendation || '',
+        ]),
+      });
+    }
+
     builder.drawSectionHeader(
       'Appendix: Reviewed Items — Inconclusive, Unmeasured, or Pending Policy Sign-Off',
       'Items checked during the audit that were excluded from main scoring due to missing evidence, static-HTML limits, or required owner approval'
@@ -1555,6 +1588,38 @@ ${pillarExamples.slice(0, 3).map((p, i) => `    {
       blocks,
     });
   });
+
+  if (Array.isArray(selectedDiagnosticItems) && selectedDiagnosticItems.length > 0) {
+    builder.drawSectionHeader(
+      'Selected Diagnostic Findings & Recommended Actions',
+      'PageSpeed Insights & Entity Knowledge Graph items explicitly pinned to this Executive Report'
+    );
+    builder.drawTable({
+      columns: [
+        { label: 'Diagnostic Item', width: 1.85 },
+        { label: 'Measured Result', width: 1.15, align: 'center' },
+        { label: 'Analysis & Impact', width: 2.35 },
+        { label: 'Recommended Action', width: 2.35 },
+      ],
+      rows: selectedDiagnosticItems.map((item) => [
+        { text: `${item.title}\n(${item.section})`, bold: true },
+        {
+          text: String(item.valueLabel || 'N/A'),
+          bold: true,
+          color:
+            item.status === 'good'
+              ? [22, 163, 74]
+              : item.status === 'critical'
+                ? [220, 38, 38]
+                : item.status === 'needs_work'
+                  ? [217, 119, 6]
+                  : [71, 85, 105],
+        },
+        item.explanation || '',
+        item.recommendation || '',
+      ]),
+    });
+  }
 
   if (typeof onProgress === 'function') onProgress(3, 3);
   const safeSlug = domain.replace(/[^a-z0-9]/gi, '_');
