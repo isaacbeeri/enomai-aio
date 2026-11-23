@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth, useBrandTheme } from '../App';
 import { generateQaCompliancePdf } from '../utils/qaCompliancePdf';
-import { hasHebrewContent } from '../utils/pdfEngine';
 import { triggerBlobDownload } from '../utils/downloadHelper';
 import { classifyQaItem, buildAndValidateFaqJsonLd } from '../utils/qaAuditAnalyzer';
 import { 
@@ -672,20 +671,15 @@ export default function GenerateQA() {
                     <FileText className="w-3.5 h-3.5" />
                     <span>TXT</span>
                   </button>
-                  {(() => {
-                    const hasHebrewQas = qas.some((q) => String(q?.language || '').toLowerCase() === 'hebrew' || hasHebrewContent([q?.question, q?.answer, q?.category]));
-                    return (
-                      <button
-                        onClick={() => !hasHebrewQas && handleDownloadFullReport()}
-                        disabled={downloadingPdf || hasHebrewQas}
-                        title={hasHebrewQas ? 'Hebrew PDF export is temporarily gated while RTL PDF text-layer encoding is upgraded' : 'Download Q&A Compliance Report (PDF)'}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary/95 text-white text-xs font-bold shadow-md shadow-primary/10 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                      >
-                        {downloadingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-                        <span>{hasHebrewQas ? 'PDF Gated (Hebrew RTL)' : (downloadingPdf ? 'Generating PDF...' : 'Download Report')}</span>
-                      </button>
-                    );
-                  })()}
+                  <button
+                    onClick={handleDownloadFullReport}
+                    disabled={downloadingPdf}
+                    title="Download Q&A Compliance Report (PDF)"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary/95 text-white text-xs font-bold shadow-md shadow-primary/10 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    {downloadingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                    <span>{downloadingPdf ? 'Generating PDF...' : 'Download Report'}</span>
+                  </button>
                 </div>
               </div>
 
