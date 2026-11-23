@@ -1,0 +1,342 @@
+/**
+ * Builds domain- and value-specific explanations and recommended actions
+ * for Google PageSpeed Insights & Lighthouse Recovery and
+ * Entity Knowledge Graph & AI Grounding cards in GEOJourney.
+ */
+
+export function buildPsiDiagnosticItems({ psi, companyName, domain }) {
+  if (!psi) return [];
+  const brand = companyName || domain || 'this website';
+  const host = domain || 'this domain';
+  const cats = psi.categories || {};
+  const cwv = psi.core_web_vitals || {};
+  const sa = psi.seo_audits || {};
+  const strategy = psi.strategy || 'mobile';
+
+  const items = [];
+
+  // 1. Lighthouse SEO
+  const seo = cats.seo;
+  items.push({
+    id: 'psi_seo',
+    section: 'Google PageSpeed Insights & Lighthouse',
+    title: 'Lighthouse SEO',
+    valueLabel: seo != null ? `${seo}/100` : 'N/A',
+    status: seo == null ? 'info' : seo >= 90 ? 'good' : seo >= 70 ? 'needs_work' : 'critical',
+    explanation:
+      seo == null
+        ? `Lighthouse could not compute a technical SEO score for ${host} during this ${strategy} run.`
+        : seo >= 90
+          ? `${brand} scored ${seo}/100 on Lighthouse SEO (${strategy}), meaning core crawlability, title/meta tags, and indexation signals are properly configured for search and AI crawlers.`
+          : `${brand} scored ${seo}/100 on Lighthouse SEO (${strategy}), indicating technical SEO gaps (such as missing meta descriptions, canonical tags, or blocked crawl directives) that reduce AI retrieval confidence.`,
+    recommendation:
+      seo == null
+        ? `Re-run the audit or inspect ${host} in Google PageSpeed Insights to confirm technical SEO checks.`
+        : seo >= 90
+          ? `Maintain your ${seo}/100 technical SEO baseline and ensure new landing pages keep clean canonicals and meta descriptions.`
+          : `Fix failing Lighthouse SEO checks on ${host}—prioritize crawlable links, unique <title> and meta descriptions, and a valid canonical URL.`,
+  });
+
+  // 2. Performance
+  const perf = cats.performance;
+  items.push({
+    id: 'psi_performance',
+    section: 'Google PageSpeed Insights & Lighthouse',
+    title: 'Performance',
+    valueLabel: perf != null ? `${perf}/100` : 'N/A',
+    status: perf == null ? 'info' : perf >= 90 ? 'good' : perf >= 50 ? 'needs_work' : 'critical',
+    explanation:
+      perf == null
+        ? `Lighthouse Performance could not be measured for ${host} in this run.`
+        : perf >= 90
+          ? `${brand} achieved a strong ${perf}/100 ${strategy} Performance score, so pages render quickly for both human visitors and headless AI crawlers.`
+          : perf >= 50
+            ? `${brand} scored ${perf}/100 on ${strategy} Performance. Moderate script or asset bottlenecks are slowing page rendering.`
+            : `${brand} scored ${perf}/100 on ${strategy} Performance (critical). Heavy JavaScript execution and render-blocking assets significantly delay page rendering for users and AI indexing bots.`,
+    recommendation:
+      perf == null
+        ? `Verify ${host} directly in PageSpeed Insights to capture a live Performance score.`
+        : perf >= 90
+          ? `Keep JavaScript bundles lean and monitor ${strategy} performance after major releases.`
+          : `Defer non-critical JavaScript, trim unused third-party tags, compress hero media (WebP/AVIF), and enable server-side or edge caching on ${host}.`,
+  });
+
+  // 3. Accessibility
+  const a11y = cats.accessibility;
+  items.push({
+    id: 'psi_accessibility',
+    section: 'Google PageSpeed Insights & Lighthouse',
+    title: 'Accessibility',
+    valueLabel: a11y != null ? `${a11y}/100` : 'N/A',
+    status: a11y == null ? 'info' : a11y >= 90 ? 'good' : a11y >= 70 ? 'needs_work' : 'critical',
+    explanation:
+      a11y == null
+        ? `Lighthouse Accessibility score was not available for ${host}.`
+        : a11y >= 90
+          ? `${brand} scored ${a11y}/100 on Accessibility—strong semantic HTML, ARIA landmarks, and contrast also help AI engines parse page hierarchy accurately.`
+          : `${brand} scored ${a11y}/100 on Accessibility. Missing semantic landmarks, alt text, or contrast issues make content harder for both assistive tools and AI parsers to interpret.`,
+    recommendation:
+      a11y == null
+        ? `Run an accessibility check on ${host} to verify semantic headings and ARIA structure.`
+        : a11y >= 90
+          ? `Preserve clean heading hierarchy (H1–H3) and descriptive alt attributes across templates.`
+          : `Add descriptive alt text to images, fix heading order, ensure form labels/ARIA attributes are present, and improve color contrast on ${host}.`,
+  });
+
+  // 4. LCP
+  const lcpSec = cwv.lcp_ms != null ? Number((cwv.lcp_ms / 1000).toFixed(2)) : null;
+  items.push({
+    id: 'psi_lcp',
+    section: 'Google PageSpeed Insights & Lighthouse',
+    title: 'LCP (Largest Contentful Paint)',
+    valueLabel: lcpSec != null ? `${lcpSec.toFixed(2)}s` : 'N/A',
+    status: lcpSec == null ? 'info' : lcpSec <= 2.5 ? 'good' : lcpSec <= 4.0 ? 'needs_work' : 'critical',
+    explanation:
+      lcpSec == null
+        ? `Largest Contentful Paint (LCP) was not reported for ${host} in this run.`
+        : lcpSec <= 2.5
+          ? `LCP on ${host} is ${lcpSec.toFixed(2)}s (Good, <= 2.5s), meaning the main visible content loads fast.`
+          : lcpSec <= 4.0
+            ? `LCP on ${host} is ${lcpSec.toFixed(2)}s (Needs Improvement; Google's Good threshold is <= 2.5s). Visitors wait over ${lcpSec.toFixed(1)} seconds to see the primary hero content.`
+            : `LCP on ${host} is ${lcpSec.toFixed(2)}s (Poor; Google's Good threshold is <= 2.5s), hurting Core Web Vitals rankings and user engagement.`,
+    recommendation:
+      lcpSec == null
+        ? `Check ${host} in Search Console Core Web Vitals or PageSpeed Insights for LCP telemetry.`
+        : lcpSec <= 2.5
+          ? `Keep preloading your hero image/font and maintain fast TTFB.`
+          : `Preload the LCP hero image/font (<link rel="preload">), reduce server TTFB, and remove render-blocking CSS/JS above the fold on ${host}.`,
+  });
+
+  // 5. INP (CrUX) or TBT (Lab)
+  const hasInp = cwv.inp_ms != null;
+  const respMs = hasInp ? cwv.inp_ms : cwv.tbt_ms;
+  const respTitle = hasInp ? 'INP (CrUX)' : 'TBT (Lab)';
+  items.push({
+    id: 'psi_inp',
+    section: 'Google PageSpeed Insights & Lighthouse',
+    title: respTitle,
+    valueLabel: respMs != null ? `${respMs}ms` : 'N/A',
+    status:
+      respMs == null
+        ? 'info'
+        : hasInp
+          ? respMs <= 200 ? 'good' : respMs <= 500 ? 'needs_work' : 'critical'
+          : respMs <= 200 ? 'good' : respMs <= 600 ? 'needs_work' : 'critical',
+    explanation:
+      respMs == null
+        ? `Interactivity timing (${respTitle}) was not available for ${host} in this run.`
+        : hasInp
+          ? `Real-user Interaction to Next Paint (INP) on ${host} is ${respMs}ms (${respMs <= 200 ? 'Good <= 200ms' : respMs <= 500 ? 'Needs Improvement: 200–500ms' : 'Poor > 500ms'}). Long main-thread JavaScript tasks delay click/tap responses.`
+          : `Lab Total Blocking Time (TBT) on ${host} is ${respMs}ms (${respMs <= 200 ? 'Good <= 200ms' : respMs <= 600 ? 'Moderate' : 'High > 600ms'}), reflecting how long JavaScript blocks main-thread responsiveness during load.`,
+    recommendation:
+      respMs == null
+        ? `Monitor real-user INP in Google Search Console once traffic data is available.`
+        : respMs <= 200
+          ? `Maintain low main-thread blocking by keeping third-party scripts lightweight.`
+          : `Break up long JavaScript tasks (>50ms), defer heavy third-party widgets/trackers, and hydrate interactive components lazily on ${host}.`,
+  });
+
+  // 6. CLS
+  const cls = cwv.cls != null ? Number(cwv.cls) : null;
+  items.push({
+    id: 'psi_cls',
+    section: 'Google PageSpeed Insights & Lighthouse',
+    title: 'CLS (Cumulative Layout Shift)',
+    valueLabel: cls != null ? String(cls) : 'N/A',
+    status: cls == null ? 'info' : cls <= 0.1 ? 'good' : cls <= 0.25 ? 'needs_work' : 'critical',
+    explanation:
+      cls == null
+        ? `Cumulative Layout Shift (CLS) was not reported for ${host}.`
+        : cls <= 0.1
+          ? `CLS on ${host} is ${cls} (Good, <= 0.10), meaning page elements stay visually stable while loading.`
+          : cls <= 0.25
+            ? `CLS on ${host} is ${cls} (Needs Improvement; target <= 0.10). Visible elements shift noticeably during load.`
+            : `CLS on ${host} is ${cls} (Poor; Google's Good threshold is <= 0.10). Major layout jumps occur during page load, degrading UX and Core Web Vitals.`,
+    recommendation:
+      cls == null
+        ? `Inspect ${host} in Lighthouse to verify layout stability.`
+        : cls <= 0.1
+          ? `Continue setting explicit aspect ratios/dimensions on images and embedded widgets.`
+          : `Set explicit width/height (or CSS aspect-ratio) on all images, banners, and dynamic widgets, and reserve space for cookie/promo bars before they load on ${host}.`,
+  });
+
+  // 7. Technical Chips
+  items.push({
+    id: 'psi_crawlable',
+    section: 'Google PageSpeed Insights & Lighthouse',
+    title: 'Crawlable',
+    valueLabel: sa.is_crawlable === true ? 'Pass' : sa.is_crawlable === false ? 'Fail' : 'N/A',
+    status: sa.is_crawlable === true ? 'good' : sa.is_crawlable === false ? 'critical' : 'info',
+    explanation:
+      sa.is_crawlable === true
+        ? `Google Lighthouse confirmed ${host} is indexable (no blocking noindex directive on the rendered page).`
+        : sa.is_crawlable === false
+          ? `Lighthouse detected a crawl/index block (such as noindex or blocked status) on ${host}.`
+          : `Crawlability status could not be confirmed from Lighthouse for ${host}.`,
+    recommendation:
+      sa.is_crawlable === true
+        ? `Keep public pages free of accidental noindex headers or meta tags.`
+        : `Remove unintended X-Robots-Tag / meta robots noindex directives on public landing pages of ${host}.`,
+  });
+
+  items.push({
+    id: 'psi_canonical',
+    section: 'Google PageSpeed Insights & Lighthouse',
+    title: 'Canonical',
+    valueLabel: sa.has_canonical === true ? 'Pass' : sa.has_canonical === false ? 'Fail' : 'N/A',
+    status: sa.has_canonical === true ? 'good' : sa.has_canonical === false ? 'needs_work' : 'info',
+    explanation:
+      sa.has_canonical === true
+        ? `${host} declares a valid rel="canonical" link, preventing duplicate-URL dilution across search and AI indexes.`
+        : sa.has_canonical === false
+          ? `${host} is missing a valid rel="canonical" tag, risking duplicate URL indexing.`
+          : `Canonical tag status was not returned by Lighthouse for ${host}.`,
+    recommendation:
+      sa.has_canonical === true
+        ? `Ensure localized/parameterized URLs on ${host} continue pointing to their canonical targets.`
+        : `Add a self-referencing <link rel="canonical" href="https://${host}/" /> in the <head> of ${host}.`,
+  });
+
+  items.push({
+    id: 'psi_meta_desc',
+    section: 'Google PageSpeed Insights & Lighthouse',
+    title: 'Meta Description',
+    valueLabel: sa.has_meta_description === true ? 'Pass' : sa.has_meta_description === false ? 'Fail' : 'N/A',
+    status: sa.has_meta_description === true ? 'good' : sa.has_meta_description === false ? 'needs_work' : 'info',
+    explanation:
+      sa.has_meta_description === true
+        ? `${host} includes a meta description that search and AI snippets can use to summarize ${brand}.`
+        : sa.has_meta_description === false
+          ? `${host} is missing a meta description, leaving search and AI engines to guess page summaries.`
+          : `Meta description status was not reported for ${host}.`,
+    recommendation:
+      sa.has_meta_description === true
+        ? `Keep meta descriptions concise (120–155 chars) and fact-dense with ${brand}'s core offering.`
+        : `Add a clear, factual <meta name="description" content="..."> summarizing ${brand}'s primary services.`,
+  });
+
+  items.push({
+    id: 'psi_viewport',
+    section: 'Google PageSpeed Insights & Lighthouse',
+    title: 'Viewport',
+    valueLabel: sa.has_viewport === true ? 'Pass' : sa.has_viewport === false ? 'Fail' : 'N/A',
+    status: sa.has_viewport === true ? 'good' : sa.has_viewport === false ? 'needs_work' : 'info',
+    explanation:
+      sa.has_viewport === true
+        ? `${host} includes a mobile-friendly viewport meta tag.`
+        : sa.has_viewport === false
+          ? `${host} is missing a <meta name="viewport"> tag, which can break mobile rendering.`
+          : `Lighthouse did not return a separate viewport audit result for ${host} in this run (check HTML <head> directly).`,
+    recommendation:
+      sa.has_viewport === true
+        ? `Keep <meta name="viewport" content="width=device-width, initial-scale=1"> intact.`
+        : `Verify <meta name="viewport" content="width=device-width, initial-scale=1"> is present in the <head> of ${host}.`,
+  });
+
+  items.push({
+    id: 'psi_robots',
+    section: 'Google PageSpeed Insights & Lighthouse',
+    title: 'Robots.txt',
+    valueLabel: sa.robots_txt_valid === true ? 'Pass' : sa.robots_txt_valid === false ? 'Fail' : 'N/A',
+    status: sa.robots_txt_valid === true ? 'good' : sa.robots_txt_valid === false ? 'needs_work' : 'info',
+    explanation:
+      sa.robots_txt_valid === true
+        ? `${host}/robots.txt is reachable and syntactically valid.`
+        : sa.robots_txt_valid === false
+          ? `${host}/robots.txt returned syntax errors or could not be parsed cleanly.`
+          : `Robots.txt validation status was not returned in this Lighthouse run.`,
+    recommendation:
+      sa.robots_txt_valid === true
+        ? `Review ${host}/robots.txt periodically to ensure AI search bots (e.g. OAI-SearchBot, Google-Extended, PerplexityBot) align with your brand policy.`
+        : `Serve a clean, valid text/plain robots.txt at https://${host}/robots.txt exempted from WAF JS challenges.`,
+  });
+
+  const missingAlt = sa.missing_alt_count ?? 0;
+  items.push({
+    id: 'psi_missing_alt',
+    section: 'Google PageSpeed Insights & Lighthouse',
+    title: 'Missing Alt',
+    valueLabel: String(missingAlt),
+    status: missingAlt === 0 ? 'good' : missingAlt <= 5 ? 'needs_work' : 'critical',
+    explanation:
+      missingAlt === 0
+        ? `0 images on ${host} were flagged as missing alt text—great for accessibility and multimodal AI understanding.`
+        : `${missingAlt} image(s) on ${host} are missing descriptive alt attributes, reducing accessibility and visual context for AI engines.`,
+    recommendation:
+      missingAlt === 0
+        ? `Maintain descriptive alt attributes on all meaningful content images.`
+        : `Add concise, descriptive alt="..." text to the ${missingAlt} image(s) missing alt attributes on ${host}.`,
+  });
+
+  return items;
+}
+
+export function buildEntityDiagnosticItems({ entityGrounding, companyName, domain }) {
+  if (!entityGrounding) return [];
+  const brand = companyName || domain || 'this brand';
+  const host = domain || 'this domain';
+  const eg = entityGrounding;
+  const isBlocked = Boolean(eg.crawl_blocked || eg.organization_type === 'Firewall / Bot-Protected Entity');
+  const orgType = eg.organization_type && eg.organization_type !== 'Firewall / Bot-Protected Entity'
+    ? eg.organization_type
+    : 'Organization';
+  const sameAsCount = eg.same_as_links?.length || 0;
+  const knowsAboutCount = eg.knows_about?.length || 0;
+
+  return [
+    {
+      id: 'entity_ontology',
+      section: 'Entity Knowledge Graph & AI Grounding',
+      title: 'Schema Ontology',
+      valueLabel: isBlocked ? `WAF / Bot-Protected (Target: ${orgType})` : `${orgType}${eg.is_subclass ? ' (Recognized Subtype)' : ''}`,
+      status: isBlocked ? 'needs_work' : eg.is_subclass ? 'good' : 'info',
+      explanation: isBlocked
+        ? `Direct static HTML/JSON-LD on ${host} was blocked by WAF, so Enomai could not verify the live Schema.org @type directly (recommended subtype: ${orgType}).`
+        : `${brand} is declared as Schema.org @type "${orgType}"${eg.is_subclass ? ' (a specific, high-precision industry subtype)' : ' (a broad base entity type)'}. AI engines use this @type to classify what ${brand} is.`,
+      recommendation: isBlocked
+        ? `Allowlist verified AI/Enomai inspection or verify in Google Rich Results Test that ${host} outputs @type "${orgType}" JSON-LD.`
+        : eg.is_subclass
+          ? `Keep @type "${orgType}" consistent across your homepage and about pages with a persistent @id.`
+          : `Upgrade generic Organization/Website schema to a specific Schema.org subtype (such as Corporation, Airline, SoftwareApplication, or FinancialService) for ${brand}.`,
+    },
+    {
+      id: 'entity_wikidata',
+      section: 'Entity Knowledge Graph & AI Grounding',
+      title: 'Wikidata Grounding',
+      valueLabel: eg.wikidata_url ? `Grounded (${eg.wikidata_url.split('/').pop() || 'QID'})` : 'Missing Wikidata',
+      status: eg.wikidata_url ? 'good' : 'needs_work',
+      explanation: eg.wikidata_url
+        ? `${brand} is linked to a verified Wikidata Knowledge Graph entity (${eg.wikidata_url}), helping ChatGPT, Gemini, and Perplexity disambiguate ${brand} from similarly named entities.`
+        : `No verified Wikidata entity link (QID) was found for ${brand}, which increases the risk of entity confusion in AI answers.`,
+      recommendation: eg.wikidata_url
+        ? `Include "${eg.wikidata_url}" in your Organization JSON-LD sameAs array on ${host} so crawlers connect your domain directly to your Wikidata QID.`
+        : `Create or verify a Wikidata item for ${brand} (with official website ${host}) and reference its Wikidata URL in your Organization schema sameAs array.`,
+    },
+    {
+      id: 'entity_registration',
+      section: 'Entity Knowledge Graph & AI Grounding',
+      title: 'Official Registration',
+      valueLabel: eg.tax_id ? `ID: ${eg.tax_id}` : 'Not Stated',
+      status: eg.tax_id ? 'good' : 'needs_work',
+      explanation: eg.tax_id
+        ? `Official registration/tax identifier (${eg.tax_id}) was detected for ${brand}, strengthening legal entity verification for AI engines.`
+        : `No official registration identifier (such as leiCode, taxID, vatID, or duns) was detected in ${brand}'s public schema or extracted entity signals.`,
+      recommendation: eg.tax_id
+        ? `Keep your official registration ID (${eg.tax_id}) and legalName accurate in Organization JSON-LD.`
+        : `Add official corporate identifiers (e.g., legalName, leiCode, vatID, or taxID) to ${brand}'s Organization JSON-LD on ${host} to boost E-E-A-T trust.`,
+    },
+    {
+      id: 'entity_topical',
+      section: 'Entity Knowledge Graph & AI Grounding',
+      title: 'Topical Authority',
+      valueLabel: knowsAboutCount > 0 ? `${knowsAboutCount} Topics Declared (${sameAsCount} sameAs)` : `Missing knowsAbout (${sameAsCount} sameAs)`,
+      status: knowsAboutCount > 0 ? 'good' : 'needs_work',
+      explanation: knowsAboutCount > 0
+        ? `${brand} declares ${knowsAboutCount} knowsAbout topic(s) and ${sameAsCount} sameAs profile(s), explicitly telling AI engines which subjects ${brand} is an authority on.`
+        : `${brand} currently has 0 knowsAbout topics declared in schema (${sameAsCount} sameAs profile(s) found). Without knowsAbout, AI models must infer ${brand}'s core expertise indirectly.`,
+      recommendation: knowsAboutCount > 0
+        ? `Keep knowsAbout topics aligned with ${brand}'s highest-value products/services and expand sameAs links to official Wikipedia, LinkedIn, and industry registries.`
+        : `Add a "knowsAbout" array to ${brand}'s Organization JSON-LD listing 5–10 core areas of expertise, and ensure all official social/Wikipedia profiles are linked in "sameAs".`,
+    },
+  ];
+}

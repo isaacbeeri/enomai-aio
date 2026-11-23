@@ -20,7 +20,8 @@ import {
   RotateCcw,
   Network,
   ShieldCheck,
-  ExternalLink
+  ExternalLink,
+  X
 } from 'lucide-react';
 import { 
   Radar, 
@@ -39,6 +40,7 @@ import {
 import { jsPDF } from 'jspdf';
 import CompanyLogo, { OrbitalAnalysisLogo, extractCleanDomain } from '../components/CompanyLogo';
 import { generateGeoJourneyPdf } from '../utils/geoJourneyPdf';
+import { buildPsiDiagnosticItems, buildEntityDiagnosticItems } from '../utils/diagnosticInsights';
 import { appendDownloadTimestamp, shouldGatePdfForHebrew } from '../utils/pdfEngine';
 import { triggerBlobDownload, downloadEvidenceTrailJson, downloadLlmsTxt } from '../utils/downloadHelper';
 
@@ -146,6 +148,35 @@ export default function GEOJourney() {
   // Solution generator & full-detail selection states
   const [solutions, setSolutions] = useState({});
   const [expandedFullDetails, setExpandedFullDetails] = useState({});
+  const [activeBalloonId, setActiveBalloonId] = useState(null);
+  const [selectedReportDiagnostics, setSelectedReportDiagnostics] = useState({});
+
+  const allDiagnosticItems = React.useMemo(() => {
+    if (!result) return [];
+    const cleanHost = extractCleanDomain(url || result.website_url || '');
+    const company = result.company_name || cleanHost;
+    return [
+      ...buildPsiDiagnosticItems({
+        psi: result.meta?.live_signals?.psi_telemetry,
+        companyName: company,
+        domain: cleanHost,
+      }),
+      ...buildEntityDiagnosticItems({
+        entityGrounding: result.meta?.live_signals?.entity_grounding,
+        companyName: company,
+        domain: cleanHost,
+      }),
+    ];
+  }, [result, url]);
+
+  const selectedDiagnosticItems = React.useMemo(
+    () => allDiagnosticItems.filter((item) => Boolean(selectedReportDiagnostics[item.id])),
+    [allDiagnosticItems, selectedReportDiagnostics]
+  );
+
+  const toggleDiagnosticInReport = (itemId) => {
+    setSelectedReportDiagnostics((prev) => ({ ...prev, [itemId]: !prev[itemId] }));
+  };
   const [generatingId, setGeneratingId] = useState(null);
   const [preparingSolutions, setPreparingSolutions] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
@@ -175,6 +206,7 @@ export default function GEOJourney() {
         internalArchData,
         expandedFullDetails,
         selectedParamRemedy,
+        selectedDiagnosticItems,
         reportType: 'executive',
       });
     } catch (err) {
@@ -201,6 +233,7 @@ export default function GEOJourney() {
           internalArchData,
           expandedFullDetails,
           selectedParamRemedy,
+          selectedDiagnosticItems,
           reportType: 'playbook',
         });
         await new Promise((r) => setTimeout(r, 500));
@@ -281,6 +314,8 @@ export default function GEOJourney() {
     setBrandNews([]);
     setSolutions({});
     setExpandedFullDetails({});
+    setActiveBalloonId(null);
+    setSelectedReportDiagnostics({});
     setPreparingSolutions(false);
 
     const domain = extractCleanDomain(url);
@@ -1792,9 +1827,35 @@ ${JSON.stringify(unifiedGraph, null, 2)}
           {/* Google PageSpeed Insights & Core Web Vitals Summary Card (WAF Fallback) */}
           {result.meta?.live_signals?.psi_telemetry && (() => {
             const psi = result.meta.live_signals.psi_telemetry;
-            const cats = psi.categories || {};
             const cwv = psi.core_web_vitals || {};
             const sa = psi.seo_audits || {};
+            const cleanHost = extractCleanDomain(url || result.website_url || '');
+            const psiItems = buildPsiDiagnosticItems({
+              psi,
+              companyName: result.company_name || cleanHost,
+              domain: cleanHost,
+            });
+            const psiById = Object.fromEntries(psiItems.map((it) => [it.id, it]));
+            const activePsiItem = psiItems.find((it) => it.id === activeBalloonId) || null;
+            const psiSelectedCount = psiItems.filter((it) => selectedReportDiagnostics[it.id]).length;
+
+            const metricCards = [
+              { id: 'psi_seo', label: 'Lighthouse SEO', value: psiById.psi_seo?.valueLabel || 'N/A', accent: 'default' },
+              { id: 'psi_performance', label: 'Performance', value: psiById.psi_performance?.valueLabel || 'N/A', accent: 'default' },
+              { id: 'psi_accessibility', label: 'Accessibility', value: psiById.psi_accessibility?.valueLabel || 'N/A', accent: 'default' },
+              { id: 'psi_lcp', label: 'LCP', value: psiById.psi_lcp?.valueLabel || 'N/A', accent: 'cyan' },
+              { id: 'psi_inp', label: cwv.inp_ms != null ? 'INP (CrUX)' : 'TBT (Lab)', value: psiById.psi_inp?.valueLabel || 'N/A', accent: 'cyan' },
+              { id: 'psi_cls', label: 'CLS', value: psiById.psi_cls?.valueLabel || 'N/A', accent: 'cyan' },
+            ];
+
+            const chipItems = [
+              { id: 'psi_crawlable', label: 'Crawlable', val: sa.is_crawlable },
+              { id: 'psi_canonical', label: 'Canonical', val: sa.has_canonical },
+              { id: 'psi_meta_desc', label: 'Meta Description', val: sa.has_meta_description },
+              { id: 'psi_viewport', label: 'Viewport', val: sa.has_viewport },
+              { id: 'psi_robots', label: 'Robots.txt', val: sa.robots_txt_valid },
+            ];
+
             return (
               <div className="glass-panel rounded-2xl p-5 border border-cyan-500/30 bg-cyan-50/70 dark:bg-cyan-950/20 mb-6 shadow-sm space-y-4 animate-fade-in">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-cyan-500/20 pb-3">
@@ -1808,201 +1869,413 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                         <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border border-cyan-500/30">
                           {cwv.source === 'crux_field' ? 'CrUX Field + Lighthouse' : 'Lighthouse Lab'} ({psi.strategy || 'mobile'})
                         </span>
+                        {psiSelectedCount > 0 && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                            {psiSelectedCount} in Executive Report
+                          </span>
+                        )}
                       </h4>
                       <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-                        Direct server crawl hit edge WAF ({result.meta?.direct_crawl_block_reason || 'Bot Shield'}); Google Lighthouse rendered the live page ({sa.dom_size_elements ?? 'N/A'} DOM elements). Raw static JSON-LD could not be read directly behind the WAF.
+                        Direct server crawl hit edge WAF ({result.meta?.direct_crawl_block_reason || 'Bot Shield'}); Google Lighthouse rendered the live page ({sa.dom_size_elements ?? 'N/A'} DOM elements). Click any metric below for a tailored explanation &amp; action plan.
                       </p>
                     </div>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5">
-                  <div className="p-2.5 rounded-xl bg-white/90 dark:bg-slate-900/80 border border-slate-200 dark:border-white/10">
-                    <div className="text-[10px] font-bold text-slate-400 uppercase">Lighthouse SEO</div>
-                    <div className="text-lg font-black text-slate-900 dark:text-white">{cats.seo != null ? `${cats.seo}/100` : 'N/A'}</div>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-white/90 dark:bg-slate-900/80 border border-slate-200 dark:border-white/10">
-                    <div className="text-[10px] font-bold text-slate-400 uppercase">Performance</div>
-                    <div className="text-lg font-black text-slate-900 dark:text-white">{cats.performance != null ? `${cats.performance}/100` : 'N/A'}</div>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-white/90 dark:bg-slate-900/80 border border-slate-200 dark:border-white/10">
-                    <div className="text-[10px] font-bold text-slate-400 uppercase">Accessibility</div>
-                    <div className="text-lg font-black text-slate-900 dark:text-white">{cats.accessibility != null ? `${cats.accessibility}/100` : 'N/A'}</div>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-white/90 dark:bg-slate-900/80 border border-slate-200 dark:border-white/10">
-                    <div className="text-[10px] font-bold text-slate-400 uppercase">LCP</div>
-                    <div className="text-lg font-black text-cyan-700 dark:text-cyan-300">{cwv.lcp_ms != null ? `${(cwv.lcp_ms / 1000).toFixed(2)}s` : 'N/A'}</div>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-white/90 dark:bg-slate-900/80 border border-slate-200 dark:border-white/10">
-                    <div className="text-[10px] font-bold text-slate-400 uppercase">{cwv.inp_ms != null ? 'INP (CrUX)' : 'TBT (Lab)'}</div>
-                    <div className="text-lg font-black text-cyan-700 dark:text-cyan-300">{cwv.inp_ms != null ? `${cwv.inp_ms}ms` : (cwv.tbt_ms != null ? `${cwv.tbt_ms}ms` : 'N/A')}</div>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-white/90 dark:bg-slate-900/80 border border-slate-200 dark:border-white/10">
-                    <div className="text-[10px] font-bold text-slate-400 uppercase">CLS</div>
-                    <div className="text-lg font-black text-cyan-700 dark:text-cyan-300">{cwv.cls != null ? cwv.cls : 'N/A'}</div>
-                  </div>
+                  {metricCards.map((mc) => {
+                    const isOpen = activeBalloonId === mc.id;
+                    const inReport = Boolean(selectedReportDiagnostics[mc.id]);
+                    const itemMeta = psiById[mc.id];
+                    const statusDot =
+                      itemMeta?.status === 'good'
+                        ? 'bg-emerald-500'
+                        : itemMeta?.status === 'critical'
+                          ? 'bg-red-500'
+                          : itemMeta?.status === 'needs_work'
+                            ? 'bg-amber-500'
+                            : 'bg-slate-400';
+                    return (
+                      <button
+                        key={mc.id}
+                        type="button"
+                        onClick={() => setActiveBalloonId((prev) => (prev === mc.id ? null : mc.id))}
+                        className={`text-left p-2.5 rounded-xl bg-white/90 dark:bg-slate-900/80 border transition-all cursor-pointer group ${
+                          isOpen
+                            ? 'border-cyan-500 ring-2 ring-cyan-500/30 shadow-md'
+                            : 'border-slate-200 dark:border-white/10 hover:border-cyan-400/70 hover:shadow-sm'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[10px] font-bold text-slate-400 uppercase flex items-center gap-1 truncate">
+                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDot}`} />
+                            <span className="truncate">{mc.label}</span>
+                          </span>
+                          <Info className={`w-3.5 h-3.5 shrink-0 transition-colors ${isOpen ? 'text-cyan-600 dark:text-cyan-300' : 'text-slate-400 group-hover:text-cyan-600'}`} />
+                        </div>
+                        <div className={`text-lg font-black mt-0.5 ${mc.accent === 'cyan' ? 'text-cyan-700 dark:text-cyan-300' : 'text-slate-900 dark:text-white'}`}>
+                          {mc.value}
+                        </div>
+                        {inReport && (
+                          <div className="text-[9px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-0.5 mt-0.5">
+                            <CheckCircle2 className="w-2.5 h-2.5" /> In Report
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
 
                 <div className="flex flex-wrap gap-2 text-[11px]">
-                  {[
-                    { label: 'Crawlable', val: sa.is_crawlable },
-                    { label: 'Canonical', val: sa.has_canonical },
-                    { label: 'Meta Description', val: sa.has_meta_description },
-                    { label: 'Viewport', val: sa.has_viewport },
-                    { label: 'Robots.txt', val: sa.robots_txt_valid },
-                  ].map((item) => (
-                    <span
-                      key={item.label}
-                      className={`px-2.5 py-1 rounded-full font-semibold border ${item.val === true ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25' : (item.val === false ? 'bg-red-500/10 text-red-700 dark:text-red-300 border-red-500/25' : 'bg-slate-500/10 text-slate-600 dark:text-slate-300 border-slate-500/20')}`}
-                    >
-                      {item.label}: {item.val === true ? 'Pass' : (item.val === false ? 'Fail' : 'N/A')}
-                    </span>
-                  ))}
-                  <span className="px-2.5 py-1 rounded-full font-semibold border bg-slate-500/10 text-slate-700 dark:text-slate-200 border-slate-500/20">
-                    Missing Alt: {sa.missing_alt_count ?? 0}
-                  </span>
+                  {chipItems.map((item) => {
+                    const isOpen = activeBalloonId === item.id;
+                    const inReport = Boolean(selectedReportDiagnostics[item.id]);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setActiveBalloonId((prev) => (prev === item.id ? null : item.id))}
+                        className={`px-2.5 py-1 rounded-full font-semibold border flex items-center gap-1.5 transition-all cursor-pointer ${
+                          item.val === true
+                            ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25'
+                            : item.val === false
+                              ? 'bg-red-500/10 text-red-700 dark:text-red-300 border-red-500/25'
+                              : 'bg-slate-500/10 text-slate-600 dark:text-slate-300 border-slate-500/20'
+                        } ${isOpen ? 'ring-2 ring-cyan-500/40' : 'hover:opacity-90'}`}
+                      >
+                        <span>{item.label}: {item.val === true ? 'Pass' : (item.val === false ? 'Fail' : 'N/A')}</span>
+                        {inReport ? <CheckCircle2 className="w-3 h-3 text-emerald-600" /> : <Info className="w-3 h-3 opacity-70" />}
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => setActiveBalloonId((prev) => (prev === 'psi_missing_alt' ? null : 'psi_missing_alt'))}
+                    className={`px-2.5 py-1 rounded-full font-semibold border flex items-center gap-1.5 transition-all cursor-pointer bg-slate-500/10 text-slate-700 dark:text-slate-200 border-slate-500/20 ${
+                      activeBalloonId === 'psi_missing_alt' ? 'ring-2 ring-cyan-500/40' : 'hover:opacity-90'
+                    }`}
+                  >
+                    <span>Missing Alt: {sa.missing_alt_count ?? 0}</span>
+                    {selectedReportDiagnostics.psi_missing_alt ? <CheckCircle2 className="w-3 h-3 text-emerald-600" /> : <Info className="w-3 h-3 opacity-70" />}
+                  </button>
                 </div>
+
+                {activePsiItem && (
+                  <div className="relative rounded-2xl p-4 bg-white dark:bg-slate-900 border-2 border-cyan-500/40 shadow-lg animate-fade-in">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-extrabold uppercase tracking-wider text-cyan-700 dark:text-cyan-300">
+                          {activePsiItem.title}
+                        </span>
+                        <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${
+                          activePsiItem.status === 'good'
+                            ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                            : activePsiItem.status === 'critical'
+                              ? 'bg-red-500/10 text-red-700 dark:text-red-300 border-red-500/30'
+                              : activePsiItem.status === 'needs_work'
+                                ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30'
+                                : 'bg-slate-500/10 text-slate-600 dark:text-slate-300 border-slate-500/25'
+                        }`}>
+                          {activePsiItem.valueLabel}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setActiveBalloonId(null)}
+                        aria-label="Close explanation"
+                        className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <p className="text-xs text-slate-700 dark:text-slate-200 mt-2 leading-relaxed">
+                      <strong className="text-slate-900 dark:text-white">What this means: </strong>
+                      {activePsiItem.explanation}
+                    </p>
+                    <p className="text-xs text-slate-700 dark:text-slate-200 mt-1.5 leading-relaxed">
+                      <strong className="text-cyan-700 dark:text-cyan-300">Recommended action: </strong>
+                      {activePsiItem.recommendation}
+                    </p>
+                    <label className="mt-3 pt-2.5 border-t border-slate-100 dark:border-white/10 flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedReportDiagnostics[activePsiItem.id])}
+                        onChange={() => toggleDiagnosticInReport(activePsiItem.id)}
+                        className="w-4 h-4 rounded border-slate-300 text-cyan-600 focus:ring-cyan-500 cursor-pointer"
+                      />
+                      <span>Add to Executive Report</span>
+                    </label>
+                  </div>
+                )}
               </div>
             );
           })()}
 
           {/* Entity Knowledge Graph & Grounding Status Card */}
-          {result.meta?.live_signals?.entity_grounding && (
-            <div className="glass-panel rounded-2xl p-5 border border-[#E9DDFB] dark:border-purple-700/30 bg-[#FAF8FF]/95 dark:bg-purple-950/20 mb-6 shadow-sm animate-fade-in">
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-[#EFEAF8] dark:border-purple-800/40 pb-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="p-2 rounded-xl bg-[#F4ECFD] dark:bg-purple-900/40 text-[#7C3AED] dark:text-purple-300">
-                    <Network className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h4 className="text-sm font-bold text-[#141026] dark:text-white flex items-center gap-2">
-                      <span>Entity Knowledge Graph &amp; AI Grounding</span>
-                      <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-[#F4ECFD] dark:bg-purple-900/60 text-[#6D28D9] dark:text-purple-300 border border-[#E9DDFB] dark:border-purple-700">
-                        Disambiguation Audit
-                      </span>
-                    </h4>
-                    <p className="text-xs text-[#524C66] dark:text-slate-400">
-                      How effectively ChatGPT Search, Perplexity, and Gemini disambiguate this brand&apos;s authority
-                    </p>
-                  </div>
-                </div>
-                
-                {/* Grounding Health Score */}
-                <div className="flex items-center gap-3 shrink-0 self-end sm:self-center">
-                  <div className="text-right">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#6E6585] dark:text-slate-400">Grounding Health</div>
-                    <div className="text-base font-extrabold text-[#7C3AED] dark:text-purple-300">
-                      {result.meta.live_signals.entity_grounding.entity_grounding_score || 0}%
+          {result.meta?.live_signals?.entity_grounding && (() => {
+            const eg = result.meta.live_signals.entity_grounding;
+            const cleanHost = extractCleanDomain(url || result.website_url || '');
+            const entityItems = buildEntityDiagnosticItems({
+              entityGrounding: eg,
+              companyName: result.company_name || cleanHost,
+              domain: cleanHost,
+            });
+            const activeEntityItem = entityItems.find((it) => it.id === activeBalloonId) || null;
+            const entitySelectedCount = entityItems.filter((it) => selectedReportDiagnostics[it.id]).length;
+
+            return (
+              <div className="glass-panel rounded-2xl p-5 border border-[#E9DDFB] dark:border-purple-700/30 bg-[#FAF8FF]/95 dark:bg-purple-950/20 mb-6 shadow-sm animate-fade-in">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-[#EFEAF8] dark:border-purple-800/40 pb-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-2 rounded-xl bg-[#F4ECFD] dark:bg-purple-900/40 text-[#7C3AED] dark:text-purple-300">
+                      <Network className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-bold text-[#141026] dark:text-white flex items-center gap-2 flex-wrap">
+                        <span>Entity Knowledge Graph &amp; AI Grounding</span>
+                        <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-[#F4ECFD] dark:bg-purple-900/60 text-[#6D28D9] dark:text-purple-300 border border-[#E9DDFB] dark:border-purple-700">
+                          Disambiguation Audit
+                        </span>
+                        {entitySelectedCount > 0 && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                            {entitySelectedCount} in Executive Report
+                          </span>
+                        )}
+                      </h4>
+                      <p className="text-xs text-[#524C66] dark:text-slate-400">
+                        How effectively ChatGPT Search, Perplexity, and Gemini disambiguate this brand&apos;s authority. Click any card below for an explanation &amp; next step.
+                      </p>
                     </div>
                   </div>
-                  <div className="w-16 h-2 bg-[#EDE6FA] dark:bg-slate-800 rounded-full overflow-hidden">
-                    <div 
-                      className="h-full bg-gradient-to-r from-[#7C3AED] to-[#B55FA8] rounded-full transition-all duration-500" 
-                      style={{ width: `${result.meta.live_signals.entity_grounding.entity_grounding_score || 0}%` }} 
-                    />
+                  
+                  {/* Grounding Health Score */}
+                  <div className="flex items-center gap-3 shrink-0 self-end sm:self-center">
+                    <div className="text-right">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#6E6585] dark:text-slate-400">Grounding Health</div>
+                      <div className="text-base font-extrabold text-[#7C3AED] dark:text-purple-300">
+                        {eg.entity_grounding_score || 0}%
+                      </div>
+                    </div>
+                    <div className="w-16 h-2 bg-[#EDE6FA] dark:bg-slate-800 rounded-full overflow-hidden">
+                      <div 
+                        className="h-full bg-gradient-to-r from-[#7C3AED] to-[#B55FA8] rounded-full transition-all duration-500" 
+                        style={{ width: `${eg.entity_grounding_score || 0}%` }} 
+                      />
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              {/* Entity Badges Grid */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4">
-                {/* 1. Entity Subtype */}
-                <div className="p-3 bg-white dark:bg-slate-900/80 rounded-xl border border-slate-200 dark:border-white/5 space-y-1">
-                  <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Schema Ontology</div>
-                  {result.meta.live_signals.entity_grounding.crawl_blocked || result.meta.live_signals.entity_grounding.organization_type === 'Firewall / Bot-Protected Entity' ? (
-                    <>
-                      <div className="text-xs font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1.5 truncate">
-                        <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                        <span className="truncate" title="WAF / Bot-Protected (Recommend Schema.org Airline/Organization)">
-                          WAF / Bot-Protected
-                        </span>
+                {/* Entity Badges Grid */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4">
+                  {/* 1. Entity Subtype */}
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setActiveBalloonId((prev) => (prev === 'entity_ontology' ? null : 'entity_ontology'))}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActiveBalloonId((prev) => (prev === 'entity_ontology' ? null : 'entity_ontology')); } }}
+                    className={`p-3 bg-white dark:bg-slate-900/80 rounded-xl border space-y-1 cursor-pointer transition-all group ${
+                      activeBalloonId === 'entity_ontology' ? 'border-[#7C3AED] ring-2 ring-purple-500/30 shadow-md' : 'border-slate-200 dark:border-white/5 hover:border-purple-400/70'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Schema Ontology</span>
+                      <Info className={`w-3.5 h-3.5 shrink-0 ${activeBalloonId === 'entity_ontology' ? 'text-[#7C3AED] dark:text-purple-300' : 'text-slate-400 group-hover:text-[#7C3AED]'}`} />
+                    </div>
+                    {eg.crawl_blocked || eg.organization_type === 'Firewall / Bot-Protected Entity' ? (
+                      <>
+                        <div className="text-xs font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1.5 truncate">
+                          <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                          <span className="truncate" title="WAF / Bot-Protected (Recommend Schema.org Organization)">
+                            WAF / Bot-Protected
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                          Target: @type {eg.organization_type && eg.organization_type !== 'Firewall / Bot-Protected Entity' ? eg.organization_type : 'Organization'}
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5 truncate">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                          <span className="truncate" title={eg.organization_type || 'Organization'}>
+                            {eg.organization_type || 'Standard Entity'}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                          {eg.is_subclass ? 'Recognized Subtype' : 'Base Schema'}
+                        </div>
+                      </>
+                    )}
+                    {selectedReportDiagnostics.entity_ontology && (
+                      <div className="text-[9px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-0.5">
+                        <CheckCircle2 className="w-2.5 h-2.5" /> In Report
                       </div>
-                      <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                        Target: @type {result.meta.live_signals.entity_grounding.organization_type && result.meta.live_signals.entity_grounding.organization_type !== 'Firewall / Bot-Protected Entity' ? result.meta.live_signals.entity_grounding.organization_type : 'Organization'}
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <div className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5 truncate">
+                    )}
+                  </div>
+
+                  {/* 2. Wikidata Disambiguation */}
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setActiveBalloonId((prev) => (prev === 'entity_wikidata' ? null : 'entity_wikidata'))}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActiveBalloonId((prev) => (prev === 'entity_wikidata' ? null : 'entity_wikidata')); } }}
+                    className={`p-3 bg-white dark:bg-slate-900/80 rounded-xl border space-y-1 cursor-pointer transition-all group ${
+                      activeBalloonId === 'entity_wikidata' ? 'border-[#7C3AED] ring-2 ring-purple-500/30 shadow-md' : 'border-slate-200 dark:border-white/5 hover:border-purple-400/70'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Wikidata Grounding</span>
+                      <Info className={`w-3.5 h-3.5 shrink-0 ${activeBalloonId === 'entity_wikidata' ? 'text-[#7C3AED] dark:text-purple-300' : 'text-slate-400 group-hover:text-[#7C3AED]'}`} />
+                    </div>
+                    {eg.wikidata_url ? (
+                      <a 
+                        href={eg.wikidata_url} 
+                        target="_blank" 
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="text-xs font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1 hover:underline truncate"
+                      >
                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                        <span className="truncate" title={result.meta.live_signals.entity_grounding.organization_type || 'Organization'}>
-                          {result.meta.live_signals.entity_grounding.organization_type || 'Standard Entity'}
+                        <span className="truncate">Grounded (QID)</span>
+                        <ExternalLink className="w-2.5 h-2.5" />
+                      </a>
+                    ) : (
+                      <div className="text-xs font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                        <span>Missing Wikidata</span>
+                      </div>
+                    )}
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400">Knowledge Disambiguation</div>
+                    {selectedReportDiagnostics.entity_wikidata && (
+                      <div className="text-[9px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-0.5">
+                        <CheckCircle2 className="w-2.5 h-2.5" /> In Report
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 3. Official Identity & Tax ID */}
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setActiveBalloonId((prev) => (prev === 'entity_registration' ? null : 'entity_registration'))}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActiveBalloonId((prev) => (prev === 'entity_registration' ? null : 'entity_registration')); } }}
+                    className={`p-3 bg-white dark:bg-slate-900/80 rounded-xl border space-y-1 cursor-pointer transition-all group ${
+                      activeBalloonId === 'entity_registration' ? 'border-[#7C3AED] ring-2 ring-purple-500/30 shadow-md' : 'border-slate-200 dark:border-white/5 hover:border-purple-400/70'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Official Registration</span>
+                      <Info className={`w-3.5 h-3.5 shrink-0 ${activeBalloonId === 'entity_registration' ? 'text-[#7C3AED] dark:text-purple-300' : 'text-slate-400 group-hover:text-[#7C3AED]'}`} />
+                    </div>
+                    {eg.tax_id ? (
+                      <div className="text-xs font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5 truncate">
+                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                        <span className="truncate" title={`ID: ${eg.tax_id}`}>
+                          ID: {eg.tax_id}
                         </span>
                       </div>
-                      <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                        {result.meta.live_signals.entity_grounding.is_subclass ? 'Recognized Subtype' : 'Base Schema'}
+                    ) : (
+                      <div className="text-xs font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                        <Info className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <span>Not Stated</span>
                       </div>
-                    </>
-                  )}
-                </div>
+                    )}
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                      {eg.has_certifications?.length > 0 ? eg.has_certifications.map((c) => typeof c === 'string' ? c : (c?.name || c?.title || c?.label || '')).filter(Boolean).join(', ') || 'Verified Entity Credentials' : 'Gov / Legal Entity'}
+                    </div>
+                    {selectedReportDiagnostics.entity_registration && (
+                      <div className="text-[9px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-0.5">
+                        <CheckCircle2 className="w-2.5 h-2.5" /> In Report
+                      </div>
+                    )}
+                  </div>
 
-                {/* 2. Wikidata Disambiguation */}
-                <div className="p-3 bg-white dark:bg-slate-900/80 rounded-xl border border-slate-200 dark:border-white/5 space-y-1">
-                  <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Wikidata Grounding</div>
-                  {result.meta.live_signals.entity_grounding.wikidata_url ? (
-                    <a 
-                      href={result.meta.live_signals.entity_grounding.wikidata_url} 
-                      target="_blank" 
-                      rel="noopener noreferrer" 
-                      className="text-xs font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1 hover:underline truncate"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                      <span className="truncate">Grounded (QID)</span>
-                      <ExternalLink className="w-2.5 h-2.5" />
-                    </a>
-                  ) : (
-                    <div className="text-xs font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
-                      <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                      <span>Missing Wikidata</span>
+                  {/* 4. Topical Authority (knowsAbout) */}
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setActiveBalloonId((prev) => (prev === 'entity_topical' ? null : 'entity_topical'))}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActiveBalloonId((prev) => (prev === 'entity_topical' ? null : 'entity_topical')); } }}
+                    className={`p-3 bg-white dark:bg-slate-900/80 rounded-xl border space-y-1 cursor-pointer transition-all group ${
+                      activeBalloonId === 'entity_topical' ? 'border-[#7C3AED] ring-2 ring-purple-500/30 shadow-md' : 'border-slate-200 dark:border-white/5 hover:border-purple-400/70'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Topical Authority</span>
+                      <Info className={`w-3.5 h-3.5 shrink-0 ${activeBalloonId === 'entity_topical' ? 'text-[#7C3AED] dark:text-purple-300' : 'text-slate-400 group-hover:text-[#7C3AED]'}`} />
                     </div>
-                  )}
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400">Knowledge Disambiguation</div>
-                </div>
-
-                {/* 3. Official Identity & Tax ID */}
-                <div className="p-3 bg-white dark:bg-slate-900/80 rounded-xl border border-slate-200 dark:border-white/5 space-y-1">
-                  <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Official Registration</div>
-                  {result.meta.live_signals.entity_grounding.tax_id ? (
-                    <div className="text-xs font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5 truncate">
-                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                      <span className="truncate" title={`ID: ${result.meta.live_signals.entity_grounding.tax_id}`}>
-                        ID: {result.meta.live_signals.entity_grounding.tax_id}
-                      </span>
+                    {eg.knows_about?.length > 0 ? (
+                      <div className="text-xs font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5 truncate">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                        <span className="truncate">
+                          {eg.knows_about.length} Topics Declared
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="text-xs font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                        <span>Missing knowsAbout</span>
+                      </div>
+                    )}
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                      {eg.same_as_links?.length || 0} sameAs Profiles
                     </div>
-                  ) : (
-                    <div className="text-xs font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                      <Info className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      <span>Not Stated</span>
-                    </div>
-                  )}
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                    {result.meta.live_signals.entity_grounding.has_certifications?.length > 0 ? result.meta.live_signals.entity_grounding.has_certifications.map((c) => typeof c === 'string' ? c : (c?.name || c?.title || c?.label || '')).filter(Boolean).join(', ') || 'Verified Entity Credentials' : 'Gov / Legal Entity'}
+                    {selectedReportDiagnostics.entity_topical && (
+                      <div className="text-[9px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-0.5">
+                        <CheckCircle2 className="w-2.5 h-2.5" /> In Report
+                      </div>
+                    )}
                   </div>
                 </div>
 
-                {/* 4. Topical Authority (knowsAbout) */}
-                <div className="p-3 bg-white dark:bg-slate-900/80 rounded-xl border border-slate-200 dark:border-white/5 space-y-1">
-                  <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Topical Authority</div>
-                  {result.meta.live_signals.entity_grounding.knows_about?.length > 0 ? (
-                    <div className="text-xs font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5 truncate">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                      <span className="truncate">
-                        {result.meta.live_signals.entity_grounding.knows_about.length} Topics Declared
-                      </span>
+                {activeEntityItem && (
+                  <div className="mt-4 rounded-2xl p-4 bg-white dark:bg-slate-900 border-2 border-[#7C3AED]/40 shadow-lg animate-fade-in">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-extrabold uppercase tracking-wider text-[#6D28D9] dark:text-purple-300">
+                          {activeEntityItem.title}
+                        </span>
+                        <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${
+                          activeEntityItem.status === 'good'
+                            ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                            : activeEntityItem.status === 'needs_work'
+                              ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30'
+                              : 'bg-slate-500/10 text-slate-600 dark:text-slate-300 border-slate-500/25'
+                        }`}>
+                          {activeEntityItem.valueLabel}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setActiveBalloonId(null)}
+                        aria-label="Close explanation"
+                        className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
                     </div>
-                  ) : (
-                    <div className="text-xs font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
-                      <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                      <span>Missing knowsAbout</span>
-                    </div>
-                  )}
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                    {result.meta.live_signals.entity_grounding.same_as_links?.length || 0} sameAs Profiles
+                    <p className="text-xs text-slate-700 dark:text-slate-200 mt-2 leading-relaxed">
+                      <strong className="text-slate-900 dark:text-white">What this means: </strong>
+                      {activeEntityItem.explanation}
+                    </p>
+                    <p className="text-xs text-slate-700 dark:text-slate-200 mt-1.5 leading-relaxed">
+                      <strong className="text-[#6D28D9] dark:text-purple-300">Recommended action: </strong>
+                      {activeEntityItem.recommendation}
+                    </p>
+                    <label className="mt-3 pt-2.5 border-t border-slate-100 dark:border-white/10 flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedReportDiagnostics[activeEntityItem.id])}
+                        onChange={() => toggleDiagnosticInReport(activeEntityItem.id)}
+                        className="w-4 h-4 rounded border-slate-300 text-[#7C3AED] focus:ring-purple-500 cursor-pointer"
+                      />
+                      <span>Add to Executive Report</span>
+                    </label>
                   </div>
-                </div>
+                )}
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* VISION TOGGLE */}
           <div className="flex items-center justify-center mb-8">
