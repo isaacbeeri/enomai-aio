@@ -251,7 +251,7 @@ export default function GenerateQA() {
         updateBrandTheme(previewData.company_name, resolvedLogo, previewData.primary_color);
       }
 
-      const res = await fetch('/api/qa/generate', {
+      const startRes = await fetch('/api/qa/start', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -267,17 +267,52 @@ export default function GenerateQA() {
         })
       });
 
-      let data;
-      const contentType = res.headers.get('content-type');
-      if (contentType && contentType.includes('application/json')) {
-        data = await safeParseJson(res);
-      } else {
-        const text = await res.text();
-        throw new Error(text || `Server returned error status ${res.status}`);
+      const startData = await safeParseJson(startRes);
+      if (!startRes.ok && startRes.status !== 202) {
+        throw new Error(startData.error || startData.message || 'Q&A generation failed');
       }
 
-      if (!res.ok) {
-        throw new Error(data.error || 'Q&A generation failed');
+      let data;
+      if (startData.status === 'completed' && startData.result) {
+        data = startData.result;
+      } else {
+        const jobId = startData.job_id;
+        if (!jobId) {
+          throw new Error('Q&A job failed to initialize.');
+        }
+        const pollDeadline = Date.now() + 240000;
+        let consecutivePollErrors = 0;
+        while (Date.now() < pollDeadline) {
+          await new Promise((r) => setTimeout(r, 1800));
+          let pollRes;
+          let pollData;
+          try {
+            pollRes = await fetch(`/api/qa/status/${encodeURIComponent(jobId)}`, {
+              headers: { 'Authorization': `Bearer ${token}` }
+            });
+            pollData = await safeParseJson(pollRes);
+            consecutivePollErrors = 0;
+          } catch (pollErr) {
+            consecutivePollErrors += 1;
+            if (consecutivePollErrors >= 4) {
+              throw pollErr;
+            }
+            continue;
+          }
+          if (!pollRes.ok) {
+            throw new Error(pollData.error || 'Failed to check Q&A generation status');
+          }
+          if (pollData.status === 'failed') {
+            throw new Error(pollData.error || pollData.result?.error || 'Q&A generation failed');
+          }
+          if (pollData.status === 'completed') {
+            data = pollData.result || {};
+            break;
+          }
+        }
+        if (!data) {
+          throw new Error('Q&A generation timed out while waiting for completion. Please retry.');
+        }
       }
 
       if (data.meta) {

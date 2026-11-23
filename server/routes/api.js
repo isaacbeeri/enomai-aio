@@ -812,6 +812,21 @@ const journeyJobs = new Map();
 const journeyJobsByFlightKey = new Map();
 const JOURNEY_JOB_TTL_MS = 15 * 60 * 1000;
 const inFlightQaRuns = new Map();
+const qaJobs = new Map();
+const qaJobsByFlightKey = new Map();
+const QA_JOB_TTL_MS = 15 * 60 * 1000;
+
+function cleanupExpiredQaJobs() {
+  const cutoff = Date.now() - QA_JOB_TTL_MS;
+  for (const [id, job] of qaJobs.entries()) {
+    if (job.status !== 'running' && (job.updatedAt || job.createdAt) < cutoff) {
+      qaJobs.delete(id);
+      if (job.flightKey && qaJobsByFlightKey.get(job.flightKey) === id) {
+        qaJobsByFlightKey.delete(job.flightKey);
+      }
+    }
+  }
+}
 
 function cleanupExpiredJourneyJobs() {
   const cutoff = Date.now() - JOURNEY_JOB_TTL_MS;
@@ -2590,75 +2605,22 @@ router.get('/journey/history', authenticateUser, async (req, res) => {
   }
 });
 
-// Q&A: Generate & Validate Q&A pairs with strict domain/passages grounding
-router.post('/qa/generate', authenticateUser, async (req, res) => {
-  const { url, num_questions = 3, focus_areas = [], languages: rawLanguages, language: rawLanguage, target_questions = [] } = req.body;
-  const languages = Array.isArray(rawLanguages) && rawLanguages.length > 0 ? rawLanguages : (rawLanguage ? [rawLanguage] : ['english']);
-  if (!url) return res.status(400).json({ error: 'URL is required' });
-
-  const idempotencyKey = String(req.headers['x-idempotency-key'] || req.body?.idempotency_key || '').trim().slice(0, 128);
-  const normalizedTarget = normalizeTargetKey(url);
-  const flightKey = idempotencyKey
-    ? `${req.user.id}:qa:${idempotencyKey}`
-    : `${req.user.id}:qa:${normalizedTarget}:${num_questions}:${languages.join(',')}`;
-
-  try {
-    if (idempotencyKey) {
-      const existingIdemp = await getIdempotencyRecord(idempotencyKey, req.user.id);
-      if (existingIdemp) {
-        if (existingIdemp.status === 'completed' && existingIdemp.response_json) {
-          const cachedPayload = safeJsonParse(existingIdemp.response_json, null);
-          if (cachedPayload) {
-            const freshUser = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]);
-            return res.json({
-              ...cachedPayload,
-              tokens_remaining: freshUser ? freshUser.tokens_remaining : cachedPayload.tokens_remaining,
-              idempotent_replay: true,
-              tokens_charged: 0
-            });
-          }
-        }
-        if (existingIdemp.status === 'in_flight') {
-          const sharedPromise = inFlightQaRuns.get(flightKey);
-          if (sharedPromise) {
-            const shared = await sharedPromise;
-            const freshUser = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]);
-            return res.status(shared.statusCode).json({
-              ...shared.payload,
-              tokens_remaining: freshUser ? freshUser.tokens_remaining : shared.payload.tokens_remaining,
-              coalesced_request: true,
-              tokens_charged: 0
-            });
-          }
-          return res.status(409).json({ error: 'An identical Q&A generation request is already running. Please wait for it to finish.' });
-        }
-      }
-    }
-
-    const existingFlight = inFlightQaRuns.get(flightKey);
-    if (existingFlight) {
-      const shared = await existingFlight;
-      const freshUser = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]);
-      return res.status(shared.statusCode).json({
-        ...shared.payload,
-        tokens_remaining: freshUser ? freshUser.tokens_remaining : shared.payload.tokens_remaining,
-        coalesced_request: true,
-        tokens_charged: 0
-      });
-    }
-
-    const effectiveIdempKey = idempotencyKey || `srv-qa-${req.user.id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    await claimIdempotencyKey({
-      idempotencyKey: effectiveIdempKey,
-      userId: req.user.id,
-      endpoint: 'QA_GENERATE',
-      normalizedTarget
-    });
-
-    const executionPromise = (async () => {
+async function executeQaGenerateJob({
+  user,
+  url,
+  num_questions = 3,
+  focus_areas = [],
+  languages = ['english'],
+  target_questions = [],
+  effectiveIdempKey,
+  normalizedTarget,
+  onProgress
+}) {
+  const reportProgress = typeof onProgress === 'function' ? onProgress : () => {};
+  reportProgress('Crawling website metadata & public evidence...', 'Scraper');
       try {
-        const userRow = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]);
-        if ((userRow?.tokens_remaining ?? 0) < 1 && !req.user.is_premium) {
+        const userRow = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [user.id]);
+        if ((userRow?.tokens_remaining ?? 0) < 1 && !user.is_premium) {
           return { statusCode: 402, tokensCharged: 0, payload: { error: 'Insufficient tokens (1 token required for Q&A generation). Please top up your balance.' } };
         }
         let meta;
@@ -2688,6 +2650,7 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
             }
           };
         }
+        reportProgress('Verifying brand context & public evidence...', 'Grounding');
 
         const domain = extractDomain(url);
         const normalizedTargetQuestions = (Array.isArray(target_questions) ? target_questions : [])
@@ -2766,13 +2729,13 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
       search_snippets: searchSnippets
     };
 
-    const isPremium = req.user.is_premium === 1;
+    const isPremium = user.is_premium === 1;
     const maxQuestions = isPremium ? 50 : 30;
     const finalNumQuestions = Math.min(maxQuestions, Math.max(1, parseInt(num_questions) || 3));
 
     const existingQas = await dbAll(
       'SELECT question, language FROM qa_pairs WHERE user_id = ? AND website_url = ?',
-      [req.user.id, url]
+      [user.id, url]
     );
 
     const skippedTargetQuestions = [];
@@ -2794,10 +2757,13 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
     const remainder = finalNumQuestions % normalizedLangs.length;
     let lastUnavailableError = null;
 
-    for (let i = 0; i < normalizedLangs.length; i++) {
-      const count = baseCount + (i < remainder ? 1 : 0);
-      if (count > 0) {
-        const lang = normalizedLangs[i];
+    reportProgress(`Drafting ${finalNumQuestions} Q&As across ${normalizedLangs.length} language(s)...`, 'Multi-Engine AI');
+    const langTasks = normalizedLangs
+      .map((lang, i) => ({ lang, count: baseCount + (i < remainder ? 1 : 0) }))
+      .filter(t => t.count > 0);
+    const existingQuestionTexts = existingQas.map(ex => ex.question);
+    const langResults = await Promise.all(
+      langTasks.map(async ({ lang, count }) => {
         console.log(`[QA GENERATOR] Generating ${count} Q&As for language: ${lang}`);
         const qaRes = await generateMultiEngineQA({
           url,
@@ -2806,20 +2772,23 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
           focusAreas: focus_areas,
           language: lang,
           targetQuestions: normalizedTargetQuestions,
-          existingQuestions: [...seenInRun, ...existingQas.map(ex => ex.question)],
+          existingQuestions: existingQuestionTexts,
           liveContext
         });
-        if (qaRes.unavailable && (!qaRes.pairs || qaRes.pairs.length === 0)) {
-          lastUnavailableError = qaRes.error || 'AI generation unavailable';
-          continue;
-        }
-        usedProviders.add(qaRes.provider);
-        (qaRes.pairs || []).forEach(p => {
-          p.language = lang;
-          if (p.question) seenInRun.add(String(p.question).trim().toLowerCase());
-        });
-        rawPairs.push(...(qaRes.pairs || []));
+        return { lang, qaRes };
+      })
+    );
+    for (const { lang, qaRes } of langResults) {
+      if (qaRes.unavailable && (!qaRes.pairs || qaRes.pairs.length === 0)) {
+        lastUnavailableError = qaRes.error || 'AI generation unavailable';
+        continue;
       }
+      usedProviders.add(qaRes.provider);
+      (qaRes.pairs || []).forEach(p => {
+        p.language = lang;
+        if (p.question) seenInRun.add(String(p.question).trim().toLowerCase());
+      });
+      rawPairs.push(...(qaRes.pairs || []));
     }
 
     if (rawPairs.length === 0 && lastUnavailableError) {
@@ -2944,6 +2913,7 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
     const referralStartTime = Date.now();
     const validationErrors = [];
 
+    reportProgress(`Fact-checking ${deduplicatedPairs.length} Q&As & verifying AI engine referrals...`, 'Validator');
     const validationResults = await mapWithConcurrency(deduplicatedPairs, 6, async (pair, idx) => {
       let validation = null;
       const evPayload = {
@@ -3032,6 +3002,7 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
       };
     });
 
+    reportProgress('Saving verified Q&A pairs to database...', 'Database');
     const canonicalFallbackUrl = meta?.canonical_url || (url.startsWith('http') ? url : `https://${url}`);
     const resolvedUrlCache = new Map();
     const insertPromises = validationResults.map(async (resItem) => {
@@ -3045,7 +3016,7 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
         `INSERT INTO qa_pairs (user_id, question, answer, website_url, category, search_intent, keywords, language, referral_check, validated, validation_note, source_url, source_quote, grounding_status, ai_provider)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
-          req.user.id,
+          user.id,
           pair.question,
           pair.answer,
           url,
@@ -3078,10 +3049,10 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
 
     const finalPairs = await Promise.all(insertPromises);
 
-    let tokensRemainingAfter = (await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]))?.tokens_remaining;
+    let tokensRemainingAfter = (await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [user.id]))?.tokens_remaining;
     let tokensCharged = 0;
-    if (finalPairs.length > 0 && !req.user.is_premium) {
-      const debited = await deductTokenWithLedger(req.user.id, {
+    if (finalPairs.length > 0 && !user.is_premium) {
+      const debited = await deductTokenWithLedger(user.id, {
         endpoint: 'QA_GENERATE',
         idempotencyKey: effectiveIdempKey,
         target: normalizedTarget,
@@ -3095,7 +3066,7 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
       }
     }
 
-    await logUserAction(req.user.id, req.user.email, 'QA_GENERATE', {
+    await logUserAction(user.id, user.email, 'QA_GENERATE', {
       website_url: url,
       count: finalPairs.length,
       tokens_charged: tokensCharged
@@ -3129,7 +3100,83 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
       } catch (err) {
         return { statusCode: 500, tokensCharged: 0, payload: { error: err.message } };
       }
-    })();
+}
+
+// Q&A: Generate & Validate Q&A pairs with strict domain/passages grounding (sync endpoint)
+router.post('/qa/generate', authenticateUser, async (req, res) => {
+  const { url, num_questions = 3, focus_areas = [], languages: rawLanguages, language: rawLanguage, target_questions = [] } = req.body;
+  const languages = Array.isArray(rawLanguages) && rawLanguages.length > 0 ? rawLanguages : (rawLanguage ? [rawLanguage] : ['english']);
+  if (!url) return res.status(400).json({ error: 'URL is required' });
+
+  const idempotencyKey = String(req.headers['x-idempotency-key'] || req.body?.idempotency_key || '').trim().slice(0, 128);
+  const normalizedTarget = normalizeTargetKey(url);
+  const flightKey = idempotencyKey
+    ? `${req.user.id}:qa:${idempotencyKey}`
+    : `${req.user.id}:qa:${normalizedTarget}:${num_questions}:${languages.join(',')}`;
+
+  try {
+    if (idempotencyKey) {
+      const existingIdemp = await getIdempotencyRecord(idempotencyKey, req.user.id);
+      if (existingIdemp) {
+        if (existingIdemp.status === 'completed' && existingIdemp.response_json) {
+          const cachedPayload = safeJsonParse(existingIdemp.response_json, null);
+          if (cachedPayload) {
+            const freshUser = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]);
+            return res.json({
+              ...cachedPayload,
+              tokens_remaining: freshUser ? freshUser.tokens_remaining : cachedPayload.tokens_remaining,
+              idempotent_replay: true,
+              tokens_charged: 0
+            });
+          }
+        }
+        if (existingIdemp.status === 'in_flight') {
+          const sharedPromise = inFlightQaRuns.get(flightKey);
+          if (sharedPromise) {
+            const shared = await sharedPromise;
+            const freshUser = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]);
+            return res.status(shared.statusCode).json({
+              ...shared.payload,
+              tokens_remaining: freshUser ? freshUser.tokens_remaining : shared.payload.tokens_remaining,
+              coalesced_request: true,
+              tokens_charged: 0
+            });
+          }
+          return res.status(409).json({ error: 'An identical Q&A generation request is already running. Please wait for it to finish.' });
+        }
+      }
+    }
+
+    const existingFlight = inFlightQaRuns.get(flightKey);
+    if (existingFlight) {
+      const shared = await existingFlight;
+      const freshUser = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]);
+      return res.status(shared.statusCode).json({
+        ...shared.payload,
+        tokens_remaining: freshUser ? freshUser.tokens_remaining : shared.payload.tokens_remaining,
+        coalesced_request: true,
+        tokens_charged: 0
+      });
+    }
+
+    const effectiveIdempKey = idempotencyKey || `srv-qa-${req.user.id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    await claimIdempotencyKey({
+      idempotencyKey: effectiveIdempKey,
+      userId: req.user.id,
+      endpoint: 'QA_GENERATE',
+      normalizedTarget
+    });
+
+    const executionPromise = executeQaGenerateJob({
+      user: req.user,
+      url,
+      num_questions,
+      focus_areas,
+      languages,
+      target_questions,
+      effectiveIdempKey,
+      normalizedTarget
+    });
 
     inFlightQaRuns.set(flightKey, executionPromise);
     try {
@@ -3149,6 +3196,193 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
   } catch (outerErr) {
     return res.status(500).json({ error: outerErr.message });
   }
+});
+
+// Q&A: Start Asynchronous Q&A Generation (returns 202 job_id immediately so proxy timeouts never interrupt long multi-language runs)
+router.post('/qa/start', authenticateUser, async (req, res) => {
+  const { url, num_questions = 3, focus_areas = [], languages: rawLanguages, language: rawLanguage, target_questions = [] } = req.body;
+  const languages = Array.isArray(rawLanguages) && rawLanguages.length > 0 ? rawLanguages : (rawLanguage ? [rawLanguage] : ['english']);
+  if (!url) return res.status(400).json({ error: 'URL is required' });
+
+  cleanupExpiredQaJobs();
+  const idempotencyKey = String(req.headers['x-idempotency-key'] || req.body?.idempotency_key || '').trim().slice(0, 128);
+  const normalizedTarget = normalizeTargetKey(url);
+  const flightKey = `${req.user.id}:qa:${normalizedTarget}:${num_questions}:${languages.join(',')}`;
+
+  try {
+    const existingJobId = qaJobsByFlightKey.get(flightKey);
+    const existingJob = existingJobId ? qaJobs.get(existingJobId) : null;
+    if (existingJob && existingJob.status === 'running') {
+      return res.status(202).json({
+        job_id: existingJob.jobId,
+        status: existingJob.status,
+        stage: existingJob.stage,
+        engine: existingJob.engine,
+      });
+    }
+
+    if (idempotencyKey) {
+      const existingIdemp = await getIdempotencyRecord(idempotencyKey, req.user.id);
+      if (existingIdemp?.status === 'completed' && existingIdemp.response_json) {
+        const cachedPayload = safeJsonParse(existingIdemp.response_json, null);
+        if (cachedPayload) {
+          const freshUser = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]);
+          const jobId = crypto.randomUUID();
+          const resultPayload = {
+            ...cachedPayload,
+            tokens_remaining: freshUser ? freshUser.tokens_remaining : cachedPayload.tokens_remaining,
+            idempotent_replay: true,
+            tokens_charged: 0
+          };
+          qaJobs.set(jobId, {
+            jobId,
+            userId: req.user.id,
+            flightKey,
+            status: 'completed',
+            stage: 'Completed',
+            engine: 'Multi-Engine AI',
+            statusCode: 200,
+            payload: resultPayload,
+            error: null,
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+          });
+          return res.status(200).json({
+            job_id: jobId,
+            status: 'completed',
+            status_code: 200,
+            result: resultPayload,
+          });
+        }
+      }
+    }
+
+    const userRow = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]);
+    if ((userRow?.tokens_remaining ?? 0) < 1 && !req.user.is_premium) {
+      return res.status(402).json({ error: 'Insufficient tokens (1 token required for Q&A generation). Please top up your balance.' });
+    }
+
+    const effectiveIdempKey = idempotencyKey || `srv-qa-${req.user.id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    await claimIdempotencyKey({
+      idempotencyKey: effectiveIdempKey,
+      userId: req.user.id,
+      endpoint: 'QA_GENERATE',
+      normalizedTarget
+    });
+
+    const jobId = crypto.randomUUID();
+    const job = {
+      jobId,
+      userId: req.user.id,
+      flightKey,
+      status: 'running',
+      stage: 'Crawling website metadata & public evidence...',
+      engine: 'Scraper',
+      statusCode: 202,
+      payload: null,
+      error: null,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    qaJobs.set(jobId, job);
+    qaJobsByFlightKey.set(flightKey, jobId);
+
+    executeQaGenerateJob({
+      user: req.user,
+      url,
+      num_questions,
+      focus_areas,
+      languages,
+      target_questions,
+      effectiveIdempKey,
+      normalizedTarget,
+      onProgress: (stage, engine) => {
+        job.stage = stage;
+        job.engine = engine;
+        job.updatedAt = Date.now();
+      },
+    })
+      .then(async (outcome) => {
+        if (outcome.statusCode === 200) {
+          await completeIdempotencyKey(effectiveIdempKey, {
+            responseJson: outcome.payload,
+            tokensCharged: outcome.tokensCharged
+          }).catch(() => {});
+        } else {
+          await failIdempotencyKey(effectiveIdempKey).catch(() => {});
+        }
+        job.statusCode = outcome.statusCode;
+        job.payload = outcome.payload;
+        job.updatedAt = Date.now();
+        if (outcome.statusCode >= 200 && outcome.statusCode < 300) {
+          job.status = 'completed';
+          job.stage = 'Q&A generation complete';
+        } else {
+          job.status = 'failed';
+          job.error = outcome.payload?.error || outcome.payload?.message || 'Q&A generation failed';
+        }
+      })
+      .catch(async (err) => {
+        await failIdempotencyKey(effectiveIdempKey).catch(() => {});
+        job.status = 'failed';
+        job.statusCode = 500;
+        job.error = err?.message || 'Q&A generation execution failed';
+        job.updatedAt = Date.now();
+      })
+      .finally(() => {
+        if (qaJobsByFlightKey.get(flightKey) === jobId) {
+          qaJobsByFlightKey.delete(flightKey);
+        }
+      });
+
+    return res.status(202).json({
+      job_id: jobId,
+      status: 'running',
+      stage: job.stage,
+      engine: job.engine,
+    });
+  } catch (outerErr) {
+    return res.status(500).json({ error: outerErr.message });
+  }
+});
+
+// Q&A: Poll Asynchronous Q&A Generation Status
+router.get('/qa/status/:jobId', authenticateUser, async (req, res) => {
+  cleanupExpiredQaJobs();
+  const job = qaJobs.get(req.params.jobId);
+  if (!job) {
+    return res.status(404).json({ error: 'Q&A generation job not found or expired. Please start a new generation.' });
+  }
+  if (job.userId !== req.user.id) {
+    return res.status(403).json({ error: 'Forbidden' });
+  }
+  if (job.status === 'completed') {
+    const freshUser = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]).catch(() => null);
+    const resultPayload = freshUser && job.payload
+      ? { ...job.payload, tokens_remaining: freshUser.tokens_remaining }
+      : job.payload;
+    return res.json({
+      job_id: job.jobId,
+      status: 'completed',
+      status_code: job.statusCode,
+      result: resultPayload,
+    });
+  }
+  if (job.status === 'failed') {
+    return res.json({
+      job_id: job.jobId,
+      status: 'failed',
+      status_code: job.statusCode || 500,
+      error: job.error || job.payload?.error || 'Q&A generation failed',
+      result: job.payload,
+    });
+  }
+  return res.json({
+    job_id: job.jobId,
+    status: job.status,
+    stage: job.stage,
+    engine: job.engine,
+  });
 });
 
 // Q&A: List Saved (supports optional ?website_url= domain isolation filter)
