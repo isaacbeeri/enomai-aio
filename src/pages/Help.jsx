@@ -73,9 +73,9 @@ const TRANSLATIONS = {
         title: "7. Executive PDF Reports & Audit History",
         desc: "Audit ledger, historical radar tracking, and multi-page UTF-8 executive deliverables."
       },
-      developerApi: {
-        title: "8. Developer API & CI/CD Automation",
-        desc: "Programmatic endpoints to automate website GEO audits and hallucination monitoring."
+      accountSecurity: {
+        title: "8. Account Security, MFA & Token Credits",
+        desc: "5 starter tokens, +1 monthly accumulation, 0-token WAF protection, mandatory 2FA/MFA, and SSO."
       },
       faq: {
         title: "9. Frequently Asked Questions (FAQ)",
@@ -119,9 +119,9 @@ const TRANSLATIONS = {
         title: "7. Informes PDF Ejecutivos e Historial",
         desc: "Registro de auditorías, seguimiento histórico y entregables en PDF con codificación UTF-8."
       },
-      developerApi: {
-        title: "8. API para Desarrolladores y Automatización",
-        desc: "Endpoints programáticos para integrar auditorías en flujos CI/CD."
+      accountSecurity: {
+        title: "8. Seguridad de Cuenta, MFA y Créditos de Tokens",
+        desc: "5 tokens iniciales, +1 mensual acumulado, protección WAF sin costo, 2FA/MFA obligatorio y SSO."
       },
       faq: {
         title: "9. Preguntas Frecuentes (FAQ)",
@@ -165,9 +165,9 @@ const TRANSLATIONS = {
         title: "7. Rapports PDF Exécutifs & Historique",
         desc: "Registre d'audits, radar comparatif et documents PDF haute précision."
       },
-      developerApi: {
-        title: "8. API Développeur & Automatisation CI/CD",
-        desc: "Points de terminaison pour automatiser les audits GEO."
+      accountSecurity: {
+        title: "8. Sécurité du Compte, MFA & Crédits de Jetons",
+        desc: "5 jetons de départ, +1 par mois, protection WAF 0 jeton, 2FA/MFA obligatoire et SSO."
       },
       faq: {
         title: "9. Foire Aux Questions (FAQ)",
@@ -211,9 +211,9 @@ const TRANSLATIONS = {
         title: "7. Executive PDF-Berichte & Audit-Historie",
         desc: "Vollständiges Audit-Journal und mehrseitige PDF-Exporte."
       },
-      developerApi: {
-        title: "8. Entwickler-API & CI/CD-Automatisierung",
-        desc: "Programmatischer Zugriff auf GEO-Scores und Audit-Pipelines."
+      accountSecurity: {
+        title: "8. Kontosicherheit, MFA & Token-Guthaben",
+        desc: "5 Start-Tokens, +1 monatlich, 0-Token-WAF-Schutz, verpflichtendes 2FA/MFA und SSO."
       },
       faq: {
         title: "9. Häufig gestellte Fragen (FAQ)",
@@ -257,9 +257,9 @@ const TRANSLATIONS = {
         title: "7. Executive PDF Rapporten & Geschiedenis",
         desc: "Auditregister, historische radar grafieken en complete PDF exports."
       },
-      developerApi: {
-        title: "8. Ontwikkelaars-API & CI/CD Automatisering",
-        desc: "REST-endpoints om GEO-audits te automatiseren."
+      accountSecurity: {
+        title: "8. Accountbeveiliging, MFA & Token-tegoed",
+        desc: "5 starttokens, +1 maandelijkse aanvulling, 0-token WAF-bescherming, verplichte 2FA/MFA en SSO."
       },
       faq: {
         title: "9. Veelgestelde Vragen (FAQ)",
@@ -303,9 +303,9 @@ const TRANSLATIONS = {
         title: "7. エグゼクティブPDFレポートと監査履歴",
         desc: "監査元帳、過去レーダーチャート、およびUTF-8多言語PDF。"
       },
-      developerApi: {
-        title: "8. 開発者向けAPIとCI/CD連携",
-        desc: "自動化された監査を実現するRESTエンドポイント。"
+      accountSecurity: {
+        title: "8. アカウントセキュリティ、MFA、トークンクレジット",
+        desc: "初回5トークン、毎月+1トークン付与、WAFブロック時0トークン消費、2FA/MFAおよびSSO対応。"
       },
       faq: {
         title: "9. よくある質問 (FAQ)",
@@ -349,9 +349,9 @@ const TRANSLATIONS = {
         title: "7. 高管级 PDF 报告系统与历史台账",
         desc: "历史雷达图对比、多页 UTF-8 导出及标准命名机制。"
       },
-      developerApi: {
-        title: "8. 开发者 API 与 CI/CD 自动化集成",
-        desc: "通过程序化接口自动化执行 GEO 健康检查。"
+      accountSecurity: {
+        title: "8. 账户安全、MFA 多因素认证与积分制度",
+        desc: "注册赠送 5 个初始积分、每月自动累积 +1 积分、WAF 拦截免扣积分、强制 2FA/MFA 与 SSO 登录。"
       },
       faq: {
         title: "9. 常见问题解答 (FAQ)",
@@ -395,9 +395,9 @@ const TRANSLATIONS = {
         title: "7. דוחות PDF מנהליים והיסטוריית פעילות",
         desc: "ספר ביקורות, מעקב רדאר היסטורי ודוחות מרובי עמודים עם תמיכת UTF-8."
       },
-      developerApi: {
-        title: "8. API למפתחים ואוטומציה ב-CI/CD",
-        desc: "נקודות קצה פרוגרמטיות לביצוע ביקורות GEO אוטומטיות."
+      accountSecurity: {
+        title: "8. אבטחת חשבון, אימות דו-שלבי (MFA) וקרדיטים",
+        desc: "5 טוקנים להתחלה, +1 צבירה חודשית, הגנת WAF ללא חיוב טוקנים, 2FA/MFA והתחברות SSO."
       },
       faq: {
         title: "9. שאלות נפוצות (FAQ)",
@@ -441,9 +441,9 @@ const TRANSLATIONS = {
         title: "7. تقارير PDF التنفيذية وسجل التدقيق",
         desc: "سجل كامل للعمليات، مخططات الرادار التاريخية، وتقارير PDF عالية الدقة."
       },
-      developerApi: {
-        title: "8. واجهة برمجة التطبيقات (API) والأتمتة",
-        desc: "نقاط نهاية برمجية لتضمين عمليات التدقيق في خطوط الإنتاج."
+      accountSecurity: {
+        title: "8. أمان الحساب، المصادقة الثنائية (MFA) ورصيد الرموز",
+        desc: "5 رموز بداية، +1 رمز شهري متراكم، حماية WAF بدون خصم رموز، مصادقة 2FA/MFA إلزامية وSSO."
       },
       faq: {
         title: "9. الأسئلة الشائعة (FAQ)",
@@ -506,8 +506,18 @@ const DETAILED_FAQS = [
   },
   {
     category: "Account & Tokens",
-    q: "How does the Token System and monthly reset operate?",
-    a: "Standard accounts receive 5 complimentary monthly tokens, which automatically refresh every 30 days. Running a GEO Journey audit or a Brand Safety scan consumes 1 token. Super Admin accounts enjoy unlimited tokens (999,999) and access to the /admin analytics dashboard."
+    q: "How does the Token System and monthly accumulation operate?",
+    a: "New accounts receive 5 complimentary starter tokens upon registration. Non-premium accounts also receive +1 additional token on the 1st of each calendar month (accumulating automatically even while offline). Running a GEO Journey audit or a Q&A Workspace generation consumes 1 token, while Competitive Monitoring consumes 1 token per brand evaluated (1 + number of competitors). With 0-Token WAF Protection, blocked or insufficient-DOM crawls never deduct a token. During the initial deploy phase, paid checkout is paused and all users start with 5 free tokens."
+  },
+  {
+    category: "Account & Tokens",
+    q: "How does Two-Factor Authentication (MFA) and SSO work?",
+    a: "Enomai AIO supports Google and Microsoft SSO as well as email/username login. To protect brand audit ledgers, TOTP Two-Factor Authentication (compatible with Google Authenticator and Microsoft Authenticator via scannable QR code) is optional during your first 24 hours and mandatory thereafter."
+  },
+  {
+    category: "Technical Implementation",
+    q: "What happens if a website blocks crawlers with a WAF or bot wall?",
+    a: "If a target domain blocks direct static HTML crawling, Enomai AIO first attempts recovery via Google PageSpeed Insights (PSI) fallback. If the site remains strictly blocked or returns insufficient public DOM, the platform refuses to fabricate synthetic scores and charges 0 tokens."
   }
 ];
 
@@ -651,7 +661,7 @@ export default function HelpPage() {
                 { id: 'section-qa', label: t.sections.qaWorkspace.title, icon: BrainCircuit },
                 { id: 'section-competitive', label: t.sections.competitive.title, icon: Layers },
                 { id: 'section-reports', label: t.sections.reports.title, icon: FileText },
-                { id: 'section-api', label: t.sections.developerApi.title, icon: Terminal },
+                { id: 'section-account', label: t.sections.accountSecurity.title, icon: ShieldCheck },
                 { id: 'section-faq', label: t.sections.faq.title, icon: HelpCircle }
               ].map((item) => {
                 const Icon = item.icon;
@@ -843,9 +853,9 @@ export default function HelpPage() {
               <div className="flex items-start gap-3.5 p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5">
                 <div className="w-7 h-7 rounded-lg bg-primary text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-md">1</div>
                 <div className="space-y-1">
-                  <h4 className="font-bold text-sm text-slate-900 dark:text-white">Input Target Domain & Live Pre-Flight Inspection</h4>
+                  <h4 className="font-bold text-sm text-slate-900 dark:text-white">Live Pre-Flight Inspection, Brand Color Mirroring &amp; PSI Fallback</h4>
                   <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                    Enter any website URL (e.g. <code>stripe.com</code> or <code>mycompany.com</code>). The engine resolves the canonical domain, extracts branding assets, and runs an initial metadata probe.
+                    Enter any website URL (e.g. <code>stripe.com</code> or <code>mycompany.com</code>). Enomai extracts the brand logo and primary palette to dynamically mirror your brand theme across the workspace, and uses Google PageSpeed Insights (PSI) fallback if static HTML is thin. If a WAF blocks all crawling, 0 tokens are charged.
                   </p>
                 </div>
               </div>
@@ -853,9 +863,9 @@ export default function HelpPage() {
               <div className="flex items-start gap-3.5 p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5">
                 <div className="w-7 h-7 rounded-lg bg-primary text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-md">2</div>
                 <div className="space-y-1">
-                  <h4 className="font-bold text-sm text-slate-900 dark:text-white">Multi-Model Consensus Probing (Gemini, ChatGPT, Claude, Copilot)</h4>
+                  <h4 className="font-bold text-sm text-slate-900 dark:text-white">4-Column Cross-Validation (Gemini, OpenAI, Claude &amp; Microsoft Copilot)</h4>
                   <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                    Simulates actual generative search queries across multiple LLM endpoints. Each model rates citation likelihood, semantic proximity, and competitor dominance.
+                    Evaluates citation likelihood, semantic proximity, and competitor dominance across Google Gemini, OpenAI, Anthropic Claude, and Microsoft Copilot, with engine telemetry clearly indicating live vs. simulated fallback checks.
                   </p>
                 </div>
               </div>
@@ -863,7 +873,7 @@ export default function HelpPage() {
               <div className="flex items-start gap-3.5 p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5">
                 <div className="w-7 h-7 rounded-lg bg-primary text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-md">3</div>
                 <div className="space-y-1">
-                  <h4 className="font-bold text-sm text-slate-900 dark:text-white">Entity Knowledge Graph & AI Grounding Verification</h4>
+                  <h4 className="font-bold text-sm text-slate-900 dark:text-white">Entity Knowledge Graph &amp; AI Grounding Verification</h4>
                   <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
                     Audits your Schema.org taxonomy, corporate registration/tax IDs, Wikidata QID associations, and declared topics to ensure AI engines do not conflate your brand with generic terms.
                   </p>
@@ -873,9 +883,9 @@ export default function HelpPage() {
               <div className="flex items-start gap-3.5 p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5">
                 <div className="w-7 h-7 rounded-lg bg-primary text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-md">4</div>
                 <div className="space-y-1">
-                  <h4 className="font-bold text-sm text-slate-900 dark:text-white">Prescriptive Action Items & Ready-to-Deploy Code Snippets</h4>
+                  <h4 className="font-bold text-sm text-slate-900 dark:text-white">Verified Action-Item Solutions, Evidence JSON &amp; llms.txt</h4>
                   <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                    Generates exact JSON-LD markup and placement instructions with <em>zero placeholder text</em>, ready to inject directly into your page template.
+                    Click <strong>View Verified Solution</strong> on any priority action item to generate brand-tailored JSON-LD markup, WCAG/technical fixes, or ready-to-publish <code>/llms.txt</code> and Evidence JSON exports with <em>zero placeholder text</em>.
                   </p>
                 </div>
               </div>
@@ -885,7 +895,7 @@ export default function HelpPage() {
                 <div className="space-y-1">
                   <h4 className="font-bold text-sm text-slate-900 dark:text-white">Download Executive Multi-Page PDF Report</h4>
                   <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                    Click <strong>Download Report (PDF)</strong> to instantly render an executive multi-page deliverable with exact A4 pagination, radar graphics, and complete UTF-8 Unicode support.
+                    Click <strong>Download Report (PDF)</strong> to instantly render a 3-page executive deliverable with exact A4 pagination, radar graphics, and complete UTF-8 Unicode support.
                   </p>
                 </div>
               </div>
@@ -968,10 +978,10 @@ export default function HelpPage() {
             <div className="grid sm:grid-cols-2 gap-4 text-xs">
               <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
                 <h4 className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-2">
-                  <Globe className="w-4 h-4 text-primary" /> 9-Language Localization
+                  <Globe className="w-4 h-4 text-primary" /> 9-Language Localization &amp; Premium Scale
                 </h4>
                 <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Generate Q&A pairs distributed across English, Spanish, French, German, Dutch, Japanese, Mandarin, Hebrew, and Arabic to capture international AI market share.
+                  Distribute Q&amp;A pairs evenly across English, Spanish, French, German, Dutch, Japanese, Mandarin, Hebrew, and Arabic (up to 10 pairs on standard accounts and up to 50 pairs for Premium), with timestamped <code>.json</code> and <code>.txt</code> exports.
                 </p>
               </div>
 
@@ -1033,7 +1043,7 @@ export default function HelpPage() {
                 {t.sections.competitive.title}
               </h2>
               <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                Monitor your brand's citation probability percentages side-by-side with industry rivals for commercially critical high-intent queries (e.g. "Best cloud security tool", "Top accounting software").
+                Monitor your brand&apos;s citation probability percentages side-by-side with industry rivals across Gemini, ChatGPT, Microsoft Copilot, and Grok (1 token per brand evaluated). Includes sentiment polarity tags (Positive, Neutral, Negative, Omitted), raw simulated engine output inspection, and engine-specific optimization recommendations.
               </p>
             </div>
 
@@ -1133,46 +1143,57 @@ export default function HelpPage() {
           </section>
 
           {/* --------------------------------------------------------------------- */}
-          {/* SECTION 8: DEVELOPER API & CI/CD AUTOMATION */}
+          {/* SECTION 8: ACCOUNT SECURITY, MFA & TOKEN CREDITS */}
           {/* --------------------------------------------------------------------- */}
-          <section id="section-api" className="glass-panel rounded-3xl p-6 sm:p-8 space-y-6 scroll-mt-6 border border-slate-200 dark:border-white/10">
+          <section id="section-account" className="glass-panel rounded-3xl p-6 sm:p-8 space-y-6 scroll-mt-6 border border-slate-200 dark:border-white/10">
             <div className="space-y-2">
               <div className="inline-flex items-center gap-1.5 text-xs font-bold text-primary uppercase tracking-widest">
-                <Terminal className="w-3.5 h-3.5" />
-                Programmatic Integration
+                <ShieldCheck className="w-3.5 h-3.5" />
+                Security &amp; Credit Governance
               </div>
               <h2 className="text-2xl font-black text-slate-900 dark:text-white">
-                {t.sections.developerApi.title}
+                {t.sections.accountSecurity.title}
               </h2>
               <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                Incorporate Enomai AIO directly into your continuous integration workflows, headless CMS publishing hooks, or custom analytics dashboards using our REST API endpoints.
+                {t.sections.accountSecurity.desc}
               </p>
             </div>
 
-            <div className="space-y-3">
-              <span className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
-                <Code className="w-4 h-4 text-primary" /> Example cURL Request: Run GEO Journey Audit
-              </span>
-              <pre className="bg-slate-950 text-emerald-400 p-4 rounded-2xl text-xs font-mono overflow-x-auto border border-white/10 shadow-inner max-w-full">
-{`curl -X POST https://enomai.com/api/journey/run \\
-  -H "Content-Type: application/json" \\
-  -H "Authorization: Bearer YOUR_API_TOKEN" \\
-  -d '{"url": "https://example.com"}'`}
-              </pre>
-            </div>
+            <div className="grid sm:grid-cols-2 gap-4 text-xs">
+              <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
+                <h4 className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-2">
+                  <Zap className="w-4 h-4 text-primary" /> 5 Starter Credits &amp; +1 Monthly Accumulation
+                </h4>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Every new account starts with <strong>5 free tokens</strong>, plus <strong>+1 token automatically added on the 1st of each month</strong>. GEO Journey audits and Q&amp;A generations cost 1 token each; Competitive Monitoring costs 1 token per brand evaluated.
+                </p>
+              </div>
 
-            <div className="grid sm:grid-cols-3 gap-3 text-xs">
-              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5">
-                <span className="text-[10px] font-bold text-primary uppercase block">POST /api/journey/run</span>
-                <span className="text-slate-600 dark:text-slate-400 mt-1 block">Executes 5-trait audit and returns consensus scores.</span>
+              <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
+                <h4 className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-emerald-500" /> 0-Token WAF Protection
+                </h4>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  If a target domain blocks crawlers via a Web Application Firewall (WAF) and cannot be recovered via Google PSI fallback, Enomai refuses to fabricate synthetic scores and charges <strong>0 tokens</strong>.
+                </p>
               </div>
-              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5">
-                <span className="text-[10px] font-bold text-primary uppercase block">POST /api/brand-safety/audit</span>
-                <span className="text-slate-600 dark:text-slate-400 mt-1 block">Tests baseline facts against LLMs for hallucinations.</span>
+
+              <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
+                <h4 className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-2">
+                  <KeyRound className="w-4 h-4 text-amber-500" /> Mandatory TOTP MFA &amp; SSO
+                </h4>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Sign in with Google SSO, Microsoft SSO, or username/email and password. TOTP Two-Factor Authentication (via Google or Microsoft Authenticator QR code) is optional for your first 24 hours and mandatory thereafter.
+                </p>
               </div>
-              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5">
-                <span className="text-[10px] font-bold text-primary uppercase block">POST /api/qa/generate</span>
-                <span className="text-slate-600 dark:text-slate-400 mt-1 block">Generates fact-checked Q&As and FAQPage schema.</span>
+
+              <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
+                <h4 className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-2">
+                  <Eye className="w-4 h-4 text-cyan-500" /> Dynamic Brand Theme &amp; Light/Dark/Auto Modes
+                </h4>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Switch between Light, Dark, and System Auto themes from the sidebar. During brand audits, the workspace dynamically mirrors the audited company&apos;s brand palette and resets cleanly when you navigate to another page.
+                </p>
               </div>
             </div>
           </section>
@@ -1200,6 +1221,7 @@ export default function HelpPage() {
                 { id: 'all', label: 'All Questions' },
                 { id: 'Concepts & Fundamentals', label: 'Concepts & Fundamentals' },
                 { id: 'Scoring & Methodology', label: 'Scoring & Methodology' },
+                { id: 'Brand Safety & Hallucinations', label: 'Brand Safety & Hallucinations' },
                 { id: 'Technical Implementation', label: 'Technical Implementation' },
                 { id: 'Reports & Auditing', label: 'Reports & Auditing' },
                 { id: 'Account & Tokens', label: 'Account & Tokens' }

@@ -85,7 +85,9 @@ export default function Landing() {
 
   // MFA Flow States
   const [mfaStep, setMfaStep] = useState(null);
-  const [pendingOptionalAuth, setPendingOptionalAuth] = useState(null); // null | 'setup' | 'challenge' | 'pending_approval'
+  const [pendingOptionalAuth, setPendingOptionalAuth] = useState(null);
+  const [agreeTc, setAgreeTc] = useState(false);
+  const [pendingOauthCompletion, setPendingOauthCompletion] = useState(null); // null | 'setup' | 'challenge' | 'pending_approval'
   const [mfaSecret, setMfaSecret] = useState('');
   const [mfaOtpAuthUrl, setMfaOtpAuthUrl] = useState('');
   const [mfaCode, setMfaCode] = useState('');
@@ -249,10 +251,27 @@ export default function Landing() {
     setError('');
     setLoading(true);
 
-    const endpoint = isLogin ? '/api/auth/login' : '/api/auth/register';
+    if (!isLogin && !agreeTc) {
+      setError('You must accept the Terms & Conditions to register.');
+      setLoading(false);
+      return;
+    }
+
+    const isOauthCompletion = !isLogin && Boolean(pendingOauthCompletion);
+    const endpoint = isLogin
+      ? '/api/auth/login'
+      : (isOauthCompletion ? '/api/auth/oauth' : '/api/auth/register');
     const body = isLogin
       ? { usernameOrEmail, password }
-      : { username, email, password };
+      : (isOauthCompletion
+          ? {
+              email: pendingOauthCompletion.email,
+              oauth_provider: pendingOauthCompletion.oauth_provider,
+              oauth_id: pendingOauthCompletion.oauth_id,
+              password,
+              agree_tc: agreeTc
+            }
+          : { email, password, agree_tc: agreeTc });
 
     try {
       const res = await fetch(endpoint, {
@@ -265,8 +284,21 @@ export default function Landing() {
       if (!res.ok) {
         throw new Error(data.error || 'Authentication failed');
       }
+      setPendingOauthCompletion(null);
 
-      if (data.mfa_required) {
+      if (data.requires_registration_completion) {
+        setPendingOauthCompletion({
+          email: data.email || cleanEmail,
+          oauth_provider: data.oauth_provider || provider,
+          oauth_id: data.oauth_id || mockId
+        });
+        setIsLogin(false);
+        setEmail(data.email || cleanEmail);
+        setPassword('');
+        setAgreeTc(false);
+        setError('');
+        setAuthModalOpen(true);
+      } else if (data.mfa_required) {
         setMfaUserId(data.userId);
         if (data.email) {
           setEmail(data.email);
@@ -1458,7 +1490,7 @@ export default function Landing() {
                 <span>Generative Engine Optimization (GEO) Authority</span>
               </div>
               <p className="text-sm sm:text-base leading-relaxed text-[#524C66]">
-                <strong className="text-[#141026] font-bold">Enomai AIO</strong> is a Generative Engine Optimization (GEO) platform. It audits brand visibility, sentiment, and citation accuracy across AI search engines like Gemini, ChatGPT, and Claude. By analyzing real-time queries, Enomai helps businesses optimize content for generative AI retrieval, ensuring higher citation likelihood and improved AI Share of Voice.
+                <strong className="text-[#141026] font-bold">Enomai AIO</strong> is a Generative Engine Optimization (GEO) platform. It audits brand visibility, sentiment, and citation accuracy across AI search engines including ChatGPT, Google AI Overviews, Gemini, Claude, Perplexity, and Microsoft Copilot. By combining 5-trait GEO audits, 9-language fact-checked Q&amp;A generation with live Google Search (Serper) + Gemini probes, and Knowledge Graph grounding, Enomai helps businesses increase citation likelihood and AI Share of Voice.
               </p>
             </div>
 
@@ -1509,10 +1541,21 @@ export default function Landing() {
                         Multi-Model AI Verification Audits
                       </td>
                       <td className="px-4 py-3.5">
-                        OpenAI ChatGPT, Google Gemini, Anthropic Claude, Perplexity AI, Microsoft Copilot
+                        OpenAI ChatGPT, Google Gemini, Anthropic Claude, Microsoft Copilot, Perplexity AI &amp; 10 Google Technical Signals
                       </td>
                       <td className="px-4 py-3.5">
-                        Real-time baseline of generative footprint and cross-model citation accuracy
+                        Real-time 5-trait GEO baseline, Google PSI fallback recovery, and 0-token WAF protection
+                      </td>
+                    </tr>
+                    <tr className="hover:bg-[#FAF8FF] transition-colors">
+                      <td className="px-4 py-3.5 font-bold text-[#141026]">
+                        Fact-Checked Q&amp;A &amp; Brand/Legal Gates
+                      </td>
+                      <td className="px-4 py-3.5">
+                        9-language semantic Q&amp;As, live Google Search (Serper) + Gemini 4-metric probes &amp; 3-way collision alerts
+                      </td>
+                      <td className="px-4 py-3.5">
+                        Gated Schema.org FAQPage JSON-LD, duplicate-intent filtering, and AI Answer Readiness PDFs
                       </td>
                     </tr>
                     <tr className="hover:bg-[#FAF8FF] transition-colors">
@@ -1528,13 +1571,13 @@ export default function Landing() {
                     </tr>
                     <tr className="hover:bg-[#FAF8FF] transition-colors">
                       <td className="px-4 py-3.5 font-bold text-[#141026]">
-                        Knowledge Graph &amp; Schema Grounding
+                        Knowledge Graph, llms.txt &amp; Evidence Trails
                       </td>
                       <td className="px-4 py-3.5">
-                        Schema.org JSON-LD validation, verified FAQPage generation, Wikidata &amp; llms.txt
+                        Schema.org JSON-LD validation, Wikidata QID grounding, verified action-item fixes &amp; llms.txt
                       </td>
                       <td className="px-4 py-3.5">
-                        Enhanced RAG extractability and authoritative source selection by LLMs
+                        Enhanced RAG extractability, Evidence JSON exports, and 3-page Executive Brief PDFs
                       </td>
                     </tr>
                   </tbody>
@@ -1581,8 +1624,10 @@ export default function Landing() {
                     ['Multi-LLM Coverage (Gemini, ChatGPT, Claude, Copilot Benchmark)', true, false, true],
                     ['Brand Share of Voice (SOV) Analytics', true, true, true],
                     ['Sentiment & Hallucination Analysis', true, false, false],
+                    ['Fact-Checked 9-Language Q&A & FAQPage Schema', true, false, false],
+                    ['0-Token WAF Protection & /llms.txt Grounding', true, false, false],
                     ['Citation Source Verification', true, false, true],
-                    ['Actionable Content & Code Remedies', true, true, false],
+                    ['Actionable Content, Code Remedies & Executive PDFs', true, true, false],
                     ['Competitive Benchmarking', true, false, true],
                   ].map(([feature, enomaiHas, seoHas, prHas], rIdx) => (
                     <tr key={rIdx} className="hover:bg-[#FAF8FF]/70 transition-colors">
@@ -1609,7 +1654,7 @@ export default function Landing() {
                   Ready to measure your brand’s AI Share of Voice?
                 </h3>
                 <p className="text-xs sm:text-sm text-white/85 max-w-xl">
-                  Start with 5 free audit credits, full multi-model scorecards, and vector PDF Executive Briefs.
+                  Start with 5 free starter credits (+1 monthly token), 0-token WAF protection, full multi-model scorecards, and vector PDF Executive Briefs.
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-3 shrink-0">
@@ -1757,7 +1802,7 @@ export default function Landing() {
                   </h3>
                   <p className="text-xs text-[#524C66]">
                     {pendingOptionalAuth
-                      ? 'Two-Factor Authentication is optional, but strongly recommended to secure your account. Scan with Microsoft or Google Authenticator, or skip for now.'
+                      ? 'Two-Factor Authentication is optional for your first 24 hours, and mandatory after 24 hours of platform use. Scan with Microsoft or Google Authenticator now, or skip for now.'
                       : 'Scan the QR code below or enter the secret key manually in Microsoft Authenticator or Google Authenticator.'}
                   </p>
                 </div>
@@ -2136,28 +2181,15 @@ export default function Landing() {
                 </div>
 
                 <form onSubmit={handleSubmit} className="space-y-4">
-                  {!isLogin && (
-                    <div>
-                      <label className="block text-xs font-semibold text-[#524C66] mb-1.5 uppercase tracking-wide">
-                        Choose Username
-                      </label>
-                      <div className="relative">
-                        <Mail className="absolute left-3 top-3 w-4 h-4 text-[#8B7FA8]" />
-                        <input
-                          type="text"
-                          required
-                          value={username}
-                          onChange={(e) => setUsername(e.target.value.replace(/\s+/g, '').toLowerCase())}
-                          placeholder="e.g. alexmorgan"
-                          className="w-full bg-[#FAF8FF] border border-[#E4DBF5] rounded-xl py-2.5 pl-10 pr-4 text-sm text-[#141026] placeholder-[#9B90B4] focus:outline-none focus:border-[#7C3AED]"
-                        />
-                      </div>
+                  {!isLogin && pendingOauthCompletion && (
+                    <div className="p-3 rounded-xl bg-[#F4ECFD] border border-[#E9DDFB] text-xs text-[#524C66]">
+                      Completing sign-up for <strong className="text-[#141026]">{pendingOauthCompletion.email}</strong>. Please set a password and accept the Terms &amp; Conditions below.
                     </div>
                   )}
 
                   <div>
                     <label className="block text-xs font-semibold text-[#524C66] mb-1.5 uppercase tracking-wide">
-                      {isLogin ? 'Username or Email Address' : 'Email Address'}
+                      Email Address
                     </label>
                     <div className="relative">
                       <Mail className="absolute left-3 top-3 w-4 h-4 text-[#8B7FA8]" />
@@ -2166,7 +2198,7 @@ export default function Landing() {
                         required
                         value={isLogin ? usernameOrEmail : email}
                         onChange={(e) => isLogin ? setUsernameOrEmail(e.target.value) : setEmail(e.target.value)}
-                        placeholder={isLogin ? 'Username or email...' : 'you@domain.com'}
+                        placeholder="you@domain.com"
                         className="w-full bg-[#FAF8FF] border border-[#E4DBF5] rounded-xl py-2.5 pl-10 pr-4 text-sm text-[#141026] placeholder-[#9B90B4] focus:outline-none focus:border-[#7C3AED]"
                       />
                     </div>
@@ -2210,6 +2242,8 @@ export default function Landing() {
                         <input
                           type="checkbox"
                           required
+                          checked={agreeTc}
+                          onChange={(e) => setAgreeTc(e.target.checked)}
                           className="mt-0.5 w-4 h-4 rounded text-[#7C3AED] focus:ring-[#7C3AED] border-[#D7CBEF] cursor-pointer"
                         />
                         <span className="text-xs text-[#524C66] font-medium">
@@ -2217,7 +2251,7 @@ export default function Landing() {
                         </span>
                       </label>
                       <p className="text-[11px] text-[#6E6585] leading-relaxed">
-                        New accounts start with 5 free tokens (+1 token on the 1st of each calendar month). Two-Factor Authentication (2FA) is optional and recommended.
+                        New accounts start with 5 free tokens (+1 token on the 1st of each calendar month). Two-Factor Authentication (2FA) is optional for the first 24 hours and required afterward.
                       </p>
                     </>
                   )}
