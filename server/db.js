@@ -356,6 +356,9 @@ export const initDb = async () => {
       mfa_enforced INTEGER DEFAULT 0,
       has_agreed_tc INTEGER DEFAULT 0,
       approval_status TEXT DEFAULT 'approved',
+      token_version INTEGER DEFAULT 0,
+      reset_code_hash TEXT,
+      reset_code_expires INTEGER,
       created_at TEXT DEFAULT CURRENT_TIMESTAMP
     )
   `);
@@ -404,6 +407,18 @@ export const initDb = async () => {
     if (!hasApprovalStatus) {
       console.log('Migrating database: adding approval_status column.');
       await dbRun("ALTER TABLE users ADD COLUMN approval_status TEXT DEFAULT 'approved'");
+    }
+    if (!columns.some(c => c.name === 'token_version')) {
+      console.log('Migrating database: adding token_version column.');
+      await dbRun('ALTER TABLE users ADD COLUMN token_version INTEGER DEFAULT 0');
+    }
+    if (!columns.some(c => c.name === 'reset_code_hash')) {
+      console.log('Migrating database: adding reset_code_hash column.');
+      await dbRun('ALTER TABLE users ADD COLUMN reset_code_hash TEXT');
+    }
+    if (!columns.some(c => c.name === 'reset_code_expires')) {
+      console.log('Migrating database: adding reset_code_expires column.');
+      await dbRun('ALTER TABLE users ADD COLUMN reset_code_expires INTEGER');
     }
   } catch (err) {
     console.error('Database migration upgrade check failed:', err.message);

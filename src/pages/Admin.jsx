@@ -27,7 +27,9 @@ import {
   MessageSquare,
   Send,
   Ban,
-  Clock
+  Clock,
+  Edit3,
+  LogOut
 } from 'lucide-react';
 
 export default function AdminPage() {
@@ -51,6 +53,8 @@ export default function AdminPage() {
   const [approvalMsg, setApprovalMsg] = useState('');
   const [blockedDomains, setBlockedDomains] = useState([]);
   const [blockingUser, setBlockingUser] = useState(null);
+  const [editingUser, setEditingUser] = useState(null);
+  const [editSaving, setEditSaving] = useState(false);
   const [blockingSubmitting, setBlockingSubmitting] = useState(false);
   const [logSearch, setLogSearch] = useState('');
   const [logActionFilter, setLogActionFilter] = useState('all');
@@ -439,6 +443,72 @@ export default function AdminPage() {
       }
     } catch (err) {
       console.error('Failed to fetch research reports:', err.message);
+    }
+  };
+
+  const handleSaveEditedUser = async (e) => {
+    e.preventDefault();
+    if (!editingUser) return;
+    setEditSaving(true);
+    try {
+      const token = localStorage.getItem('geo_token');
+      const res = await fetch('/api/admin/users/update', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          userId: editingUser.id,
+          username: editingUser.username,
+          email: editingUser.email,
+          tokens_remaining: editingUser.tokens_remaining,
+          is_premium: editingUser.is_premium ? 1 : 0,
+          is_admin: editingUser.is_admin ? 1 : 0,
+          approval_status: editingUser.approval_status,
+          mfa_enabled: editingUser.mfa_enabled ? 1 : 0,
+          mfa_enforced: editingUser.mfa_enforced ? 1 : 0,
+          revoke_sessions: Boolean(editingUser.revoke_sessions)
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || 'Failed to update user');
+        return;
+      }
+      setEditingUser(null);
+      fetchUsers();
+      fetchLogs();
+      fetchStats();
+    } catch (err) {
+      alert('Failed to update user: ' + err.message);
+    } finally {
+      setEditSaving(false);
+    }
+  };
+
+  const handleRevokeUserSessions = async (u) => {
+    if (!u || u.email === 'isaac.beeri@gmail.com') return;
+    if (!window.confirm(`Revoke all active login sessions for ${u.email}? They will be required to sign in again.`)) return;
+    try {
+      const token = localStorage.getItem('geo_token');
+      const res = await fetch('/api/admin/users/revoke-sessions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ userId: u.id })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || 'Failed to revoke sessions');
+        return;
+      }
+      alert(data.message || 'Active sessions revoked.');
+      fetchLogs();
+    } catch (err) {
+      alert('Failed to revoke sessions: ' + err.message);
     }
   };
 
@@ -1227,6 +1297,36 @@ export default function AdminPage() {
                               )}
                             </>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => setEditingUser({
+                              id: u.id,
+                              username: u.username || '',
+                              email: u.email || '',
+                              tokens_remaining: u.tokens_remaining ?? 5,
+                              is_premium: u.is_premium ? 1 : 0,
+                              is_admin: u.is_admin ? 1 : 0,
+                              approval_status: u.approval_status || 'approved',
+                              mfa_enabled: u.mfa_enabled ? 1 : 0,
+                              mfa_enforced: u.mfa_enforced ? 1 : 0,
+                              revoke_sessions: false
+                            })}
+                            className="p-2 rounded-lg border border-slate-200 dark:border-white/5 text-slate-400 hover:text-primary hover:bg-primary/5 transition-all"
+                            title="Edit user details, tokens, role, 2FA & status"
+                          >
+                            <Edit3 className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRevokeUserSessions(u)}
+                            disabled={u.email === 'isaac.beeri@gmail.com'}
+                            className={`p-2 rounded-lg border border-slate-200 dark:border-white/5 text-slate-400 hover:text-amber-500 hover:bg-amber-500/10 transition-all ${
+                              u.email === 'isaac.beeri@gmail.com' ? 'opacity-30 cursor-not-allowed' : ''
+                            }`}
+                            title="Revoke active sessions"
+                          >
+                            <LogOut className="w-4 h-4" />
+                          </button>
                           <button
                             onClick={() => setResettingUser(u)}
                             disabled={u.email === 'isaac.beeri@gmail.com'}
@@ -2381,6 +2481,125 @@ export default function AdminPage() {
                   className="px-4 py-2 bg-primary hover:bg-primary/95 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-primary/20 flex items-center gap-1.5 disabled:opacity-30 disabled:cursor-not-allowed"
                 >
                   Confirm Reset
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit User Full Details Modal */}
+      {editingUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-white/10 pb-3">
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <Edit3 className="w-5 h-5 text-primary" />
+                <span>Edit Account #{editingUser.id}</span>
+              </h3>
+              <button type="button" onClick={() => setEditingUser(null)} className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveEditedUser} className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-500 uppercase mb-1">Username</label>
+                  <input
+                    type="text"
+                    value={editingUser.username}
+                    onChange={(e) => setEditingUser({ ...editingUser, username: e.target.value })}
+                    className="w-full rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-slate-900 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-500 uppercase mb-1">Email</label>
+                  <input
+                    type="email"
+                    disabled={editingUser.email === 'isaac.beeri@gmail.com'}
+                    value={editingUser.email}
+                    onChange={(e) => setEditingUser({ ...editingUser, email: e.target.value })}
+                    className="w-full rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-slate-900 dark:text-white disabled:opacity-50"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-500 uppercase mb-1">Tokens</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editingUser.tokens_remaining}
+                    onChange={(e) => setEditingUser({ ...editingUser, tokens_remaining: Math.max(0, parseInt(e.target.value, 10) || 0) })}
+                    className="w-full rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-slate-900 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-500 uppercase mb-1">Tier</label>
+                  <select
+                    value={editingUser.is_premium ? 1 : 0}
+                    onChange={(e) => setEditingUser({ ...editingUser, is_premium: Number(e.target.value) })}
+                    className="w-full rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-slate-900 dark:text-white"
+                  >
+                    <option value={0}>Free</option>
+                    <option value={1}>Premium</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-500 uppercase mb-1">Access Status</label>
+                  <select
+                    disabled={editingUser.email === 'isaac.beeri@gmail.com'}
+                    value={editingUser.approval_status}
+                    onChange={(e) => setEditingUser({ ...editingUser, approval_status: e.target.value })}
+                    className="w-full rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-slate-900 dark:text-white disabled:opacity-50"
+                  >
+                    <option value="approved">Approved</option>
+                    <option value="blocked">Blocked</option>
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <label className="flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    disabled={editingUser.email === 'isaac.beeri@gmail.com'}
+                    checked={Boolean(editingUser.is_admin)}
+                    onChange={(e) => setEditingUser({ ...editingUser, is_admin: e.target.checked ? 1 : 0 })}
+                  />
+                  <span>Admin Privileges</span>
+                </label>
+                <label className="flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(editingUser.mfa_enabled)}
+                    onChange={(e) => setEditingUser({ ...editingUser, mfa_enabled: e.target.checked ? 1 : 0 })}
+                  />
+                  <span>2FA Enabled</span>
+                </label>
+                <label className="flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(editingUser.mfa_enforced)}
+                    onChange={(e) => setEditingUser({ ...editingUser, mfa_enforced: e.target.checked ? 1 : 0 })}
+                  />
+                  <span>Enforce 2FA on Next Login</span>
+                </label>
+                <label className="flex items-center gap-2 font-semibold text-amber-600 dark:text-amber-400 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    disabled={editingUser.email === 'isaac.beeri@gmail.com'}
+                    checked={Boolean(editingUser.revoke_sessions)}
+                    onChange={(e) => setEditingUser({ ...editingUser, revoke_sessions: e.target.checked })}
+                  />
+                  <span>Revoke Active Sessions</span>
+                </label>
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-white/10">
+                <button type="button" onClick={() => setEditingUser(null)} className="px-4 py-2 rounded-lg border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 font-semibold">
+                  Cancel
+                </button>
+                <button type="submit" disabled={editSaving} className="px-4 py-2 rounded-lg bg-primary text-white font-bold">
+                  {editSaving ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
             </form>
