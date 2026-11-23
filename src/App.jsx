@@ -548,6 +548,23 @@ function App() {
     );
   }
 
+  if (user && user.mfa_enrollment_required) {
+    return (
+      <ThemeContext.Provider value={{ theme, setTheme }}>
+        <MandatoryMfaEnrollmentModal
+          user={user}
+          onComplete={(data) => {
+            if (data.token) localStorage.setItem('geo_token', data.token);
+            const updated = { ...(data.user || user), mfa_enabled: 1, mfa_enrollment_required: false };
+            localStorage.setItem('geo_user', JSON.stringify(updated));
+            setUser(updated);
+          }}
+          onLogout={logout}
+        />
+      </ThemeContext.Provider>
+    );
+  }
+
   if (user && user.has_agreed_tc === 0) {
     return (
       <ThemeContext.Provider value={{ theme, setTheme }}>

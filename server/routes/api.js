@@ -81,6 +81,18 @@ async function generateUniqueUsername(cleanEmail) {
   }
   return `${base}_${Date.now().toString(36)}`;
 }
+const MFA_GRACE_PERIOD_MS = 24 * 60 * 60 * 1000;
+
+function is24HourGraceExpired(user) {
+  if (!user || user.mfa_enabled === 1) return false;
+  if (!user.created_at) return false;
+  const raw = String(user.created_at).trim();
+  const iso = raw.includes('T') ? raw : `${raw.replace(' ', 'T')}Z`;
+  const createdMs = Date.parse(iso);
+  if (!Number.isFinite(createdMs)) return false;
+  return (Date.now() - createdMs) >= MFA_GRACE_PERIOD_MS;
+}
+
 function hashResetCode(code) {
   return crypto.createHash('sha256').update(String(code || '').trim().toUpperCase()).digest('hex');
 }
@@ -265,6 +277,15 @@ const authenticateUser = async (req, res, next) => {
       user.is_premium = 1;
       user.tokens_remaining = 999999;
     }
+    const mfaEnrollmentRequired = (user.mfa_enabled !== 1) && (user.mfa_enforced === 1 || is24HourGraceExpired(user));
+    user.mfa_enrollment_required = mfaEnrollmentRequired;
+    const exemptMfaPaths = ['/auth/me', '/auth/mfa/setup-init', '/auth/mfa/verify', '/auth/mfa/setup-verify', '/auth/agree-tc'];
+    if (mfaEnrollmentRequired && !exemptMfaPaths.includes(req.path)) {
+      return res.status(403).json({
+        error: 'Your 24-hour grace period has ended. Please enroll in Two-Factor Authentication (2FA) to continue using the platform.',
+        mfa_enrollment_required: true
+      });
+    }
     req.user = user;
     next();
   } catch (dbErr) {
@@ -275,16 +296,18 @@ const authenticateUser = async (req, res, next) => {
 
 // Auth: Register (immediate approval, 5 starting tokens, optional/recommended 2FA)
 router.post('/auth/register', async (req, res) => {
-  const { username, email, password } = req.body;
+  const { email, password, agree_tc } = req.body;
   if (!email || !email.trim() || !password) {
     return res.status(400).json({ error: 'Email and password are required' });
+  }
+  if (agree_tc !== true) {
+    return res.status(400).json({ error: 'You must accept the Terms & Conditions to register.' });
   }
   if (String(password).length < 6) {
     return res.status(400).json({ error: 'Password must be at least 6 characters long' });
   }
 
   const cleanEmail = email.trim().toLowerCase();
-  const cleanUsername = (username && username.trim()) ? username.trim() : cleanEmail.split('@')[0];
 
   try {
     const blockedDomain = await isEmailDomainBlocked(cleanEmail);
@@ -301,10 +324,7 @@ router.post('/auth/register', async (req, res) => {
       return res.status(400).json({ error: 'An account with this email already exists. Please Sign In.' });
     }
 
-    const existingUsername = await dbGet('SELECT id FROM users WHERE LOWER(username) = LOWER(?)', [cleanUsername]);
-    if (existingUsername) {
-      return res.status(400).json({ error: 'This username is already taken. Please choose another.' });
-    }
+    const cleanUsername = await generateUniqueUsername(cleanEmail);
 
     const hashedPassword = await bcrypt.hash(password, 10);
     const mfaSecret = generateMfaSecret();
@@ -400,16 +420,20 @@ router.post('/auth/login', async (req, res) => {
 
     await applyMonthlyTokenGrantIfNeeded(user);
 
-    // Require MFA challenge only when user enabled 2FA (or admin explicitly enforced 2FA)
+    // Require MFA challenge when enabled; enforce setup after 24h grace period or when admin-enforced
     if (user.mfa_enabled === 1) {
       return res.json({ mfa_required: true, userId: user.id, email: user.email });
     }
-    if (user.mfa_enforced === 1) {
+    const graceExpired = is24HourGraceExpired(user);
+    if (user.mfa_enforced === 1 || graceExpired) {
       const mfaSecret = (user.mfa_secret && user.mfa_secret.length >= 16) ? user.mfa_secret : generateMfaSecret();
-      if (user.mfa_secret !== mfaSecret) {
-        await dbRun('UPDATE users SET mfa_secret = ?, mfa_enabled = 0 WHERE id = ?', [mfaSecret, user.id]);
+      if (user.mfa_secret !== mfaSecret || user.mfa_enforced !== 1) {
+        await dbRun('UPDATE users SET mfa_secret = ?, mfa_enabled = 0, mfa_enforced = 1 WHERE id = ?', [mfaSecret, user.id]);
       }
-      return res.json(buildMfaSetupPayload(user.id, user.email, mfaSecret, user.username));
+      return res.json({
+        ...buildMfaSetupPayload(user.id, user.email, mfaSecret, user.username),
+        mfa_grace_expired: graceExpired
+      });
     }
 
     if (user.has_agreed_tc !== 1) {
@@ -659,6 +683,8 @@ router.post('/auth/oauth', async (req, res) => {
   const rawEmail = req.body.email;
   const oauthProvider = String(req.body.oauth_provider || req.body.provider || '').trim().toLowerCase();
   const oauthId = String(req.body.oauth_id || req.body.oauthId || '').trim();
+  const password = req.body.password;
+  const agreeTc = req.body.agree_tc === true;
   if (!rawEmail || !String(rawEmail).trim() || !oauthProvider || !oauthId) {
     return res.status(400).json({ error: 'Email, oauth_provider, and oauth_id are required' });
   }
@@ -702,15 +728,25 @@ router.post('/auth/oauth', async (req, res) => {
 
       await applyMonthlyTokenGrantIfNeeded(user);
 
+      if (password && String(password).length >= 6 && !user.password) {
+        const hashedOauthPw = await bcrypt.hash(password, 10);
+        await dbRun('UPDATE users SET password = ? WHERE id = ?', [hashedOauthPw, user.id]);
+        user.password = hashedOauthPw;
+      }
+
       if (user.mfa_enabled === 1) {
         return res.json({ mfa_required: true, userId: user.id, email: user.email });
       }
-      if (user.mfa_enforced === 1) {
+      const oauthGraceExpired = is24HourGraceExpired(user);
+      if (user.mfa_enforced === 1 || oauthGraceExpired) {
         const mfaSecret = (user.mfa_secret && user.mfa_secret.length >= 16) ? user.mfa_secret : generateMfaSecret();
-        if (user.mfa_secret !== mfaSecret) {
-          await dbRun('UPDATE users SET mfa_secret = ?, mfa_enabled = 0 WHERE id = ?', [mfaSecret, user.id]);
+        if (user.mfa_secret !== mfaSecret || user.mfa_enforced !== 1) {
+          await dbRun('UPDATE users SET mfa_secret = ?, mfa_enabled = 0, mfa_enforced = 1 WHERE id = ?', [mfaSecret, user.id]);
         }
-        return res.json(buildMfaSetupPayload(user.id, user.email, mfaSecret, user.username));
+        return res.json({
+          ...buildMfaSetupPayload(user.id, user.email, mfaSecret, user.username),
+          mfa_grace_expired: oauthGraceExpired
+        });
       }
 
       const token = signUserJwt(user);
@@ -732,15 +768,25 @@ router.post('/auth/oauth', async (req, res) => {
         }
       });
     } else {
+      if (!password || String(password).length < 6 || !agreeTc) {
+        return res.json({
+          requires_registration_completion: true,
+          email: cleanOauthEmail,
+          oauth_provider: oauthProvider,
+          oauth_id: oauthId
+        });
+      }
+
       const now = new Date();
       const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
       const mfaSecret = generateMfaSecret();
       const usernamePrefix = await generateUniqueUsername(cleanOauthEmail);
+      const hashedPassword = await bcrypt.hash(password, 10);
 
       const result = await dbRun(
         `INSERT INTO users (username, email, password, oauth_provider, oauth_id, tokens_remaining, is_premium, tokens_last_reset, mfa_secret, mfa_enabled, mfa_enforced, has_agreed_tc, approval_status, token_version) 
-         VALUES (?, ?, NULL, ?, ?, 5, 0, ?, ?, 0, 0, 1, 'approved', 0)`,
-        [usernamePrefix, cleanOauthEmail, oauthProvider, oauthId, currentMonthStr, mfaSecret]
+         VALUES (?, ?, ?, ?, ?, 5, 0, ?, ?, 0, 0, 1, 'approved', 0)`,
+        [usernamePrefix, cleanOauthEmail, hashedPassword, oauthProvider, oauthId, currentMonthStr, mfaSecret]
       );
 
       const newUser = await dbGet('SELECT * FROM users WHERE id = ?', [result.lastID]);
@@ -784,6 +830,8 @@ router.get('/auth/me', authenticateUser, (req, res) => {
       is_admin: isAdmin ? 1 : (req.user.is_admin ?? 0),
       has_agreed_tc: req.user.has_agreed_tc,
       hide_quick_start_guide: req.user.hide_quick_start_guide,
+      mfa_enabled: req.user.mfa_enabled ?? 0,
+      mfa_enrollment_required: Boolean(req.user.mfa_enrollment_required),
       approval_status: getEffectiveApprovalStatus(req.user)
     }
   });
