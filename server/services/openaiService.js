@@ -105,7 +105,9 @@ export async function validateQAPair(url, companyName, question, answer, evidenc
   Strict domain rule: Only evaluate against https://${host}/ and the supplied crawled evidence. Ignore similarly named unrelated entities.
   Requirements:
   - Question must be clear and unique.
-  - Answer must be factual, specific, and faithful to the website evidence or known official domain facts.
+  - STRICT CLAIM-LEVEL GROUNDING RULE: Verify EVERY factual claim, capability, and qualifier/adjective in the Answer (e.g., "automated", "real-time", "live", "24/7", numbers, pricing, guarantees, superlatives).
+  - If ANY detail in the Answer is NOT explicitly supported by the supplied crawled evidence, list those exact phrases in "unsupported_claims", set "is_valid": false, and provide a "sanitized_answer" that removes ONLY the unsupported detail(s) while preserving all source-supported facts.
+  - If every claim in the Answer is supported, set "unsupported_claims": [] and "sanitized_answer": "".
   - Answer should be 1-4 concise, factual sentences.
   - Company reference must match "${companyName}".${evidenceBlock}
 
@@ -122,7 +124,9 @@ export async function validateQAPair(url, companyName, question, answer, evidenc
       domain_match: { type: "boolean" },
       company_match: { type: "boolean" },
       extracted_company: { type: "string" },
-      sources: { type: "array", items: { type: "string" } }
+      sources: { type: "array", items: { type: "string" } },
+      unsupported_claims: { type: "array", items: { type: "string" } },
+      sanitized_answer: { type: "string" }
     }
   };
 

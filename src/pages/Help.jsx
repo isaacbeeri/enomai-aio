@@ -467,7 +467,7 @@ const DETAILED_FAQS = [
   {
     category: "Scoring & Methodology",
     q: "How does the Enomai Consensus Scorer work?",
-    a: "Enomai AIO queries configured live foundation AI endpoints (Google Gemini, OpenAI GPT-4o, and Anthropic Claude) alongside a deterministic DOM Signal Benchmark. Engine telemetry reports which live APIs succeeded for each run so unavailable engines never skew or pad your GEO Visibility Score (0–100)."
+    a: "Enomai AIO queries configured live foundation AI endpoints (Google Gemini, OpenAI, and Anthropic Claude) alongside a deterministic DOM Signal Benchmark. Engine telemetry reports which live APIs succeeded for each run so unavailable engines never skew or pad your GEO Visibility Score (0–100)."
   },
   {
     category: "Scoring & Methodology",

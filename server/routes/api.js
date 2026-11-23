@@ -3069,7 +3069,22 @@ async function executeQaGenerateJob({
             };
       }
 
-      const finalValid = Boolean(validation.is_valid && !isExtractiveDraft);
+      const unsupportedClaims = Array.isArray(validation.unsupported_claims)
+        ? validation.unsupported_claims.map(c => String(c || '').trim()).filter(Boolean)
+        : [];
+      const sanitizedAnswer = typeof validation.sanitized_answer === 'string' ? validation.sanitized_answer.trim() : '';
+      let effectiveValid = Boolean(validation.is_valid && !isExtractiveDraft);
+      if (unsupportedClaims.length > 0) {
+        if (sanitizedAnswer.length >= 20 && !isExtractiveDraft && validation.domain_match !== false && validation.company_match !== false) {
+          pair.answer = sanitizedAnswer;
+          validation.reasoning = `Removed unsupported detail(s) (${unsupportedClaims.slice(0, 3).join(', ')}) to match verified source evidence. ${validation.reasoning || ''}`.trim();
+          effectiveValid = true;
+        } else {
+          effectiveValid = false;
+          validation.reasoning = `Unverified claim(s) detected (${unsupportedClaims.slice(0, 3).join(', ')}) without explicit source support. ${validation.reasoning || ''}`.trim();
+        }
+      }
+      const finalValid = effectiveValid;
 
       let referral = {
         is_referring_target: null,

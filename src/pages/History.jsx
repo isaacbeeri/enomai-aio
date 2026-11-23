@@ -656,7 +656,7 @@ export default function HistoryPage() {
 
                       const engines = [
                         { name: 'Gemini', scores: extractReal(cv.gemini), telemetry: telem.gemini },
-                        { name: 'GPT-4o', scores: extractReal(cv.openai), telemetry: telem.openai },
+                        { name: telem.openai?.model ? `OpenAI (${telem.openai.model})` : 'OpenAI', scores: extractReal(cv.openai), telemetry: telem.openai },
                         { name: 'Claude Sonnet', scores: extractReal(cv.claude), telemetry: telem.claude },
                         { name: 'Signal Benchmark', scores: extractReal(cv.bing_copilot || cv.copilot), telemetry: telem.copilot },
                       ];
