@@ -5,6 +5,7 @@ import http from 'node:http';
 import https from 'node:https';
 import zlib from 'node:zlib';
 import { fetchPageSpeedInsights } from './services/psiService.js';
+import { renderSpaHtml } from './services/spaRenderer.js';
 
 const MAX_SCRAPE_BYTES = 4 * 1024 * 1024;
 
@@ -1459,6 +1460,38 @@ export async function scrapeWebsiteMeta(url, options = {}) {
     return res;
   }
 
+  if (!previewOnly && res.crawl_insufficient && !res._loginWallReason && !res.verified_psi_extracted) {
+    let normUrlForSpa = String(url || '').trim();
+    if (normUrlForSpa && !/^https?:\/\//i.test(normUrlForSpa)) normUrlForSpa = 'https://' + normUrlForSpa;
+    normUrlForSpa = normUrlForSpa.replace(/^http:\/\//i, 'https://');
+    onProgress?.('Static HTML was empty/client-rendered — rendering live SPA via headless Chromium...', 'Headless Browser');
+    const spaRes = await renderSpaHtml(normUrlForSpa, { timeoutMs: 14000 });
+    if (spaRes.ok && spaRes.html && spaRes.textLength >= 150) {
+      const spaParsed = await _scrapeWebsiteMetaCore(url, {
+        previewOnly,
+        deadlineAt: Date.now() + 22000,
+        enablePsiFallback: false,
+        onProgress,
+        overrideHtml: spaRes.html,
+        overrideFinalUrl: spaRes.finalUrl || normUrlForSpa,
+      });
+      if (spaParsed && !spaParsed.crawl_insufficient && !spaParsed.is_unreachable && !spaParsed.is_bot_protected) {
+        spaParsed.crawl_blocked = false;
+        spaParsed.crawl_status = 'ok';
+        spaParsed.crawl_fallback_used = true;
+        spaParsed.crawl_fallback_source = 'headless_chromium_spa';
+        spaParsed.verified_dom_extracted = true;
+        delete spaParsed._homePassages;
+        delete spaParsed._subpageCandidates;
+        delete spaParsed._htmlLang;
+        delete spaParsed._htmlDir;
+        delete spaParsed._ogLocale;
+        delete spaParsed._loginWallReason;
+        return spaParsed;
+      }
+    }
+  }
+
   if (!previewOnly && enablePsiFallback && res.crawl_insufficient && !res._loginWallReason && !res.verified_psi_extracted) {
     let normUrl = String(url || '').trim();
     if (normUrl && !/^https?:\/\//i.test(normUrl)) normUrl = 'https://' + normUrl;
@@ -1691,7 +1724,7 @@ export async function scrapeWebsiteMeta(url, options = {}) {
   return res;
 }
 
-async function _scrapeWebsiteMetaCore(url, { previewOnly = false, deadlineAt = Date.now() + 25000, enablePsiFallback = !previewOnly, psiTimeoutMs = 75000, onProgress = null } = {}) {
+async function _scrapeWebsiteMetaCore(url, { previewOnly = false, deadlineAt = Date.now() + 25000, enablePsiFallback = !previewOnly, psiTimeoutMs = 75000, onProgress = null, overrideHtml = null, overrideFinalUrl = null } = {}) {
   let normalizedUrl = String(url || '').trim();
   if (!normalizedUrl) {
     return {
@@ -1804,7 +1837,20 @@ async function _scrapeWebsiteMetaCore(url, { previewOnly = false, deadlineAt = D
   let wafDetected = null;
 
   let fetchProvenance = null;
-  for (const targetUrl of tryUrls) {
+  if (typeof overrideHtml === 'string' && overrideHtml.length > 0) {
+    html = overrideHtml;
+    const effUrl = overrideFinalUrl || normalizedUrl;
+    response = { status: 200, ok: true, url: effUrl };
+    try { destinationHost = new URL(effUrl).hostname.toLowerCase(); } catch {}
+    fetchProvenance = {
+      fetch_mode: 'headless_chromium_spa',
+      user_agent: 'HeadlessChromium/126',
+      http_status: 200,
+      final_url: effUrl,
+      rendered_spa: true,
+    };
+  }
+  for (const targetUrl of (html ? [] : tryUrls)) {
     if (Date.now() >= deadlineAt) break;
     for (const userAgent of USER_AGENTS) {
       const remainingMs = deadlineAt - Date.now();

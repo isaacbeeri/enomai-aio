@@ -1733,6 +1733,12 @@ ${JSON.stringify(unifiedGraph, null, 2)}
               {result.crawl_insufficient_reason || 'The target page returned an authentication/login wall or minimal crawlable HTML content. Because an authoritative public DOM payload was unavailable, no artificial GEO scores were generated and your credit balance was not charged.'}
             </p>
 
+            {result.meta?.psi_fallback_attempted && result.meta?.psi_fallback_error && (
+              <div className="p-3 rounded-xl bg-white/80 dark:bg-slate-900/60 border border-amber-500/25 text-xs text-slate-600 dark:text-slate-300">
+                <strong>Google PageSpeed Insights Fallback Attempted:</strong> {result.meta.psi_fallback_error}
+              </div>
+            )}
+
             {result.meta?.live_signals?.entity_grounding?.wikidata_url && (
               <div className="p-3 rounded-xl bg-white/80 dark:bg-slate-900/60 border border-emerald-500/25 text-xs text-slate-700 dark:text-slate-300 flex items-center justify-between gap-2">
                 <span><strong>Verified External Entity Grounding:</strong> Wikidata entity confirmed</span>
