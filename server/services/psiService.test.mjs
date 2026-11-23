@@ -276,3 +276,46 @@ test('6. geminiService measures core_web_vitals with PSI cwv_score_10 when prese
   assert.equal(cwvNormNoPsi.score, null);
   assert.equal(cwvNormNoPsi.status, 'not_tested');
 });
+
+test('7. fetchPageSpeedInsights retries with www. when apex URL hits FAILED_DOCUMENT_REQUEST', async () => {
+  const seenUrls = [];
+  const mockFetch = async (endpoint) => {
+    const parsed = new URL(endpoint);
+    const target = parsed.searchParams.get('url');
+    seenUrls.push(target);
+    if (target === 'https://airfrance.com/') {
+      return {
+        ok: false,
+        status: 400,
+        statusText: 'Bad Request',
+        text: async () => JSON.stringify({ error: { message: 'Lighthouse returned error: FAILED_DOCUMENT_REQUEST.' } }),
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        lighthouseResult: {
+          requestedUrl: target,
+          finalDisplayedUrl: target,
+          categories: { seo: { score: 0.92 }, performance: { score: 0.5 }, accessibility: { score: 0.88 } },
+          audits: {
+            'is-crawlable': { score: 1 },
+            'largest-contentful-paint': { numericValue: 2800 },
+            'cumulative-layout-shift': { numericValue: 0.05 },
+          },
+        },
+      }),
+    };
+  };
+
+  const res = await fetchPageSpeedInsights('https://airfrance.com/', {
+    apiKey: '',
+    timeoutMs: 25000,
+    fetchImpl: mockFetch,
+  });
+
+  assert.equal(res.ok, true);
+  assert.deepEqual(seenUrls, ['https://airfrance.com/', 'https://www.airfrance.com/']);
+  assert.equal(res.telemetry.categories.seo, 92);
+});
