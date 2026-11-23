@@ -313,15 +313,15 @@ export async function validateClaudeQAPair(url, companyName, question, answer, e
     : (evidence?.evidenceDigest ? `\n  CRAWLED SITE CONTEXT:\n  ${String(evidence.evidenceDigest).slice(0, 1200)}` : '');
 
   const prompt = `Validate this Q&A about the company "${companyName}" at website ${url}.
-  Evaluate whether the question is clear and the answer is factual, specific, and grounded in this brand and domain.${evidenceBlock}
+  STRICT CLAIM-LEVEL GROUNDING RULE: Verify EVERY factual claim, capability, and qualifier/adjective in the Answer (e.g., "automated", "real-time", "live", "24/7", numbers, pricing). If ANY detail is not explicitly supported by the supplied evidence, list it in "unsupported_claims", set "is_valid": false, and provide a "sanitized_answer" with unsupported detail(s) removed.${evidenceBlock}
 
   Question: ${question}
   Answer: ${answer}`;
 
   const completion = await createClaudeMessage({
     model: CLAUDE_FALLBACK_MODELS[0],
-    max_tokens: 600,
-    system: 'You are an expert Q&A validator. Return ONLY a raw JSON object (no markdown formatting) with keys: is_valid (boolean), reasoning (string), sources_found (boolean), domain_match (boolean), company_match (boolean).',
+    max_tokens: 700,
+    system: 'You are an expert Q&A validator. Return ONLY a raw JSON object (no markdown formatting) with keys: is_valid (boolean), reasoning (string), sources_found (boolean), domain_match (boolean), company_match (boolean), unsupported_claims (string[]), sanitized_answer (string).',
     messages: [{ role: 'user', content: prompt }],
     temperature: 0.1
   });

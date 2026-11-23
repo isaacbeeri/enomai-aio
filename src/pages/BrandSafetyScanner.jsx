@@ -79,7 +79,7 @@ export default function BrandSafetyScanner() {
 
   const auditPipelineSteps = [
     'Submitting probe queries to Google Gemini 2.5 Flash...',
-    'Cross-evaluating ChatGPT (GPT-4o) & Claude knowledge bases...',
+    'Cross-evaluating OpenAI & Claude model APIs...',
     'Comparing AI answers against verified Ground Truth facts...',
     'Detecting data voids, semantic hallucinations & contradictions...',
     'Generating Schema.org JSON-LD structured mitigation code...'

@@ -677,8 +677,27 @@ Sitemap: ${baseOrigin}/sitemap.xml
         { label: 'Google Search Central: BreadcrumbList Structured Data', url: 'https://developers.google.com/search/docs/appearance/structured-data/breadcrumb' },
         { label: 'Google Search Central: Link Best Practices & Anchor Text', url: 'https://developers.google.com/search/docs/crawling-indexing/links-crawlable' }
       ];
-      const discoveredSamples = Array.isArray(aio.internal_link_samples) && aio.internal_link_samples.length >= 2
-        ? aio.internal_link_samples.slice(0, 4).map(s => ({
+      const cleanAioSamples = (Array.isArray(aio.internal_link_samples) ? aio.internal_link_samples : [])
+        .filter((s) => {
+          const h = String(s?.href || '').trim();
+          const t = String(s?.text || '').trim();
+          if (!h) return false;
+          if (/\/(?:login|signin|sign-in|register|signup|sign-up|auth|oauth|account|cart|checkout)(?:\/|$|\?)/i.test(h)) return false;
+          if (/^(?:sign\s*in|log\s*in|login|register(?:\s+now)?|sign\s*up|click\s+here|learn\s+more|read\s+more)$/i.test(t)) return false;
+          if (/\b(sign\s*in|register\s*now)\b/i.test(t)) return false;
+          return true;
+        })
+        .map((s) => {
+          let cleanHref = String(s.href).trim();
+          try {
+            const u = new URL(cleanHref, 'https://placeholder.local');
+            ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'utm_id', 'fbclid', 'gclid', 'mc_cid', 'mc_eid'].forEach((p) => u.searchParams.delete(p));
+            cleanHref = /^https?:\/\//i.test(cleanHref) ? u.toString() : `${u.pathname}${u.search}${u.hash}`;
+          } catch {}
+          return { ...s, href: cleanHref };
+        });
+      const discoveredSamples = cleanAioSamples.length >= 2
+        ? cleanAioSamples.slice(0, 4).map(s => ({
             href: s.href,
             text: s.text && !s.is_generic ? s.text : `${displayBrand} — ${s.href.split('/').filter(Boolean).pop() || 'Overview'}`
           }))
@@ -1485,19 +1504,21 @@ export async function validateGeminiQAPair(url, companyName, question, answer, e
           reasoning: { type: "string" },
           sources_found: { type: "boolean" },
           domain_match: { type: "boolean" },
-          company_match: { type: "boolean" }
+          company_match: { type: "boolean" },
+          unsupported_claims: { type: "array", items: { type: "string" } },
+          sanitized_answer: { type: "string" }
         },
-        required: ["is_valid", "reasoning", "sources_found", "domain_match", "company_match"]
+        required: ["is_valid", "reasoning", "sources_found", "domain_match", "company_match", "unsupported_claims", "sanitized_answer"]
       }
     }
   };
 
   const evidenceBlock = evidence?.sourceQuote
-    ? `\n  CRAWLED SITE EVIDENCE (${evidence.sourceUrl || url}): "${evidence.sourceQuote}"\n  (Note: The Q&A may be localized/translated while the crawled passage is in its original language. Validate whether the answer accurately reflects the evidence and brand without fabrication.)`
+    ? `\n  CRAWLED SITE EVIDENCE (${evidence.sourceUrl || url}): "${evidence.sourceQuote}"\n  (Note: The Q&A may be localized/translated while the crawled passage is in its original language. Validate whether every factual claim and modifier accurately reflects the evidence without fabrication.)`
     : (evidence?.evidenceDigest ? `\n  CRAWLED SITE CONTEXT:\n  ${String(evidence.evidenceDigest).slice(0, 1200)}` : '');
 
   const prompt = `Validate this Q&A about the company "${companyName}" at website ${url}.
-  Evaluate whether the question is clear and the answer is factual, specific, and grounded in this brand and domain.
+  STRICT CLAIM-LEVEL GROUNDING RULE: Verify EVERY factual claim, capability, and qualifier/adjective in the Answer (e.g., "automated", "real-time", "live", "24/7", numbers, pricing). If ANY claim is not explicitly supported by the supplied evidence, list it in "unsupported_claims", set "is_valid": false, and provide a "sanitized_answer" removing only the unsupported detail(s) while keeping supported facts. Otherwise set "unsupported_claims": [] and "sanitized_answer": "".
   Question: ${question}
   Answer: ${answer}${evidenceBlock}
   `;

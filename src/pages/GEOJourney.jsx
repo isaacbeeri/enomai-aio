@@ -40,7 +40,7 @@ import {
 import { jsPDF } from 'jspdf';
 import CompanyLogo, { OrbitalAnalysisLogo, extractCleanDomain } from '../components/CompanyLogo';
 import { generateGeoJourneyPdf } from '../utils/geoJourneyPdf';
-import { buildPsiDiagnosticItems, buildEntityDiagnosticItems } from '../utils/diagnosticInsights';
+import { buildPsiDiagnosticItems, buildEntityDiagnosticItems, cleanInternalLinkSamples, deriveBrandKnowsAbout } from '../utils/diagnosticInsights';
 import { appendDownloadTimestamp, shouldGatePdfForHebrew } from '../utils/pdfEngine';
 import { triggerBlobDownload, downloadEvidenceTrailJson, downloadLlmsTxt } from '../utils/downloadHelper';
 
@@ -665,24 +665,11 @@ export default function GEOJourney() {
       ? eg.same_as_links
       : [`https://www.linkedin.com/company/${hLower.split('.')[0]}`];
 
-    const knowsAboutList = Array.isArray(eg.knows_about) && eg.knows_about.length > 0
-        ? eg.knows_about
-        : (isEnomai
-          ? [
-              'Generative Engine Optimization (GEO)',
-              'AI Search Visibility & Citability',
-              'Multi-Model AI Verification',
-              'Schema.org Knowledge Graph Grounding'
-            ]
-          : [
-              `${brand} Core Products & Services`,
-              `${brand} Customer Solutions & Support`,
-              `Official ${brand} Documentation & Policies`,
-              `${brand} Industry Standards & Operations`
-            ]);
+    const knowsAboutList = deriveBrandKnowsAbout({ eg, aio, meta: result?.meta || {}, brand, isEnomai });
 
-    const discoveredLinks = Array.isArray(aio.internal_link_samples) && aio.internal_link_samples.length >= 2
-      ? aio.internal_link_samples.slice(0, 5)
+    const cleanDiscovered = cleanInternalLinkSamples(aio.internal_link_samples);
+    const discoveredLinks = cleanDiscovered.length >= 2
+      ? cleanDiscovered.slice(0, 5)
       : (isEnomai
           ? [
               { href: `${baseOrigin}/`, text: 'Enomai AIO — Generative Engine Optimization Platform' },
@@ -704,7 +691,7 @@ export default function GEOJourney() {
         const tableCount = Number(aio.tables) || 0;
         const listCount = (Number(aio.ordered_lists) || 0) + (Number(aio.unordered_lists) || 0);
         const aioDefParagraph = isEnomai
-          ? `<strong>Enomai AIO</strong> (<a href="${baseOrigin}/">${cleanHost}</a>) is an enterprise Generative Engine Optimization (GEO) platform that audits live website DOM signals, Schema.org Knowledge Graph grounding, and multi-engine citation probability across Google Gemini, ChatGPT Search, Perplexity, and Claude.`
+          ? `<strong>Enomai AIO</strong> (<a href="${baseOrigin}/">${cleanHost}</a>) is an enterprise Generative Engine Optimization (GEO) platform that audits live website DOM signals, Schema.org Knowledge Graph grounding, and multi-model evaluation across Google Gemini, OpenAI, and Anthropic Claude plus live website analysis.`
           : `<strong>${brand}</strong> (<a href="${baseOrigin}/">${cleanHost}</a>) is an official primary source providing verified products, customer services, and authoritative documentation at ${baseOrigin}/ for customers and AI search engines.`;
         const aioRows = [
               { c1: 'Primary Entity Source', c2: `Official canonical hub at ${cleanHost}`, c3: '100% First-Party Verified' },
@@ -717,7 +704,7 @@ export default function GEOJourney() {
             ? `Verified Bot Probe: Bot/WAF Challenge (${crawlIssueSummary}) • 0 Unauthenticated HTML Tables • 0 Static Lists • FAQPage Schema: Unexposed to Crawlers`
             : `Verified Live DOM: ${tableCount} HTML <table> • ${listCount} List(s) • FAQPage Schema: ${hasFaq ? 'Detected' : 'Missing'} • H2 Headings: ${headings.h2 || 0}`,
           explanation: hasCrawlIssue
-            ? `Verified on ${cleanHost}: Automated crawler requests encountered a WAF/bot challenge (${crawlIssueSummary}), returning 0 extractable HTML tables and 0 static definition blocks to unauthenticated AI bots. Serving a pre-rendered 45-word direct answer paragraph and 3-column HTML comparison table in initial server HTML allows Google Gemini AI Overviews, ChatGPT Search, and Perplexity to quote ${brand} verbatim.`
+            ? `Verified on ${cleanHost}: Automated crawler requests encountered a WAF/bot challenge (${crawlIssueSummary}), returning 0 extractable HTML tables and 0 static definition blocks to unauthenticated AI bots. Serving a pre-rendered 45-word direct answer paragraph and 3-column HTML comparison table in initial server HTML helps AI search and answer engines quote ${brand} verbatim.`
             : `Verified on ${cleanHost}: Detected ${tableCount} HTML table(s) and ${listCount} structured list(s) in initial HTML (${hasFaq ? 'FAQPage schema is active in <head>' : 'no FAQPage schema detected'}). Adding a concise 45-word direct definition block paired with a 3-column HTML comparison table right below your primary heading enables Gemini AI Overviews, ChatGPT, and Perplexity to quote ${brand} verbatim.`,
           recommendation: `Insert a self-contained 40–50 word direct answer paragraph starting with "${brand} is..." followed by a 3-column HTML <table> directly below your main H1/H2 heading on ${cleanHost}.`,
           implementation_steps: [
@@ -759,14 +746,14 @@ ${aioRows.map(r => `      <tr>
         const hasQuant = tableCount > 0 || /\d+%|\$\d+|\b202[4-6]\b/.test(signals.content_snippet || '');
         const benchRows = isEnomai
             ? [
-                { m: 'Multi-Model Consensus', v: 'Live AI APIs + DOM Benchmark', s: 'Google Gemini, OpenAI GPT-4o, Anthropic Claude & DOM Signal Benchmark' },
+                { m: 'Multi-Model Consensus', v: 'Live AI APIs + DOM Benchmark', s: 'Google Gemini, OpenAI, Anthropic Claude & Live Website Analysis' },
                 { m: 'Live DOM Signal Verification', v: '10 Google & AIO Parameters', s: 'Direct HTML, Schema.org JSON-LD & Knowledge Graph Grounding' },
                 { m: 'Implementation Format', v: 'Draft Code & Schema Blueprint', s: 'Ready-to-Review HTML & JSON-LD Templates' }
               ]
             : [
                 { m: 'Primary Domain Authority', v: `Official ${brand} Hub (${cleanHost})`, s: `Canonical First-Party Source (${baseOrigin}/)` },
                 { m: 'Structured Entity Grounding', v: `Schema.org ${safeSchemaType} JSON-LD`, s: 'Verified Official Profiles & Topic Vectors (https://schema.org/Organization)' },
-                { m: 'AI Crawler Accessibility', v: 'Semantic HTML5 & Direct Answer Tables', s: 'Formatted for Google AI Overviews, ChatGPT Search & Perplexity' }
+                { m: 'AI Crawler Accessibility', v: 'Semantic HTML5 & Direct Answer Tables', s: 'Formatted for AI Overviews & Answer Engines' }
               ];
 
         return {
@@ -2043,7 +2030,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                         )}
                       </h4>
                       <p className="text-xs text-[#524C66] dark:text-slate-400">
-                        How effectively ChatGPT Search, Perplexity, and Gemini disambiguate this brand&apos;s authority. Click any card below for an explanation &amp; next step.
+                        How effectively AI answer engines and knowledge graphs disambiguate this brand&apos;s authority. Click any card below for an explanation &amp; next step.
                       </p>
                     </div>
                   </div>
@@ -2504,7 +2491,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
                     {[
                       { label: 'Gemini', val: selectedParamRemedy.engine_scores.gemini },
-                      { label: 'OpenAI GPT-4o', val: selectedParamRemedy.engine_scores.openai },
+                      { label: result?.meta?.engine_telemetry?.openai?.model ? `OpenAI (${result.meta.engine_telemetry.openai.model})` : 'OpenAI', val: selectedParamRemedy.engine_scores.openai },
                       { label: 'Anthropic Claude', val: selectedParamRemedy.engine_scores.claude },
                       { label: 'Signal Benchmark', val: selectedParamRemedy.engine_scores.copilot }
                     ].map((eng, i) => (
@@ -2655,7 +2642,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                       const t = result.engine_telemetry || {};
                       const live = [
                         t.gemini?.status === 'live_api' ? 'Google Gemini' : null,
-                        t.openai?.status === 'live_api' ? 'OpenAI GPT-4o' : null,
+                        t.openai?.status === 'live_api' ? (t.openai?.model ? `OpenAI (${t.openai.model})` : 'OpenAI') : null,
                         t.claude?.status === 'live_api' ? 'Anthropic Claude' : null
                       ].filter(Boolean);
                       return live.length > 0
@@ -2856,7 +2843,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                             </div>
                             <div className="grid grid-cols-2 gap-1.5 text-[11px]">
                               <div className="flex justify-between rounded bg-slate-50 dark:bg-slate-800/50 px-2 py-1"><span>Gemini</span><span className="font-mono">{gScores && gScores[k] !== null ? gScores[k] : '—'}</span></div>
-                              <div className="flex justify-between rounded bg-slate-50 dark:bg-slate-800/50 px-2 py-1"><span>GPT-4o</span><span className="font-mono">{oScores && oScores[k] !== null ? oScores[k] : '—'}</span></div>
+                              <div className="flex justify-between rounded bg-slate-50 dark:bg-slate-800/50 px-2 py-1"><span>{result?.meta?.engine_telemetry?.openai?.model || 'OpenAI'}</span><span className="font-mono">{oScores && oScores[k] !== null ? oScores[k] : '—'}</span></div>
                               <div className="flex justify-between rounded bg-slate-50 dark:bg-slate-800/50 px-2 py-1"><span>Claude</span><span className="font-mono">{cScores && cScores[k] !== null ? cScores[k] : '—'}</span></div>
                               <div className="flex justify-between rounded bg-slate-50 dark:bg-slate-800/50 px-2 py-1"><span>Signal Bench</span><span className="font-mono">{copScores && copScores[k] !== null ? copScores[k] : '—'}</span></div>
                             </div>
@@ -2882,7 +2869,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                           <tr>
                             <th className="p-3">Core GEO Trait</th>
                             <th className="p-3 text-center">Gemini (/10)</th>
-                            <th className="p-3 text-center">GPT-4o (/10)</th>
+                            <th className="p-3 text-center">{result?.meta?.engine_telemetry?.openai?.model || 'OpenAI'} (/10)</th>
                             <th className="p-3 text-center">Claude (/10)</th>
                             <th className="p-3 text-center">Signal Bench (/10)</th>
                             <th className="p-3 text-center">Active Avg (/10)</th>
@@ -2977,7 +2964,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                               </div>
                               <div className="grid grid-cols-2 gap-1.5 text-[11px]">
                                 <div className="flex justify-between rounded bg-slate-50 dark:bg-slate-800/50 px-2 py-1"><span>Gemini</span><span className="font-mono">{es.gemini != null ? es.gemini : '—'}</span></div>
-                                <div className="flex justify-between rounded bg-slate-50 dark:bg-slate-800/50 px-2 py-1"><span>GPT-4o</span><span className="font-mono">{es.openai != null ? es.openai : '—'}</span></div>
+                                <div className="flex justify-between rounded bg-slate-50 dark:bg-slate-800/50 px-2 py-1"><span>{result?.meta?.engine_telemetry?.openai?.model || 'OpenAI'}</span><span className="font-mono">{es.openai != null ? es.openai : '—'}</span></div>
                                 <div className="flex justify-between rounded bg-slate-50 dark:bg-slate-800/50 px-2 py-1"><span>Claude</span><span className="font-mono">{es.claude != null ? es.claude : '—'}</span></div>
                                 <div className="flex justify-between rounded bg-slate-50 dark:bg-slate-800/50 px-2 py-1"><span>Signal Bench</span><span className="font-mono">{es.copilot != null ? es.copilot : '—'}</span></div>
                               </div>
@@ -2991,7 +2978,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                             <tr>
                               <th className="p-3">Google Strength Parameter</th>
                               <th className="p-3 text-center">Gemini (/10)</th>
-                              <th className="p-3 text-center">GPT-4o (/10)</th>
+                              <th className="p-3 text-center">{result?.meta?.engine_telemetry?.openai?.model || 'OpenAI'} (/10)</th>
                               <th className="p-3 text-center">Claude (/10)</th>
                               <th className="p-3 text-center">Signal Bench (/10)</th>
                               <th className="p-3 text-center">Verified Score (/10)</th>
@@ -3373,8 +3360,9 @@ ${JSON.stringify(unifiedGraph, null, 2)}
               const isEnomai = hLower.includes('enomai');
               const brand = isEnomai ? 'Enomai AIO' : (result?.company_name || result?.meta?.company_name || activeBrand?.name || cleanHost);
 
-              const pillarExamples = Array.isArray(aio.internal_link_samples) && aio.internal_link_samples.length >= 2
-                ? aio.internal_link_samples.slice(0, 4).map((s, idx) => ({
+              const cleanPillarSamples = cleanInternalLinkSamples(aio.internal_link_samples);
+              const pillarExamples = cleanPillarSamples.length >= 2
+                ? cleanPillarSamples.slice(0, 4).map((s, idx) => ({
                     bad: idx === 0 ? '<a href="/features">Click here</a>' : idx === 1 ? '<a href="/pricing">Learn more</a>' : '<a href="/about">Read more</a>',
                     goodHref: s.href,
                     goodText: s.text && !s.is_generic ? s.text : `${brand} — ${s.href.split('/').filter(Boolean).pop() || 'Core Overview'}`

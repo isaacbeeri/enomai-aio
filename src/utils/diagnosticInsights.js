@@ -340,3 +340,97 @@ export function buildEntityDiagnosticItems({ entityGrounding, companyName, domai
     },
   ];
 }
+
+const AUTH_OR_NOISE_PATH_RE = /\/(?:login|signin|sign-in|register|signup|sign-up|auth|oauth|logout|account|cart|checkout|forgot-password|reset-password|privacy|terms|cookie)(?:\/|$|\?)/i;
+const AUTH_OR_NOISE_TEXT_RE = /^(?:sign\s*in|log\s*in|login|register(?:\s+now)?|sign\s*up|create\s+account|forgot\s+password|click\s+here|learn\s+more|read\s+more|here|menu|skip\s+to\s+content)$/i;
+const TRACKING_QUERY_PARAMS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'utm_id', 'fbclid', 'gclid', 'mc_cid', 'mc_eid', 'trk', 'ref'];
+
+/**
+ * Strips UTM/tracking parameters and excludes auth/CTA noise links ("Sign in", "Register now")
+ * so BreadcrumbList and navigation remedy examples are safe and production-ready.
+ */
+export function cleanInternalLinkSamples(samples = []) {
+  if (!Array.isArray(samples)) return [];
+  const seenPaths = new Set();
+  const cleaned = [];
+
+  for (const item of samples) {
+    const rawHref = String(item?.href || '').trim();
+    const rawText = String(item?.text || '').trim();
+    if (!rawHref) continue;
+    if (AUTH_OR_NOISE_PATH_RE.test(rawHref) || AUTH_OR_NOISE_TEXT_RE.test(rawText)) continue;
+    if (/\b(sign\s*in|register\s*now)\b/i.test(rawText)) continue;
+
+    let cleanHref = rawHref;
+    let pathKey = rawHref.toLowerCase();
+    try {
+      const u = new URL(rawHref, 'https://placeholder.local');
+      for (const p of TRACKING_QUERY_PARAMS) {
+        u.searchParams.delete(p);
+      }
+      cleanHref = /^https?:\/\//i.test(rawHref) ? u.toString() : `${u.pathname}${u.search}${u.hash}`;
+      pathKey = u.pathname.replace(/\/+$/, '').toLowerCase() || '/';
+    } catch {
+      cleanHref = rawHref.split('?')[0];
+    }
+
+    if (seenPaths.has(pathKey)) continue;
+    seenPaths.add(pathKey);
+    cleaned.push({
+      ...item,
+      href: cleanHref,
+      text: rawText,
+    });
+  }
+  return cleaned;
+}
+
+/**
+ * Returns verified schema knowsAbout topics when present, or derives brand-relevant
+ * candidate topics from extracted H1/H2/meta signals instead of generic placeholders.
+ */
+export function deriveBrandKnowsAbout({ eg = {}, aio = {}, meta = {}, brand = '', isEnomai = false } = {}) {
+  if (Array.isArray(eg?.knows_about) && eg.knows_about.length > 0) {
+    return eg.knows_about;
+  }
+  if (isEnomai) {
+    return [
+      'Generative Engine Optimization (GEO)',
+      'AI Search Visibility & Citability',
+      'Multi-Model AI Verification',
+      'Schema.org Knowledge Graph Grounding',
+    ];
+  }
+
+  const candidates = [];
+  const pushClean = (raw) => {
+    const s = String(raw || '').replace(/\s+/g, ' ').trim();
+    if (!s || s.length < 4 || s.length > 70) return;
+    if (AUTH_OR_NOISE_TEXT_RE.test(s) || /\b(sign\s*in|register\s*now|cookie|privacy policy)\b/i.test(s)) return;
+    if (!candidates.some((c) => c.toLowerCase() === s.toLowerCase())) {
+      candidates.push(s);
+    }
+  };
+
+  pushClean(aio?.h1_text);
+  if (Array.isArray(aio?.h2_texts)) {
+    for (const h2 of aio.h2_texts.slice(0, 8)) {
+      pushClean(h2);
+    }
+  }
+  if (meta?.title) {
+    for (const part of String(meta.title).split(/[|\-–—:]/)) {
+      pushClean(part);
+    }
+  }
+
+  if (candidates.length >= 2) {
+    return candidates.slice(0, 5);
+  }
+  const safeBrand = brand || 'Brand';
+  return [
+    `${safeBrand} Core Offerings`,
+    `${safeBrand} Official Services`,
+    `${safeBrand} Customer Support`,
+  ];
+}
