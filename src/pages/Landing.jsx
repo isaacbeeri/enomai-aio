@@ -324,18 +324,58 @@ export default function Landing() {
 
       setShowcaseStage('Calculating consensus across Gemini, ChatGPT, Claude, and Copilot...');
 
-      const res = await fetch('/api/public/journey-audit', {
+      const startRes = await fetch('/api/public/journey-audit/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url: targetUrl })
       });
 
-      if (!res.ok) {
-        const errData = await res.json();
-        throw new Error(errData.error || errData.message || 'Audit failed. Please check the website URL.');
+      const startData = await startRes.json();
+      if (!startRes.ok && startRes.status !== 202) {
+        throw new Error(startData.error || startData.message || 'Audit failed. Please check the website URL.');
       }
 
-      const data = await res.json();
+      let data;
+      if (startData.status === 'completed' && startData.result) {
+        data = startData.result;
+      } else {
+        const jobId = startData.job_id;
+        if (!jobId) {
+          throw new Error('Audit failed to initialize.');
+        }
+        const pollDeadline = Date.now() + 180000;
+        let consecutiveErrors = 0;
+        while (Date.now() < pollDeadline) {
+          await new Promise((r) => setTimeout(r, 1500));
+          let pollRes;
+          let pollData;
+          try {
+            pollRes = await fetch(`/api/public/journey-audit/status/${encodeURIComponent(jobId)}`);
+            pollData = await pollRes.json();
+            consecutiveErrors = 0;
+          } catch (pollErr) {
+            consecutiveErrors += 1;
+            if (consecutiveErrors >= 4) throw pollErr;
+            continue;
+          }
+          if (!pollRes.ok) {
+            throw new Error(pollData.error || 'Failed to check audit status.');
+          }
+          if (pollData.stage) {
+            setShowcaseStage(pollData.stage);
+          }
+          if (pollData.status === 'failed') {
+            throw new Error(pollData.error || pollData.result?.error || 'Audit failed. Please check the website URL.');
+          }
+          if (pollData.status === 'completed') {
+            data = pollData.result || {};
+            break;
+          }
+        }
+        if (!data) {
+          throw new Error('Audit timed out while waiting for completion. Please try again.');
+        }
+      }
       setShowcaseResult(data);
       if (data.logo_url) setShowcaseFavicon(data.logo_url);
     } catch (err) {
