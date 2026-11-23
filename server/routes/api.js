@@ -992,14 +992,25 @@ const extractDomain = (url) => {
 };
 
 // Public Audit endpoint for Landing Showcase
-router.post('/public/journey-audit', async (req, res) => {
-  const { url } = req.body;
-  if (!url) return res.status(400).json({ error: 'URL is required' });
+const publicJourneyJobs = new Map();
+const PUBLIC_JOURNEY_JOB_TTL_MS = 10 * 60 * 1000;
 
+function cleanupExpiredPublicJourneyJobs() {
+  const cutoff = Date.now() - PUBLIC_JOURNEY_JOB_TTL_MS;
+  for (const [id, job] of publicJourneyJobs.entries()) {
+    if (job.status !== 'running' && (job.updatedAt || job.createdAt) < cutoff) {
+      publicJourneyJobs.delete(id);
+    }
+  }
+}
+
+async function executePublicJourneyAudit({ url, onProgress }) {
+  const reportProgress = typeof onProgress === 'function' ? onProgress : () => {};
   try {
     let meta;
     try {
-      meta = await scrapeWebsiteMeta(url, { deadlineMs: 20000, psiTimeoutMs: 32000 });
+      reportProgress('Crawling site HTML & PageSpeed fallback...', 'Scraper');
+      meta = await scrapeWebsiteMeta(url, { deadlineMs: 20000, psiTimeoutMs: 75000 });
     } catch (e) {
       meta = {
         is_unreachable: true,
@@ -1013,17 +1024,17 @@ router.post('/public/journey-audit', async (req, res) => {
     }
     if (meta.is_unreachable) {
       const errMsg = meta.unreachable_message || `The website "${extractDomain(url)}" does not exist or could not be reached.`;
-      return res.status(400).json({
+      return { statusCode: 400, payload: {
         error: errMsg,
         is_unreachable: true,
         reason: meta.unreachable_reason || 'unreachable',
         message: errMsg
-      });
+      } };
     }
 
     if (isAuditCrawlBlocked(meta)) {
       const domain = extractDomain(url);
-      return res.json({
+      return { statusCode: 200, payload: {
         url,
         domain,
         company_name: meta.company_name || domain.charAt(0).toUpperCase() + domain.slice(1),
@@ -1041,12 +1052,12 @@ router.post('/public/journey-audit', async (req, res) => {
           'Expose a clean static /robots.txt and /llms.txt endpoint exempted from interactive JavaScript challenges.',
           'Whitelist Enomai inspection requests or run audits on a staging URL without bot challenge interstitials.'
         ]
-      });
+      } };
     }
 
     if (meta.crawl_insufficient || meta.crawl_status === 'insufficient_data') {
       const domain = extractDomain(url);
-      return res.json({
+      return { statusCode: 200, payload: {
         url,
         domain,
         company_name: meta.company_name || domain.charAt(0).toUpperCase() + domain.slice(1),
@@ -1063,13 +1074,14 @@ router.post('/public/journey-audit', async (req, res) => {
         external_presence: meta.external_presence || null,
         meta,
         insufficient_guidance: INSUFFICIENT_DATA_GUIDANCE
-      });
+      } };
     }
 
     const domain = extractDomain(url);
     const companyName = meta.company_name || domain.charAt(0).toUpperCase() + domain.slice(1);
     const logoUrl = meta.logo_url || `https://www.google.com/s2/favicons?sz=128&domain=${domain}`;
 
+    reportProgress('Calculating multi-engine GEO consensus...', 'Consensus Scorer');
     let auditData;
     try {
       auditData = await runSimulatedEngineAudit('Multi-Engine Consensus', url, companyName, meta.crawling_issues || [], meta.live_signals || {});
@@ -1103,7 +1115,7 @@ router.post('/public/journey-audit', async (req, res) => {
 
     const publicGoogleAudit = normalizeGoogleAuditResult(null, url, companyName, meta.live_signals || {}, meta.crawling_issues || []);
 
-    res.json({
+    return { statusCode: 200, payload: {
       company_name: companyName,
       logo_url: logoUrl,
       website_url: url,
@@ -1122,11 +1134,103 @@ router.post('/public/journey-audit', async (req, res) => {
         verified_psi_extracted: Boolean(meta.verified_psi_extracted),
         direct_crawl_block_reason: meta.direct_crawl_block_reason || null,
       }
-    });
+    } };
 
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return { statusCode: 500, payload: { error: err.message } };
   }
+}
+
+router.post('/public/journey-audit', async (req, res) => {
+  const { url } = req.body;
+  if (!url) return res.status(400).json({ error: 'URL is required' });
+  const outcome = await executePublicJourneyAudit({ url });
+  return res.status(outcome.statusCode).json(outcome.payload);
+});
+
+router.post('/public/journey-audit/start', async (req, res) => {
+  const { url } = req.body;
+  if (!url) return res.status(400).json({ error: 'URL is required' });
+
+  cleanupExpiredPublicJourneyJobs();
+  const jobId = crypto.randomUUID();
+  const job = {
+    jobId,
+    status: 'running',
+    stage: 'Crawling site HTML & PageSpeed fallback...',
+    engine: 'Scraper',
+    statusCode: 202,
+    payload: null,
+    error: null,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  };
+  publicJourneyJobs.set(jobId, job);
+
+  executePublicJourneyAudit({
+    url,
+    onProgress: (stage, engine) => {
+      job.stage = stage;
+      job.engine = engine;
+      job.updatedAt = Date.now();
+    },
+  })
+    .then((outcome) => {
+      job.statusCode = outcome.statusCode;
+      job.payload = outcome.payload;
+      job.updatedAt = Date.now();
+      if (outcome.statusCode >= 200 && outcome.statusCode < 300) {
+        job.status = 'completed';
+        job.stage = 'Audit complete';
+      } else {
+        job.status = 'failed';
+        job.error = outcome.payload?.error || outcome.payload?.message || 'Audit failed. Please check the website URL.';
+      }
+    })
+    .catch((err) => {
+      job.status = 'failed';
+      job.statusCode = 500;
+      job.error = err?.message || 'Audit failed.';
+      job.updatedAt = Date.now();
+    });
+
+  return res.status(202).json({
+    job_id: jobId,
+    status: 'running',
+    stage: job.stage,
+    engine: job.engine,
+  });
+});
+
+router.get('/public/journey-audit/status/:jobId', (req, res) => {
+  cleanupExpiredPublicJourneyJobs();
+  const job = publicJourneyJobs.get(req.params.jobId);
+  if (!job) {
+    return res.status(404).json({ error: 'Audit job not found or expired. Please try again.' });
+  }
+  if (job.status === 'completed') {
+    return res.json({
+      job_id: job.jobId,
+      status: 'completed',
+      status_code: job.statusCode,
+      result: job.payload,
+    });
+  }
+  if (job.status === 'failed') {
+    return res.json({
+      job_id: job.jobId,
+      status: 'failed',
+      status_code: job.statusCode || 500,
+      error: job.error || job.payload?.error || 'Audit failed.',
+      result: job.payload,
+    });
+  }
+  return res.json({
+    job_id: job.jobId,
+    status: job.status,
+    stage: job.stage,
+    engine: job.engine,
+  });
 });
 
 function isLegacyBlockedOrUnusableShowcase(row, traits, meta, companyName) {
