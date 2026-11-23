@@ -84,7 +84,8 @@ export default function Landing() {
   const [loading, setLoading] = useState(false);
 
   // MFA Flow States
-  const [mfaStep, setMfaStep] = useState(null); // null | 'setup' | 'challenge' | 'pending_approval'
+  const [mfaStep, setMfaStep] = useState(null);
+  const [pendingOptionalAuth, setPendingOptionalAuth] = useState(null); // null | 'setup' | 'challenge' | 'pending_approval'
   const [mfaSecret, setMfaSecret] = useState('');
   const [mfaOtpAuthUrl, setMfaOtpAuthUrl] = useState('');
   const [mfaCode, setMfaCode] = useState('');
@@ -278,6 +279,14 @@ export default function Landing() {
           setMfaOtpAuthUrl('');
           setMfaStep('challenge');
         }
+      } else if (data.mfa_recommended && data.mfa_setup && data.token) {
+        rememberEmail(data.user?.email || email);
+        setPendingOptionalAuth({ token: data.token, user: data.user });
+        setMfaUserId(data.mfa_setup.userId);
+        if (data.mfa_setup.email) setEmail(data.mfa_setup.email);
+        setMfaSecret(data.mfa_setup.mfa_secret || '');
+        setMfaOtpAuthUrl(data.mfa_setup.otpauth_url || '');
+        setMfaStep('setup');
       } else if (data.pending_approval || !data.token) {
         if (data.email || data.user?.email) {
           setEmail(data.email || data.user.email);
@@ -565,6 +574,14 @@ export default function Landing() {
           setMfaOtpAuthUrl('');
           setMfaStep('challenge');
         }
+      } else if (data.mfa_recommended && data.mfa_setup && data.token) {
+        setAuthModalOpen(true);
+        setPendingOptionalAuth({ token: data.token, user: data.user });
+        setMfaUserId(data.mfa_setup.userId);
+        setEmail(data.mfa_setup.email || cleanEmail);
+        setMfaSecret(data.mfa_setup.mfa_secret || '');
+        setMfaOtpAuthUrl(data.mfa_setup.otpauth_url || '');
+        setMfaStep('setup');
       } else if (data.pending_approval || !data.token) {
         setAuthModalOpen(true);
         setEmail(data.email || data.user?.email || cleanEmail);
@@ -1736,10 +1753,12 @@ export default function Landing() {
               <div className="space-y-5">
                 <div className="text-center">
                   <h3 className="text-xl font-extrabold text-[#141026] mb-1.5">
-                    Set Up Authenticator MFA
+                    {pendingOptionalAuth ? 'Recommended: Set Up 2FA' : 'Set Up Authenticator MFA'}
                   </h3>
                   <p className="text-xs text-[#524C66]">
-                    Scan the QR code below or enter the secret key manually in Microsoft Authenticator or Google Authenticator.
+                    {pendingOptionalAuth
+                      ? 'Two-Factor Authentication is optional, but strongly recommended to secure your account. Scan with Microsoft or Google Authenticator, or skip for now.'
+                      : 'Scan the QR code below or enter the secret key manually in Microsoft Authenticator or Google Authenticator.'}
                   </p>
                 </div>
 
@@ -1798,19 +1817,39 @@ export default function Landing() {
                     <ArrowRight className="w-4 h-4" />
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMfaStep(null);
-                      setMfaCode('');
-                      setMfaSecret('');
-                      setMfaOtpAuthUrl('');
-                      setError('');
-                    }}
-                    className="w-full text-center text-xs text-[#6E6585] hover:text-[#141026] pt-1 cursor-pointer"
-                  >
-                    Cancel and Return to Sign In
-                  </button>
+                  {pendingOptionalAuth ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const auth = pendingOptionalAuth;
+                        setPendingOptionalAuth(null);
+                        setMfaStep(null);
+                        setMfaCode('');
+                        setMfaSecret('');
+                        setMfaOtpAuthUrl('');
+                        setError('');
+                        setAuthModalOpen(false);
+                        login(auth.token, auth.user);
+                      }}
+                      className="w-full py-2.5 rounded-xl border border-[#E4DBF5] bg-[#FAF8FF] hover:bg-[#F3EEFC] text-xs font-bold text-[#524C66] hover:text-[#141026] transition-colors cursor-pointer"
+                    >
+                      Skip for now &amp; Continue to Dashboard
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMfaStep(null);
+                        setMfaCode('');
+                        setMfaSecret('');
+                        setMfaOtpAuthUrl('');
+                        setError('');
+                      }}
+                      className="w-full text-center text-xs text-[#6E6585] hover:text-[#141026] pt-1 cursor-pointer"
+                    >
+                      Cancel and Return to Sign In
+                    </button>
+                  )}
                 </form>
               </div>
             ) : mfaStep === 'challenge' ? (
@@ -2178,7 +2217,7 @@ export default function Landing() {
                         </span>
                       </label>
                       <p className="text-[11px] text-[#6E6585] leading-relaxed">
-                        Microsoft Authenticator or Google Authenticator 2FA and administrator approval are required before new accounts can access the platform.
+                        New accounts start with 5 free tokens (+1 token on the 1st of each calendar month). Two-Factor Authentication (2FA) is optional and recommended.
                       </p>
                     </>
                   )}

@@ -81,7 +81,17 @@ async function generateUniqueUsername(cleanEmail) {
   }
   return `${base}_${Date.now().toString(36)}`;
 }
-const resetTokens = new Map(); // token -> { email, expires }
+function hashResetCode(code) {
+  return crypto.createHash('sha256').update(String(code || '').trim().toUpperCase()).digest('hex');
+}
+
+function signUserJwt(user) {
+  return jwt.sign(
+    { id: user.id, email: user.email, tv: Number(user.token_version || 0) },
+    JWT_SECRET,
+    { expiresIn: '7d' }
+  );
+}
 
 // Token Similarity Check helper (Jaccard Similarity)
 function getJaccardSimilarity(str1, str2) {
@@ -168,6 +178,34 @@ async function runSimulatedEngineAudit(engineName, url, companyName, crawlingIss
 }
 
 // Middleware: Authenticate User JWT
+async function applyMonthlyTokenGrantIfNeeded(user) {
+  if (!user || user.is_premium) return user;
+  const now = new Date();
+  const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+
+  if (!user.tokens_last_reset) {
+    await dbRun('UPDATE users SET tokens_last_reset = ? WHERE id = ?', [currentMonthStr, user.id]);
+    user.tokens_last_reset = currentMonthStr;
+  } else if (user.tokens_last_reset !== currentMonthStr) {
+    const [lastYear, lastMonth] = String(user.tokens_last_reset).split('-').map(Number);
+    if (!isNaN(lastYear) && !isNaN(lastMonth)) {
+      const monthsDiff = (now.getFullYear() - lastYear) * 12 + (now.getMonth() + 1 - lastMonth);
+      if (monthsDiff > 0) {
+        await dbRun(
+          'UPDATE users SET tokens_remaining = tokens_remaining + ?, tokens_last_reset = ? WHERE id = ?',
+          [monthsDiff, currentMonthStr, user.id]
+        );
+        user.tokens_remaining = Number(user.tokens_remaining ?? 0) + monthsDiff;
+        user.tokens_last_reset = currentMonthStr;
+      }
+    } else {
+      await dbRun('UPDATE users SET tokens_last_reset = ? WHERE id = ?', [currentMonthStr, user.id]);
+      user.tokens_last_reset = currentMonthStr;
+    }
+  }
+  return user;
+}
+
 const authenticateUser = async (req, res, next) => {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -213,42 +251,14 @@ const authenticateUser = async (req, res, next) => {
       });
     }
 
-    // Monthly Token Grant: Non-premium users get 1 extra token on the 1st of every month
-    if (!user.is_premium) {
-      const now = new Date();
-      const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-      
-      if (!user.tokens_last_reset) {
-        // Initialize tokens_last_reset for new or migrated users to current month
-        await dbRun(
-          'UPDATE users SET tokens_last_reset = ? WHERE id = ?',
-          [currentMonthStr, user.id]
-        );
-        user.tokens_last_reset = currentMonthStr;
-      } else if (user.tokens_last_reset !== currentMonthStr) {
-        // Calculate difference in months
-        const [lastYear, lastMonth] = user.tokens_last_reset.split('-').map(Number);
-        if (!isNaN(lastYear) && !isNaN(lastMonth)) {
-          const monthsDiff = (now.getFullYear() - lastYear) * 12 + (now.getMonth() + 1 - lastMonth);
-          if (monthsDiff > 0) {
-            // Grant 1 token per month that has started since last reset
-            await dbRun(
-              'UPDATE users SET tokens_remaining = tokens_remaining + ?, tokens_last_reset = ? WHERE id = ?',
-              [monthsDiff, currentMonthStr, user.id]
-            );
-            user.tokens_remaining += monthsDiff;
-            user.tokens_last_reset = currentMonthStr;
-          }
-        } else {
-          // If the previous value was ISO string, overwrite it with current month format
-          await dbRun(
-            'UPDATE users SET tokens_last_reset = ? WHERE id = ?',
-            [currentMonthStr, user.id]
-          );
-          user.tokens_last_reset = currentMonthStr;
-        }
-      }
+    if (Number(user.token_version || 0) > 0 && Number(decoded.tv ?? 0) !== Number(user.token_version || 0)) {
+      return res.status(401).json({ error: 'Session has been revoked. Please sign in again.' });
     }
+    if (decoded.tv !== undefined && Number(decoded.tv) !== Number(user.token_version || 0)) {
+      return res.status(401).json({ error: 'Session has been revoked. Please sign in again.' });
+    }
+
+    await applyMonthlyTokenGrantIfNeeded(user);
 
     if (user && checkIsAdmin(user)) {
       user.is_admin = 1;
@@ -263,11 +273,14 @@ const authenticateUser = async (req, res, next) => {
   }
 };
 
-// Auth: Register
+// Auth: Register (immediate approval, 5 starting tokens, optional/recommended 2FA)
 router.post('/auth/register', async (req, res) => {
   const { username, email, password } = req.body;
   if (!email || !email.trim() || !password) {
     return res.status(400).json({ error: 'Email and password are required' });
+  }
+  if (String(password).length < 6) {
+    return res.status(400).json({ error: 'Password must be at least 6 characters long' });
   }
 
   const cleanEmail = email.trim().toLowerCase();
@@ -299,14 +312,33 @@ router.post('/auth/register', async (req, res) => {
     const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
     const result = await dbRun(
-      `INSERT INTO users (username, email, password, tokens_remaining, is_premium, tokens_last_reset, mfa_secret, mfa_enabled, mfa_enforced, has_agreed_tc, approval_status) 
-       VALUES (?, ?, ?, 5, 0, ?, ?, 0, 1, 1, 'pending')`,
+      `INSERT INTO users (username, email, password, tokens_remaining, is_premium, tokens_last_reset, mfa_secret, mfa_enabled, mfa_enforced, has_agreed_tc, approval_status, token_version) 
+       VALUES (?, ?, ?, 5, 0, ?, ?, 0, 0, 1, 'approved', 0)`,
       [cleanUsername, cleanEmail, hashedPassword, currentMonthStr, mfaSecret]
     );
 
-    await logUserAction(result.lastID, cleanEmail, 'REGISTER_MFA_PENDING', { email: cleanEmail, mfa_enforced: true, approval_status: 'pending' });
+    const newUser = await dbGet('SELECT * FROM users WHERE id = ?', [result.lastID]);
+    const token = signUserJwt(newUser);
+    const isAdmin = checkIsAdmin(newUser);
 
-    res.status(200).json(buildMfaSetupPayload(result.lastID, cleanEmail, mfaSecret, cleanUsername));
+    await logUserAction(result.lastID, cleanEmail, 'REGISTER', { email: cleanEmail, mfa_enabled: false, approval_status: 'approved' });
+
+    res.status(200).json({
+      token,
+      user: {
+        id: newUser.id,
+        username: newUser.username,
+        email: newUser.email,
+        tokens_remaining: isAdmin ? 999999 : (newUser.tokens_remaining ?? 5),
+        is_premium: isAdmin ? 1 : (newUser.is_premium ?? 0),
+        is_admin: isAdmin ? 1 : (newUser.is_admin ?? 0),
+        has_agreed_tc: 1,
+        mfa_enabled: 0,
+        approval_status: 'approved'
+      },
+      mfa_recommended: true,
+      mfa_setup: buildMfaSetupPayload(result.lastID, cleanEmail, mfaSecret, cleanUsername)
+    });
   } catch (err) {
     if (String(err.message || '').toLowerCase().includes('unique')) {
       return res.status(400).json({ error: 'An account with this email or username already exists.' });
@@ -365,47 +397,26 @@ router.post('/auth/login', async (req, res) => {
         });
       }
     }
-    if (approvalStatus !== 'approved') {
-      if (user.mfa_enabled === 1) {
-        return res.status(403).json({
-          error: 'Your account is pending administrator approval. You will be able to sign in once approved.',
-          pending_approval: true,
-          approval_status: 'pending'
-        });
-      }
-      if (user.mfa_enforced === 1 || (user.oauth_provider && user.oauth_provider !== 'local')) {
-        const mfaSecret = (user.mfa_secret && user.mfa_secret.length >= 16) ? user.mfa_secret : generateMfaSecret();
-        if (user.mfa_secret !== mfaSecret || user.mfa_enforced !== 1) {
-          await dbRun('UPDATE users SET mfa_secret = ?, mfa_enabled = 0, mfa_enforced = 1 WHERE id = ?', [mfaSecret, user.id]);
-        }
-        return res.json(buildMfaSetupPayload(user.id, user.email, mfaSecret, user.username));
-      }
-      return res.status(403).json({
-        error: 'Your account is pending administrator approval.',
-        pending_approval: true,
-        approval_status: 'pending'
-      });
-    }
 
-    // Require MFA challenge for 2FA-enabled accounts, and enforce setup for new/reset accounts
+    await applyMonthlyTokenGrantIfNeeded(user);
+
+    // Require MFA challenge only when user enabled 2FA (or admin explicitly enforced 2FA)
     if (user.mfa_enabled === 1) {
       return res.json({ mfa_required: true, userId: user.id, email: user.email });
     }
-    if (user.mfa_enforced === 1 || (user.oauth_provider && user.oauth_provider !== 'local')) {
+    if (user.mfa_enforced === 1) {
       const mfaSecret = (user.mfa_secret && user.mfa_secret.length >= 16) ? user.mfa_secret : generateMfaSecret();
-      if (user.mfa_secret !== mfaSecret || user.mfa_enforced !== 1) {
-        await dbRun('UPDATE users SET mfa_secret = ?, mfa_enabled = 0, mfa_enforced = 1 WHERE id = ?', [mfaSecret, user.id]);
+      if (user.mfa_secret !== mfaSecret) {
+        await dbRun('UPDATE users SET mfa_secret = ?, mfa_enabled = 0 WHERE id = ?', [mfaSecret, user.id]);
       }
       return res.json(buildMfaSetupPayload(user.id, user.email, mfaSecret, user.username));
     }
 
-    // Ensure has_agreed_tc is set to 1
     if (user.has_agreed_tc !== 1) {
       await dbRun('UPDATE users SET has_agreed_tc = 1 WHERE id = ?', [user.id]);
     }
 
-    // Issue JWT token on successful authentication
-    const token = jwt.sign({ id: user.id, email: user.email }, JWT_SECRET, { expiresIn: '7d' });
+    const token = signUserJwt(user);
     const isAdmin = checkIsAdmin(user);
 
     res.json({
@@ -418,7 +429,8 @@ router.post('/auth/login', async (req, res) => {
         is_premium: isAdmin ? 1 : (user.is_premium ?? 0),
         is_admin: isAdmin ? 1 : (user.is_admin ?? 0),
         has_agreed_tc: 1,
-        approval_status: approvalStatus
+        mfa_enabled: user.mfa_enabled ?? 0,
+        approval_status: 'approved'
       }
     });
   } catch (err) {
@@ -426,7 +438,7 @@ router.post('/auth/login', async (req, res) => {
   }
 });
 
-// Auth: Forgot Password Request
+// Auth: Forgot Password Request (persisted hashed code in DB, 15-minute expiry)
 router.post('/auth/forgot-password', async (req, res) => {
   const { email } = req.body;
   if (!email || !email.trim()) {
@@ -441,60 +453,64 @@ router.post('/auth/forgot-password', async (req, res) => {
       return res.status(404).json({ error: 'No account found with this email address.' });
     }
 
-    // Generate 6-digit numeric OTP code
-    const resetCode = Math.floor(100000 + Math.random() * 900000).toString();
-    const expires = Date.now() + 5 * 60 * 1000; // STRICTLY 5 MINUTES VALIDITY ONLY
+    const resetCode = crypto.randomInt(100000, 1000000).toString();
+    const expires = Date.now() + 15 * 60 * 1000;
+    const codeHash = hashResetCode(resetCode);
 
-    resetTokens.set(user.email.toLowerCase(), { code: resetCode, expires });
+    await dbRun(
+      'UPDATE users SET reset_code_hash = ?, reset_code_expires = ? WHERE id = ?',
+      [codeHash, expires, user.id]
+    );
 
     const resetLink = `https://enomai.com/?mode=reset&email=${encodeURIComponent(user.email)}&code=${resetCode}`;
     await sendPasswordResetEmail(user.email, resetCode, resetLink);
 
+    await logUserAction(user.id, user.email, 'PASSWORD_RESET_REQUESTED', { email: user.email });
+
     res.json({ 
       success: true, 
       email: user.email,
-      message: 'A 6-digit one-time code has been sent to your email (valid for 5 minutes). Please check your inbox.' 
+      message: 'A 6-digit one-time code has been sent to your email (valid for 15 minutes). Please check your inbox.' 
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// Auth: Reset Password with code
+// Auth: Reset Password with code (revokes all active sessions + sets new hashed password)
 router.post('/auth/reset-password', async (req, res) => {
   const { email, code, newPassword } = req.body;
   if (!email || !code || !newPassword) {
     return res.status(400).json({ error: 'Email, code, and newPassword are required' });
   }
+  if (String(newPassword).length < 6) {
+    return res.status(400).json({ error: 'New password must be at least 6 characters long.' });
+  }
 
   const cleanEmail = String(email || '').trim().toLowerCase();
-  const cleanCode = String(code || '').trim().toUpperCase();
+  const cleanCodeHash = hashResetCode(code);
 
   try {
-    const record = resetTokens.get(cleanEmail);
-    if (!record || record.code !== cleanCode || Date.now() > record.expires) {
+    const user = await dbGet('SELECT * FROM users WHERE LOWER(email) = LOWER(?)', [cleanEmail]);
+    if (!user || !user.reset_code_hash || user.reset_code_hash !== cleanCodeHash || Date.now() > Number(user.reset_code_expires || 0)) {
       return res.status(400).json({ error: 'Invalid or expired password reset code.' });
     }
 
-    // Update password
     const hashedPassword = await bcrypt.hash(newPassword, 10);
-    const updateResult = await dbRun('UPDATE users SET password = ? WHERE LOWER(email) = LOWER(?)', [hashedPassword, cleanEmail]);
-    if (!updateResult || updateResult.changes === 0) {
-      return res.status(404).json({ error: 'No account found with this email address.' });
-    }
+    await dbRun(
+      'UPDATE users SET password = ?, reset_code_hash = NULL, reset_code_expires = NULL, token_version = COALESCE(token_version, 0) + 1 WHERE id = ?',
+      [hashedPassword, user.id]
+    );
 
-    // Clear reset token
-    resetTokens.delete(cleanEmail);
+    await logUserAction(user.id, user.email, 'PASSWORD_RESET', { success: true, sessions_revoked: true });
 
-    await logUserAction(null, cleanEmail, 'PASSWORD_RESET', { success: true });
-
-    res.json({ success: true, message: 'Your password has been successfully updated.' });
+    res.json({ success: true, message: 'Your password has been updated and previous sessions have been revoked. You can now sign in.' });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// Auth: Verify and Enable MFA during registration
+// Auth: Verify and Enable MFA (optional or enforced)
 router.post(['/auth/mfa/verify', '/auth/mfa/setup-verify'], async (req, res) => {
   const { userId, code } = req.body;
   if (!userId || !code) {
@@ -508,7 +524,7 @@ router.post(['/auth/mfa/verify', '/auth/mfa/setup-verify'], async (req, res) => 
     }
 
     if (!user.mfa_secret) {
-      return res.status(400).json({ error: 'Authenticator secret is not initialized. Please sign in or register again.' });
+      return res.status(400).json({ error: 'Authenticator secret is not initialized. Please try again.' });
     }
 
     const isValid = verifyTotp(code, user.mfa_secret);
@@ -516,36 +532,19 @@ router.post(['/auth/mfa/verify', '/auth/mfa/setup-verify'], async (req, res) => 
       return res.status(400).json({ error: 'Invalid verification code. Please check Microsoft or Google Authenticator.' });
     }
 
-    // Enable and enforce MFA for user
-    await dbRun('UPDATE users SET mfa_enabled = 1, mfa_enforced = 1 WHERE id = ?', [userId]);
+    await dbRun('UPDATE users SET mfa_enabled = 1 WHERE id = ?', [userId]);
 
     const approvalStatus = getEffectiveApprovalStatus(user);
-    await logUserAction(user.id, user.email, 'REGISTER', { email: user.email, mfa_enabled: true, approval_status: approvalStatus });
-
     if (approvalStatus === 'blocked') {
       return res.status(403).json({
         error: 'Your account has been blocked by an administrator.',
         approval_status: 'blocked'
       });
     }
-    if (approvalStatus !== 'approved') {
-      return res.status(200).json({
-        pending_approval: true,
-        mfa_verified: true,
-        approval_status: 'pending',
-        email: user.email,
-        user: {
-          id: user.id,
-          email: user.email,
-          username: user.username,
-          approval_status: 'pending'
-        },
-        message: 'Microsoft/Google Authenticator 2FA is verified. Your account is pending administrator approval before you can sign in.'
-      });
-    }
 
-    const token = jwt.sign({ id: user.id, email: user.email }, JWT_SECRET, { expiresIn: '7d' });
-    await logUserAction(user.id, user.email, 'LOGIN', { method: user.oauth_provider || 'local', mfa_verified: true });
+    await applyMonthlyTokenGrantIfNeeded(user);
+    const token = signUserJwt(user);
+    await logUserAction(user.id, user.email, 'MFA_ENABLED', { method: user.oauth_provider || 'local', mfa_verified: true });
 
     res.json({ 
       token, 
@@ -557,9 +556,39 @@ router.post(['/auth/mfa/verify', '/auth/mfa/setup-verify'], async (req, res) => 
         is_premium: checkIsAdmin(user) ? 1 : (user.is_premium ?? 0),
         is_admin: checkIsAdmin(user) ? 1 : (user.is_admin ?? 0),
         has_agreed_tc: user.has_agreed_tc,
+        mfa_enabled: 1,
         approval_status: 'approved'
       } 
     });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Auth: Initialize optional 2FA setup for an already-authenticated user
+router.post('/auth/mfa/setup-init', authenticateUser, async (req, res) => {
+  try {
+    const mfaSecret = (req.user.mfa_secret && req.user.mfa_secret.length >= 16)
+      ? req.user.mfa_secret
+      : generateMfaSecret();
+    if (req.user.mfa_secret !== mfaSecret) {
+      await dbRun('UPDATE users SET mfa_secret = ? WHERE id = ?', [mfaSecret, req.user.id]);
+    }
+    res.json(buildMfaSetupPayload(req.user.id, req.user.email, mfaSecret, req.user.username));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Auth: Disable optional 2FA for an already-authenticated user
+router.post('/auth/mfa/disable', authenticateUser, async (req, res) => {
+  try {
+    if (req.user.mfa_enforced === 1) {
+      return res.status(403).json({ error: '2FA is enforced by an administrator for this account.' });
+    }
+    await dbRun('UPDATE users SET mfa_enabled = 0 WHERE id = ?', [req.user.id]);
+    await logUserAction(req.user.id, req.user.email, 'MFA_DISABLED', {});
+    res.json({ success: true, mfa_enabled: 0 });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -600,15 +629,9 @@ router.post('/auth/login-mfa', async (req, res) => {
         });
       }
     }
-    if (approvalStatus !== 'approved') {
-      return res.status(403).json({
-        error: 'Your account is pending administrator approval. You will be able to sign in once approved.',
-        pending_approval: true,
-        approval_status: 'pending'
-      });
-    }
 
-    const token = jwt.sign({ id: user.id, email: user.email }, JWT_SECRET, { expiresIn: '7d' });
+    await applyMonthlyTokenGrantIfNeeded(user);
+    const token = signUserJwt(user);
     await logUserAction(user.id, user.email, 'LOGIN', { method: user.oauth_provider || 'local', mfa_verified: true });
 
     const isAdmin = checkIsAdmin(user);
@@ -621,7 +644,9 @@ router.post('/auth/login-mfa', async (req, res) => {
         tokens_remaining: isAdmin ? 999999 : (user.tokens_remaining ?? 5), 
         is_premium: isAdmin ? 1 : (user.is_premium ?? 0),
         is_admin: isAdmin ? 1 : (user.is_admin ?? 0),
-        has_agreed_tc: user.has_agreed_tc
+        has_agreed_tc: user.has_agreed_tc,
+        mfa_enabled: user.mfa_enabled ?? 1,
+        approval_status: 'approved'
       } 
     });
   } catch (err) {
@@ -629,7 +654,7 @@ router.post('/auth/login-mfa', async (req, res) => {
   }
 });
 
-// Auth: OAuth Sign In / Register (Google / Microsoft)
+// Auth: OAuth Sign In / Register (Google / Microsoft) — immediate registration, optional 2FA
 router.post('/auth/oauth', async (req, res) => {
   const rawEmail = req.body.email;
   const oauthProvider = String(req.body.oauth_provider || req.body.provider || '').trim().toLowerCase();
@@ -661,7 +686,6 @@ router.post('/auth/oauth', async (req, res) => {
         user.oauth_id = oauthId;
       }
 
-      // Auto-backfill username if missing
       if (!user.username) {
         const usernamePrefix = await generateUniqueUsername(cleanOauthEmail);
         await dbRun('UPDATE users SET username = ? WHERE id = ?', [usernamePrefix, user.id]);
@@ -676,40 +700,71 @@ router.post('/auth/oauth', async (req, res) => {
         });
       }
 
-      // Enforce MFA for existing OAuth users (regenerate secret if invalid/old)
-      if (!user.mfa_secret || user.mfa_secret.length < 16 || user.mfa_enabled === 0) {
+      await applyMonthlyTokenGrantIfNeeded(user);
+
+      if (user.mfa_enabled === 1) {
+        return res.json({ mfa_required: true, userId: user.id, email: user.email });
+      }
+      if (user.mfa_enforced === 1) {
         const mfaSecret = (user.mfa_secret && user.mfa_secret.length >= 16) ? user.mfa_secret : generateMfaSecret();
-        if (user.mfa_secret !== mfaSecret || user.mfa_enforced !== 1) {
-          await dbRun('UPDATE users SET mfa_secret = ?, mfa_enabled = 0, mfa_enforced = 1 WHERE id = ?', [mfaSecret, user.id]);
+        if (user.mfa_secret !== mfaSecret) {
+          await dbRun('UPDATE users SET mfa_secret = ?, mfa_enabled = 0 WHERE id = ?', [mfaSecret, user.id]);
         }
         return res.json(buildMfaSetupPayload(user.id, user.email, mfaSecret, user.username));
       }
 
-      if (approvalStatus !== 'approved') {
-        return res.status(403).json({
-          error: 'Your account is pending administrator approval. You will be able to sign in once approved.',
-          pending_approval: true,
-          approval_status: 'pending'
-        });
-      }
+      const token = signUserJwt(user);
+      const isAdmin = checkIsAdmin(user);
+      await logUserAction(user.id, user.email, 'LOGIN', { method: oauthProvider, mfa_verified: false });
 
-      return res.json({ mfa_required: true, userId: user.id, email: user.email });
+      return res.json({
+        token,
+        user: {
+          id: user.id,
+          username: user.username,
+          email: user.email,
+          tokens_remaining: isAdmin ? 999999 : (user.tokens_remaining ?? 5),
+          is_premium: isAdmin ? 1 : (user.is_premium ?? 0),
+          is_admin: isAdmin ? 1 : (user.is_admin ?? 0),
+          has_agreed_tc: user.has_agreed_tc,
+          mfa_enabled: 0,
+          approval_status: 'approved'
+        }
+      });
     } else {
       const now = new Date();
       const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
       const mfaSecret = generateMfaSecret();
       const usernamePrefix = await generateUniqueUsername(cleanOauthEmail);
-      const initialApproval = cleanOauthEmail === 'isaac.beeri@gmail.com' ? 'approved' : 'pending';
 
       const result = await dbRun(
-        `INSERT INTO users (username, email, password, oauth_provider, oauth_id, tokens_remaining, is_premium, tokens_last_reset, mfa_secret, mfa_enabled, mfa_enforced, has_agreed_tc, approval_status) 
-         VALUES (?, ?, NULL, ?, ?, 5, 0, ?, ?, 0, 1, 0, ?)`,
-        [usernamePrefix, cleanOauthEmail, oauthProvider, oauthId, currentMonthStr, mfaSecret, initialApproval]
+        `INSERT INTO users (username, email, password, oauth_provider, oauth_id, tokens_remaining, is_premium, tokens_last_reset, mfa_secret, mfa_enabled, mfa_enforced, has_agreed_tc, approval_status, token_version) 
+         VALUES (?, ?, NULL, ?, ?, 5, 0, ?, ?, 0, 0, 1, 'approved', 0)`,
+        [usernamePrefix, cleanOauthEmail, oauthProvider, oauthId, currentMonthStr, mfaSecret]
       );
 
-      await logUserAction(result.lastID, cleanOauthEmail, 'REGISTER_MFA_PENDING', { email: cleanOauthEmail, oauth_provider: oauthProvider, mfa_enforced: true, approval_status: initialApproval });
+      const newUser = await dbGet('SELECT * FROM users WHERE id = ?', [result.lastID]);
+      const token = signUserJwt(newUser);
+      const isAdmin = checkIsAdmin(newUser);
 
-      return res.json(buildMfaSetupPayload(result.lastID, cleanOauthEmail, mfaSecret, usernamePrefix));
+      await logUserAction(result.lastID, cleanOauthEmail, 'REGISTER', { email: cleanOauthEmail, oauth_provider: oauthProvider, mfa_enabled: false, approval_status: 'approved' });
+
+      return res.json({
+        token,
+        user: {
+          id: newUser.id,
+          username: newUser.username,
+          email: newUser.email,
+          tokens_remaining: isAdmin ? 999999 : (newUser.tokens_remaining ?? 5),
+          is_premium: isAdmin ? 1 : (newUser.is_premium ?? 0),
+          is_admin: isAdmin ? 1 : (newUser.is_admin ?? 0),
+          has_agreed_tc: 1,
+          mfa_enabled: 0,
+          approval_status: 'approved'
+        },
+        mfa_recommended: true,
+        mfa_setup: buildMfaSetupPayload(result.lastID, cleanOauthEmail, mfaSecret, usernamePrefix)
+      });
     }
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -3874,7 +3929,7 @@ router.get('/admin/users', authenticateUser, verifyAdmin, async (req, res) => {
   console.log('[ADMIN API] Listing all users.');
   try {
     const users = await dbAll(
-      `SELECT id, email, username, tokens_remaining, is_premium, has_agreed_tc, oauth_provider, mfa_enabled, mfa_enforced, approval_status, created_at, 
+      `SELECT id, email, username, tokens_remaining, is_premium, is_admin, has_agreed_tc, oauth_provider, mfa_enabled, mfa_enforced, approval_status, COALESCE(token_version, 0) as token_version, created_at, 
        (SELECT MAX(timestamp) FROM audit_logs WHERE user_id = users.id) as last_activity 
        FROM users ORDER BY id ASC`
     );
@@ -3950,9 +4005,9 @@ router.post('/admin/users/reset-auth', authenticateUser, verifyAdmin, async (req
 
     const hashedPassword = await bcrypt.hash(tempPassword, 10);
 
-    // Reset password, disable MFA, and clear MFA secret while keeping MFA required on next login
+    // Reset password, disable MFA, clear MFA secret, and revoke active sessions
     await dbRun(
-      'UPDATE users SET password = ?, mfa_enabled = 0, mfa_secret = NULL, mfa_enforced = 1 WHERE id = ?',
+      'UPDATE users SET password = ?, mfa_enabled = 0, mfa_secret = NULL, mfa_enforced = 0, token_version = COALESCE(token_version, 0) + 1 WHERE id = ?',
       [hashedPassword, userId]
     );
 
@@ -4076,7 +4131,7 @@ router.post('/admin/users/approval', authenticateUser, verifyAdmin, async (req, 
       });
     }
 
-    await dbRun('UPDATE users SET approval_status = ? WHERE id = ?', [cleanStatus, userId]);
+    await dbRun('UPDATE users SET approval_status = ?, token_version = CASE WHEN ? = \'blocked\' THEN COALESCE(token_version, 0) + 1 ELSE COALESCE(token_version, 0) END WHERE id = ?', [cleanStatus, cleanStatus, userId]);
 
     await logUserAction(req.user.id, req.user.email, 'ADMIN_USER_APPROVAL', {
       target_user_id: userId,
@@ -4096,30 +4151,113 @@ router.post('/admin/users/approval', authenticateUser, verifyAdmin, async (req, 
   }
 });
 
-// Admin: Update User Tokens or Role
+// Admin: Update Any User Profile, Tokens, Role, Approval, 2FA, or Revoke Sessions
 router.post('/admin/users/update', authenticateUser, verifyAdmin, async (req, res) => {
-  const { userId, tokens_remaining, is_premium } = req.body;
+  const {
+    userId,
+    username,
+    email,
+    tokens_remaining,
+    is_premium,
+    is_admin,
+    approval_status,
+    mfa_enabled,
+    mfa_enforced,
+    revoke_sessions
+  } = req.body || {};
   if (userId === undefined) return res.status(400).json({ error: 'userId is required' });
 
   try {
-    const targetUser = await dbGet('SELECT email, tokens_remaining, is_premium FROM users WHERE id = ?', [userId]);
+    const targetUser = await dbGet('SELECT * FROM users WHERE id = ?', [userId]);
     if (!targetUser) return res.status(404).json({ error: 'User not found' });
 
+    const isSuperAdmin = String(targetUser.email || '').toLowerCase() === 'isaac.beeri@gmail.com';
+    const nextEmail = (email !== undefined && String(email).trim() && !isSuperAdmin)
+      ? String(email).trim().toLowerCase()
+      : targetUser.email;
+    const nextUsername = (username !== undefined && String(username).trim())
+      ? String(username).trim()
+      : targetUser.username;
+
+    if (nextEmail !== targetUser.email) {
+      const dupEmail = await dbGet('SELECT id FROM users WHERE LOWER(email) = LOWER(?) AND id != ?', [nextEmail, userId]);
+      if (dupEmail) return res.status(400).json({ error: 'Another account already uses this email.' });
+    }
+    if (nextUsername && nextUsername !== targetUser.username) {
+      const dupUser = await dbGet('SELECT id FROM users WHERE LOWER(username) = LOWER(?) AND id != ?', [nextUsername, userId]);
+      if (dupUser) return res.status(400).json({ error: 'Another account already uses this username.' });
+    }
+
+    const nextTokens = tokens_remaining !== undefined
+      ? Math.max(0, parseInt(tokens_remaining, 10) || 0)
+      : targetUser.tokens_remaining;
+    const nextPremium = is_premium !== undefined ? (is_premium ? 1 : 0) : targetUser.is_premium;
+    const nextAdmin = (is_admin !== undefined && !isSuperAdmin) ? (is_admin ? 1 : 0) : targetUser.is_admin;
+    const nextApproval = (approval_status !== undefined && !isSuperAdmin && ['approved', 'blocked', 'pending'].includes(String(approval_status).toLowerCase()))
+      ? String(approval_status).toLowerCase()
+      : targetUser.approval_status;
+    const nextMfaEnabled = mfa_enabled !== undefined ? (mfa_enabled ? 1 : 0) : targetUser.mfa_enabled;
+    const nextMfaEnforced = mfa_enforced !== undefined ? (mfa_enforced ? 1 : 0) : targetUser.mfa_enforced;
+    const nextTokenVersion = (revoke_sessions || nextApproval === 'blocked')
+      ? Number(targetUser.token_version || 0) + 1
+      : Number(targetUser.token_version || 0);
+
     await dbRun(
-      'UPDATE users SET tokens_remaining = ?, is_premium = ? WHERE id = ?',
-      [tokens_remaining, is_premium, userId]
+      `UPDATE users
+       SET username = ?, email = ?, tokens_remaining = ?, is_premium = ?, is_admin = ?, approval_status = ?, mfa_enabled = ?, mfa_enforced = ?, token_version = ?
+       WHERE id = ?`,
+      [nextUsername, nextEmail, nextTokens, nextPremium, nextAdmin, nextApproval, nextMfaEnabled, nextMfaEnforced, nextTokenVersion, userId]
     );
 
     await logUserAction(req.user.id, req.user.email, 'ADMIN_USER_UPDATE', {
       target_user_id: userId,
-      target_user_email: targetUser.email,
+      target_user_email: nextEmail,
       old_tokens: targetUser.tokens_remaining,
-      new_tokens: tokens_remaining,
+      new_tokens: nextTokens,
       old_premium: targetUser.is_premium,
-      new_premium: is_premium
+      new_premium: nextPremium,
+      new_admin: nextAdmin,
+      new_approval: nextApproval,
+      sessions_revoked: Boolean(revoke_sessions || nextApproval === 'blocked')
     });
 
-    res.json({ success: true, message: 'User updated successfully' });
+    res.json({
+      success: true,
+      message: 'User updated successfully',
+      user: {
+        id: targetUser.id,
+        username: nextUsername,
+        email: nextEmail,
+        tokens_remaining: nextTokens,
+        is_premium: nextPremium,
+        is_admin: nextAdmin,
+        approval_status: nextApproval,
+        mfa_enabled: nextMfaEnabled,
+        mfa_enforced: nextMfaEnforced,
+        token_version: nextTokenVersion
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Admin: Revoke All Active Sessions for a User
+router.post('/admin/users/revoke-sessions', authenticateUser, verifyAdmin, async (req, res) => {
+  const { userId } = req.body || {};
+  if (!userId) return res.status(400).json({ error: 'userId is required' });
+  try {
+    const targetUser = await dbGet('SELECT id, email FROM users WHERE id = ?', [userId]);
+    if (!targetUser) return res.status(404).json({ error: 'User not found' });
+    if (String(targetUser.email || '').toLowerCase() === 'isaac.beeri@gmail.com') {
+      return res.status(403).json({ error: 'Super Admin sessions cannot be revoked remotely.' });
+    }
+    await dbRun('UPDATE users SET token_version = COALESCE(token_version, 0) + 1 WHERE id = ?', [userId]);
+    await logUserAction(req.user.id, req.user.email, 'ADMIN_SESSION_REVOKE', {
+      target_user_id: userId,
+      target_user_email: targetUser.email
+    });
+    res.json({ success: true, message: `Revoked all active sessions for ${targetUser.email}.` });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
