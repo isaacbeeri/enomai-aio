@@ -1,8 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth, useBrandTheme } from '../App';
 import { generateQaCompliancePdf } from '../utils/qaCompliancePdf';
-import { triggerBlobDownload } from '../utils/downloadHelper';
-import { classifyQaItem, buildAndValidateFaqJsonLd } from '../utils/qaAuditAnalyzer';
+import { triggerBlobDownload, buildQaAiWebBuilderSpec, downloadQaAiWebBuilderSpec } from '../utils/downloadHelper';
+import {
+  classifyQaBatch,
+  buildAndValidateFaqJsonLd,
+  resolveLanguageMeta,
+  normalizeLanguageKey,
+  SUPPORTED_LANGUAGES
+} from '../utils/qaAuditAnalyzer';
 import { 
   BrainCircuit, 
   Plus, 
@@ -19,7 +25,11 @@ import {
   RotateCcw,
   FileCode,
   FileText,
-  Globe
+  Globe,
+  Cpu,
+  Copy,
+  ShieldCheck,
+  X
 } from 'lucide-react';
 import CompanyLogo, { OrbitalAnalysisLogo, extractCleanDomain } from '../components/CompanyLogo';
 
@@ -61,6 +71,13 @@ export default function GenerateQA() {
   const [domainFilterOnly, setDomainFilterOnly] = useState(true);
   const [error, setError] = useState('');
   const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [siteMeta, setSiteMeta] = useState(null);
+  const [customLanguageInput, setCustomLanguageInput] = useState('');
+  const [savingEditId, setSavingEditId] = useState(null);
+  const [builderScopeLanguage, setBuilderScopeLanguage] = useState('all');
+  const [builderHtmlLayout, setBuilderHtmlLayout] = useState('accordion');
+  const [aiBuilderSpecInfo, setAiBuilderSpecInfo] = useState(null);
+  const [copiedId, setCopiedId] = useState(null);
 
   const progressStates = [
     "Crawling website metadata and main landing content...",
@@ -130,14 +147,32 @@ export default function GenerateQA() {
   ];
 
   const handleLanguageChange = (val) => {
-    if (languages.includes(val)) {
+    const normVal = normalizeLanguageKey(val);
+    const existingMatch = languages.find((l) => normalizeLanguageKey(l) === normVal);
+    if (existingMatch) {
       if (languages.length > 1) {
-        setLanguages(languages.filter(l => l !== val));
+        setLanguages(languages.filter(l => normalizeLanguageKey(l) !== normVal));
       }
     } else {
       setLanguages([...languages, val]);
     }
   };
+
+  const handleAddCustomLanguage = () => {
+    const raw = String(customLanguageInput || '').trim();
+    if (!raw) return;
+    const norm = normalizeLanguageKey(raw);
+    const alreadyAdded = languages.some((l) => normalizeLanguageKey(l) === norm || l.toLowerCase() === raw.toLowerCase());
+    if (!alreadyAdded) {
+      setLanguages([...languages, raw]);
+    }
+    setCustomLanguageInput('');
+  };
+
+  const customLanguages = React.useMemo(
+    () => languages.filter((l) => !SUPPORTED_LANGUAGES.includes(normalizeLanguageKey(l))),
+    [languages]
+  );
 
   const getExportFileName = (extension) => {
     const userClean = (user?.username || user?.email?.split('@')[0] || 'user').toLowerCase().replace(/[^a-z0-9]/g, '_');
@@ -172,7 +207,12 @@ export default function GenerateQA() {
         setQas([]);
         return;
       }
-      const query = filterByDomain && cleaned ? `?website_url=${encodeURIComponent(cleaned)}` : '';
+      const params = new URLSearchParams();
+      if (filterByDomain && cleaned) {
+        params.set('website_url', cleaned);
+        params.set('include_meta', '1');
+      }
+      const query = params.toString() ? `?${params.toString()}` : '';
       const res = await fetch(`/api/qa/list${query}`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
@@ -180,6 +220,11 @@ export default function GenerateQA() {
         const data = await safeParseJson(res);
         const items = Array.isArray(data) ? data : (data.qas || []);
         setQas(items);
+        if (!Array.isArray(data) && data.site_meta) {
+          setSiteMeta(data.site_meta);
+          if (data.site_meta.company_name && !companyName) setCompanyName(data.site_meta.company_name);
+          if (data.site_meta.logo_url && !targetLogo) setTargetLogo(data.site_meta.logo_url);
+        }
       }
     } catch (err) {
       console.error('Failed to fetch Q&As', err);
@@ -220,6 +265,8 @@ export default function GenerateQA() {
     setQas([]);
     setError('');
     setShortfallNote('');
+    setAiBuilderSpecInfo(null);
+    setBuilderScopeLanguage('all');
     if (url && url.trim()) {
       sessionStorage.setItem('qa_active_url', url.trim());
     }
@@ -315,6 +362,7 @@ export default function GenerateQA() {
       }
 
       if (data.meta) {
+        setSiteMeta(data.meta);
         const finalLogo = data.meta.logo_url || targetLogo || initialLogo;
         setTargetLogo(finalLogo);
         if (data.meta.company_name) setCompanyName(data.meta.company_name);
@@ -352,6 +400,7 @@ export default function GenerateQA() {
   const saveEdit = async (id) => {
     const token = localStorage.getItem('geo_token');
     setError('');
+    setSavingEditId(id);
     try {
       const res = await fetch(`/api/qa/update/${id}`, {
         method: 'PUT',
@@ -379,9 +428,12 @@ export default function GenerateQA() {
         return q;
       });
       setQas(updated);
+      setAiBuilderSpecInfo(null);
       setEditingId(null);
     } catch (err) {
       setError(err.message || 'Network error while saving Q&A edit.');
+    } finally {
+      setSavingEditId(null);
     }
   };
 
@@ -394,26 +446,99 @@ export default function GenerateQA() {
       });
       if (res.ok) {
         setQas(qas.filter(q => q.id !== id));
+        setAiBuilderSpecInfo(null);
       }
     } catch (err) {
       console.error('Delete failed:', err.message);
     }
   };
 
-  const getVerifiedQas = (list) => (Array.isArray(list) ? list : []).filter(
-    (q, idx) => classifyQaItem(q, idx).editorialApproval === 'ready'
+  const classifiedQas = React.useMemo(() => classifyQaBatch(qas), [qas]);
+
+  const verifiedReadyQas = React.useMemo(
+    () => classifiedQas.filter((item) => item.editorialApproval === 'ready' && Boolean(String(item.source_quote || '').trim())),
+    [classifiedQas]
   );
 
+  const verifiedLanguageGroups = React.useMemo(() => {
+    const map = new Map();
+    for (const item of verifiedReadyQas) {
+      const meta = item.languageMeta || resolveLanguageMeta(item.language, `${item.question} ${item.answer}`);
+      if (!map.has(meta.key)) {
+        map.set(meta.key, { ...meta, count: 0 });
+      }
+      map.get(meta.key).count += 1;
+    }
+    return Array.from(map.values());
+  }, [verifiedReadyQas]);
+
+  useEffect(() => {
+    if (builderScopeLanguage !== 'all' && !verifiedLanguageGroups.some((g) => g.key === builderScopeLanguage)) {
+      setBuilderScopeLanguage('all');
+    }
+  }, [builderScopeLanguage, verifiedLanguageGroups]);
+
+  const getVerifiedQas = () => verifiedReadyQas;
+
+  const copyToClipboard = (text, idKey) => {
+    navigator.clipboard.writeText(text);
+    setCopiedId(idKey);
+    setTimeout(() => setCopiedId(null), 2000);
+  };
+
   const handleExportSchema = () => {
-    const readyQas = getVerifiedQas(qas);
-    const schemaCheck = buildAndValidateFaqJsonLd(readyQas);
+    const readyQas = builderScopeLanguage === 'all'
+      ? verifiedReadyQas
+      : verifiedReadyQas.filter((q) => (q.languageMeta?.key || normalizeLanguageKey(q.language)) === builderScopeLanguage);
+    const selectedLangMeta = builderScopeLanguage !== 'all' ? resolveLanguageMeta(builderScopeLanguage) : null;
+    const schemaCheck = buildAndValidateFaqJsonLd(readyQas, {
+      inLanguage: selectedLangMeta ? selectedLangMeta.bcp47 : null,
+    });
     if (!schemaCheck.valid) {
-      setError('FAQPage JSON-LD export requires at least one publish-ready Q&A pair (grounded, language-verified, and without brand/legal edit flags).');
+      setError('FAQPage JSON-LD export requires at least one publish-ready Q&A pair (AI-validated, source-grounded, language-verified, and without edit flags).');
       return;
     }
 
-    const blob = new Blob([schemaCheck.jsonString], { type: 'application/json' });
+    const blob = new Blob([schemaCheck.jsonString], { type: 'application/json;charset=utf-8' });
     triggerBlobDownload(blob, getExportFileName('json'));
+  };
+
+  const handleDownloadAiWebBuilder = ({ targetQa = null, copyOnly = false } = {}) => {
+    setError('');
+    try {
+      const effectiveUrl = url || qas[0]?.website_url || siteMeta?.canonical_url || '';
+      const effectiveCompany = companyName || siteMeta?.company_name || activeBrand?.name || extractCleanDomain(effectiveUrl);
+      const specArgs = {
+        qas: targetQa ? [targetQa] : qas,
+        allWorkspaceQas: qas,
+        url: effectiveUrl,
+        companyName: effectiveCompany,
+        siteMeta,
+        selectedLanguage: targetQa ? 'all' : builderScopeLanguage,
+        targetQaId: targetQa ? targetQa.id : null,
+        htmlLayout: builderHtmlLayout,
+        includeLlmsAppendix: true,
+      };
+
+      if (copyOnly) {
+        const spec = buildQaAiWebBuilderSpec(specArgs);
+        copyToClipboard(JSON.stringify(spec, null, 2), targetQa ? `builder-card-${targetQa.id}` : 'builder-master-json');
+        return;
+      }
+
+      const { spec, filename } = downloadQaAiWebBuilderSpec(specArgs);
+      const jsonString = JSON.stringify(spec, null, 2);
+      setAiBuilderSpecInfo({
+        filename,
+        jsonString,
+        verifiedCount: spec.no_fault_verification_gate.verified_items_included,
+        excludedCount: spec.no_fault_verification_gate.unverified_or_flagged_items_excluded,
+        languagesSummary: spec.language_packages.map((lp) => `${lp.language_label} (${lp.bcp47_lang} · ${lp.text_direction.toUpperCase()})`).join(', '),
+        scopeLabel: targetQa ? 'Single Verified Q&A' : (builderScopeLanguage === 'all' ? 'All Verified Languages' : resolveLanguageMeta(builderScopeLanguage).label),
+      });
+    } catch (err) {
+      setError(err?.message || 'Could not generate AI Web Builder JSON file.');
+    }
   };
 
   const handleExportText = () => {
@@ -515,15 +640,20 @@ export default function GenerateQA() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2 uppercase">
-                  Target Languages (distributed evenly)
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase">
+                    Target Languages (All Languages Supported)
+                  </label>
+                  <span className="text-[10px] font-bold text-primary bg-primary/10 px-2 py-0.5 rounded-full">
+                    {languages.length} Selected
+                  </span>
+                </div>
                 <div className="grid grid-cols-2 gap-2 mt-1 max-h-36 overflow-y-auto pr-1">
                   {langOptions.map(opt => (
                     <label key={opt.value} className="flex items-center gap-2.5 text-slate-700 dark:text-slate-300 text-xs font-medium cursor-pointer">
                       <input
                         type="checkbox"
-                        checked={languages.includes(opt.value)}
+                        checked={languages.some((l) => normalizeLanguageKey(l) === opt.value)}
                         onChange={() => handleLanguageChange(opt.value)}
                         className="rounded border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-primary focus:ring-primary w-3.5 h-3.5"
                       />
@@ -531,6 +661,53 @@ export default function GenerateQA() {
                     </label>
                   ))}
                 </div>
+                <div className="mt-2.5 flex gap-1.5">
+                  <input
+                    type="text"
+                    value={customLanguageInput}
+                    onChange={(e) => setCustomLanguageInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddCustomLanguage();
+                      }
+                    }}
+                    placeholder="Other language (e.g. Portuguese, Korean, Persian...)"
+                    className="flex-1 min-w-0 bg-white dark:bg-slate-900/60 border border-slate-200 dark:border-white/10 rounded-xl py-1.5 px-3 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:border-primary"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddCustomLanguage}
+                    className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-primary/10 text-primary border border-slate-200 dark:border-white/10 text-xs font-bold shrink-0 cursor-pointer"
+                  >
+                    + Add
+                  </button>
+                </div>
+                {customLanguages.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 mt-2">
+                    {customLanguages.map((cl) => {
+                      const meta = resolveLanguageMeta(cl);
+                      return (
+                        <span
+                          key={cl}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20 text-[11px] font-semibold"
+                        >
+                          <span>{meta.label} ({meta.bcp47}{meta.dir === 'rtl' ? ' · RTL' : ''})</span>
+                          {languages.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => handleLanguageChange(cl)}
+                              className="hover:text-red-500 cursor-pointer"
+                              aria-label={`Remove ${meta.label}`}
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          )}
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               <div>
@@ -642,31 +819,44 @@ export default function GenerateQA() {
               </div>
 
               <div className="glass-panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-                <span className="text-xs text-slate-500 dark:text-slate-400 font-semibold">{qas.length} generated pairs</span>
+                <span className="text-xs text-slate-500 dark:text-slate-400 font-semibold">
+                  {qas.length} generated pairs • <span className="text-emerald-600 dark:text-emerald-400 font-bold">{verifiedReadyQas.length} publish-ready</span>
+                </span>
                 <div className="flex flex-wrap gap-2">
                   <button
-                type="button"
-                onClick={() => {
-                  const next = !domainFilterOnly;
-                  setDomainFilterOnly(next);
-                  fetchSavedQas(url, next);
-                }}
-                className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer"
-              >
-                {domainFilterOnly ? 'Scope: Current Domain' : 'Scope: All Domains'}
-              </button>
-              <button
+                    type="button"
+                    onClick={() => {
+                      const next = !domainFilterOnly;
+                      setDomainFilterOnly(next);
+                      fetchSavedQas(url, next);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer"
+                  >
+                    {domainFilterOnly ? 'Scope: Current Domain' : 'Scope: All Domains'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadAiWebBuilder()}
+                    disabled={verifiedReadyQas.length === 0}
+                    title={verifiedReadyQas.length === 0 ? 'Requires at least 1 fully verified & source-grounded Q&A pair' : 'Download No-Fault AI Web Builder Specification (.json)'}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold transition-all shadow-sm ${verifiedReadyQas.length === 0 ? 'bg-slate-100 dark:bg-slate-900/50 border border-slate-200 dark:border-white/5 text-slate-400 cursor-not-allowed opacity-60' : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-600/20 cursor-pointer'}`}
+                  >
+                    <Cpu className="w-3.5 h-3.5" />
+                    <span>Ready for your AI Web Builder ({verifiedReadyQas.length})</span>
+                    <Download className="w-3 h-3 opacity-90" />
+                  </button>
+                  <button
                     onClick={handleExportSchema}
-                    disabled={getVerifiedQas(qas).length === 0}
-                    title={getVerifiedQas(qas).length === 0 ? 'Requires at least 1 AI-verified Q&A pair before exporting FAQPage JSON-LD' : 'Download Verified FAQPage JSON-LD'}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs transition-colors ${getVerifiedQas(qas).length === 0 ? 'bg-slate-100 dark:bg-slate-900/50 border-slate-200 dark:border-white/5 text-slate-400 cursor-not-allowed opacity-60' : 'bg-slate-100 dark:bg-slate-900 border-slate-200 dark:border-white/5 text-slate-600 dark:text-slate-300 hover:text-primary cursor-pointer'}`}
+                    disabled={verifiedReadyQas.length === 0}
+                    title={verifiedReadyQas.length === 0 ? 'Requires at least 1 AI-verified Q&A pair before exporting FAQPage JSON-LD' : 'Download Verified FAQPage JSON-LD'}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs transition-colors ${verifiedReadyQas.length === 0 ? 'bg-slate-100 dark:bg-slate-900/50 border-slate-200 dark:border-white/5 text-slate-400 cursor-not-allowed opacity-60' : 'bg-slate-100 dark:bg-slate-900 border-slate-200 dark:border-white/5 text-slate-600 dark:text-slate-300 hover:text-primary cursor-pointer'}`}
                   >
                     <FileCode className="w-3.5 h-3.5" />
-                    <span>Verified FAQ Schema ({getVerifiedQas(qas).length})</span>
+                    <span>Verified FAQ Schema ({verifiedReadyQas.length})</span>
                   </button>
                   <button
                     onClick={handleExportText}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-white/5 text-xs text-slate-600 dark:text-slate-300 hover:text-primary transition-colors"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-white/5 text-xs text-slate-600 dark:text-slate-300 hover:text-primary transition-colors cursor-pointer"
                   >
                     <FileText className="w-3.5 h-3.5" />
                     <span>TXT</span>
@@ -690,36 +880,115 @@ export default function GenerateQA() {
                 </div>
               )}
 
-              {/* Next Steps Placement Instructions — gated behind verified pairs */}
-              {getVerifiedQas(qas).length > 0 ? (
-                <div className="glass-panel rounded-2xl p-5 border border-primary/20 bg-gradient-to-r from-primary/5 to-transparent space-y-3">
-                  <h4 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
-                    <FileCode className="w-4 h-4 text-primary" />
-                    <span>Next Steps: How to Implement your Q&amp;A Schema ({getVerifiedQas(qas).length} Verified)</span>
-                  </h4>
-                  <div className="text-xs text-slate-600 dark:text-slate-400 space-y-2 leading-relaxed">
-                    <p>
-                      1. Click the <strong>Verified FAQ Schema</strong> button above to download your validated structured JSON-LD markup file.
-                    </p>
-                    <p>
-                      2. Open the downloaded <code>.json</code> file and copy its contents.
-                    </p>
-                    <p>
-                      3. Paste the code block inside the <strong><code>&lt;head&gt;</code></strong> or at the bottom of the body tag of your website's main page.
-                    </p>
-                    <p>
-                      4. Verify that search engines can read it by pasting your live URL into Google's public <a href="https://search.google.com/test/rich-results" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline font-semibold">Rich Results Test Tool</a>.
-                    </p>
+              {/* Ready for AI Web Builder Control Panel & Next Steps */}
+              {verifiedReadyQas.length > 0 ? (
+                <div className="glass-panel rounded-2xl p-5 border border-emerald-500/30 bg-gradient-to-r from-emerald-500/5 to-transparent space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-emerald-500/15 pb-3">
+                    <div>
+                      <h4 className="text-xs font-extrabold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
+                        <ShieldCheck className="w-4 h-4 text-emerald-500" />
+                        <span>AI Web Builder Export Hub ({verifiedReadyQas.length} Verified &amp; Source-Grounded)</span>
+                      </h4>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                        Includes only 100% verified, language-checked, deduplicated Q&amp;As — paired with visible HTML (<code>dir="rtl|ltr"</code>, <code>lang</code>), validated <code>FAQPage</code> JSON-LD, schema-merge safety rules, and <code>/llms.txt</code> appendix.
+                        {classifiedQas.length - verifiedReadyQas.length > 0 && (
+                          <span className="text-amber-600 dark:text-amber-400 font-semibold">
+                            {' '}({classifiedQas.length - verifiedReadyQas.length} unverified/flagged item(s) strictly excluded.)
+                          </span>
+                        )}
+                      </p>
+                    </div>
                   </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                    <div className="sm:col-span-5">
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                        Language Package Scope
+                      </label>
+                      <select
+                        value={builderScopeLanguage}
+                        onChange={(e) => setBuilderScopeLanguage(e.target.value)}
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-xl py-2 px-3 text-xs font-semibold text-slate-800 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                      >
+                        <option value="all">
+                          All Verified Languages ({verifiedReadyQas.length} items across {verifiedLanguageGroups.length} language{verifiedLanguageGroups.length === 1 ? '' : 's'})
+                        </option>
+                        {verifiedLanguageGroups.map((grp) => (
+                          <option key={grp.key} value={grp.key}>
+                            {grp.label} ({grp.bcp47}{grp.dir === 'rtl' ? ' · RTL' : ''}) — {grp.count} verified
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="sm:col-span-4">
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                        Visible HTML Component Style
+                      </label>
+                      <select
+                        value={builderHtmlLayout}
+                        onChange={(e) => setBuilderHtmlLayout(e.target.value)}
+                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-xl py-2 px-3 text-xs font-semibold text-slate-800 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                      >
+                        <option value="accordion">Expandable Accordion (&lt;details&gt;/&lt;summary&gt;)</option>
+                        <option value="article">Visible Q&amp;A Cards (&lt;article&gt; + &lt;h3&gt;)</option>
+                      </select>
+                    </div>
+
+                    <div className="sm:col-span-3 flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadAiWebBuilder()}
+                        className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs py-2 px-3 rounded-xl shadow-md shadow-emerald-600/20 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Download .JSON</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadAiWebBuilder({ copyOnly: true })}
+                        title="Copy verified No-Fault JSON payload for AI Agent chat"
+                        className="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-slate-800 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center justify-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>{copiedId === 'builder-master-json' ? 'Copied!' : 'Copy'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {aiBuilderSpecInfo && (
+                    <div className="p-3.5 rounded-xl bg-emerald-500/10 dark:bg-emerald-950/40 border border-emerald-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 animate-fade-in">
+                      <div className="space-y-0.5 text-xs">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-extrabold uppercase tracking-wider">
+                            <ShieldCheck className="w-3 h-3" />
+                            Ready to Upload
+                          </span>
+                          <span className="font-mono font-bold text-emerald-800 dark:text-emerald-300">{aiBuilderSpecInfo.filename}</span>
+                        </div>
+                        <p className="text-[11px] text-slate-700 dark:text-slate-300">
+                          Packaged <strong>{aiBuilderSpecInfo.verifiedCount} verified Q&amp;A(s)</strong> [{aiBuilderSpecInfo.languagesSummary}] ({aiBuilderSpecInfo.excludedCount} unverified/flagged excluded). Upload this <code>.json</code> file into Cursor, Lovable, Bolt, Replit, Claude Code, or Antigravity.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => copyToClipboard(aiBuilderSpecInfo.jsonString, 'builder-downloaded-json')}
+                        className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-slate-800 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>{copiedId === 'builder-downloaded-json' ? 'Copied JSON!' : 'Copy JSON for Agent'}</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="glass-panel rounded-2xl p-5 border border-amber-500/30 bg-amber-500/5 space-y-2">
                   <h4 className="text-xs font-bold text-amber-700 dark:text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
                     <AlertTriangle className="w-4 h-4 shrink-0" />
-                    <span>Schema Deployment Gated: 0 AI-Verified Pairs</span>
+                    <span>No-Fault Export Gated: 0 Publish-Ready Pairs</span>
                   </h4>
                   <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                    Unverified drafts are intentionally excluded from publishable <code>FAQPage</code> JSON-LD so unconfirmed claims are not injected into production markup. Review drafts or rerun when AI verification is online before exporting schema.
+                    Unverified drafts, edited items pending re-verification, or pairs with Brand/Legal/duplicate flags are strictly excluded from AI Web Builder &amp; <code>FAQPage</code> JSON-LD exports so unconfirmed claims never reach your production website.
                   </p>
                 </div>
               )}
@@ -785,19 +1054,27 @@ export default function GenerateQA() {
                 <p className="text-xs mt-1">Configure your parameters and trigger generation to begin.</p>
               </div>
             ) : (
-              qas.map((qa) => {
+              classifiedQas.map((qa) => {
                 const isEditing = editingId === qa.id;
+                const isSavingThis = savingEditId === qa.id;
+                const langMeta = qa.languageMeta || resolveLanguageMeta(qa.language, `${qa.question || ''} ${qa.answer || ''}`);
+                const isPublishReady = qa.editorialApproval === 'ready' && Boolean(String(qa.source_quote || '').trim());
+                const textDir = langMeta.dir === 'rtl' ? 'rtl' : 'ltr';
                 return (
-                  <div key={qa.id} className="glass-panel rounded-2xl p-6 space-y-4 hover:border-slate-300/50 dark:hover:border-white/10 transition-colors relative group">
-                    <div className="flex justify-between items-center">
-                      <div className="flex items-center gap-2">
-                        {(qa.validated === true || qa.validated === 1) ? (
+                  <div key={qa.id} className={`glass-panel rounded-2xl p-6 space-y-4 transition-colors relative group ${isPublishReady ? 'hover:border-emerald-500/35' : 'hover:border-slate-300/50 dark:hover:border-white/10'}`}>
+                    <div className="flex flex-wrap justify-between items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {isPublishReady ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[10px] font-bold">
-                            <CheckCircle2 className="w-3 h-3" /> {qa.source_quote || qa.grounding_status === 'site_grounded' || qa.grounding_status === 'search_cited' ? 'AI Verified & Source Grounded' : 'AI Verified'}
+                            <CheckCircle2 className="w-3 h-3" /> Verified &amp; Publish-Ready
+                          </span>
+                        ) : qa.editorialApproval === 'needs_edit' ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/25 text-amber-600 dark:text-amber-400 text-[10px] font-bold">
+                            <AlertTriangle className="w-3 h-3" /> Needs Brand/Legal Review
                           </span>
                         ) : (qa.source_quote || qa.grounding_status === 'site_grounded' || qa.grounding_status === 'search_cited') ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-600 dark:text-indigo-400 text-[10px] font-bold">
-                            <AlertCircle className="w-3 h-3" /> Source Grounded (Unverified Draft)
+                            <AlertCircle className="w-3 h-3" /> {qa.grounding_status === 'edited_unverified' ? 'Edited (Needs Re-Verification)' : 'Source Grounded (Unverified Draft)'}
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 text-[10px] font-bold">
@@ -807,39 +1084,100 @@ export default function GenerateQA() {
                         <span className="text-[10px] text-[#6E6585] dark:text-slate-400 font-semibold tracking-wider uppercase bg-[#F4ECFD] dark:bg-slate-900 px-2 py-0.5 rounded-lg border border-[#E9DDFB] dark:border-white/5">
                           {qa.category}
                         </span>
+                        <span className="text-[10px] text-slate-600 dark:text-slate-300 font-mono font-semibold bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-lg border border-slate-200 dark:border-white/10">
+                          {langMeta.label} ({langMeta.bcp47}{langMeta.dir === 'rtl' ? ' · RTL' : ''})
+                        </span>
                       </div>
 
-                      <div className="flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                        {isEditing ? (
-                          <button
-                            onClick={() => saveEdit(qa.id)}
-                            className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-white/5 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/5 dark:hover:bg-emerald-500/10"
-                          >
-                            <Save className="w-3.5 h-3.5" />
-                          </button>
-                        ) : (
-                          <button
-                            onClick={() => startEdit(qa)}
-                            className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-white/5 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {isPublishReady && !isEditing && (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadAiWebBuilder({ targetQa: qa })}
+                              title="Download single-item No-Fault AI Web Builder JSON for this verified Q&A"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold shadow-sm transition-colors cursor-pointer"
+                            >
+                              <Cpu className="w-3 h-3" />
+                              <span>Ready for AI Builder</span>
+                              <Download className="w-3 h-3 opacity-90" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadAiWebBuilder({ targetQa: qa, copyOnly: true })}
+                              title="Copy single-item No-Fault JSON for AI Agent chat"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-slate-800 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 text-[11px] font-bold transition-colors cursor-pointer"
+                            >
+                              <Copy className="w-3 h-3" />
+                              <span>{copiedId === `builder-card-${qa.id}` ? 'Copied!' : 'Copy'}</span>
+                            </button>
+                          </div>
                         )}
-                        <button
-                          onClick={() => handleDelete(qa.id)}
-                          className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-white/5 text-slate-500 hover:text-red-500"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        <div className="flex gap-1.5 opacity-80 group-hover:opacity-100 transition-opacity">
+                          {isEditing ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={isSavingThis}
+                                onClick={() => saveEdit(qa.id)}
+                                title="Save and re-verify against source passage"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold disabled:opacity-60 cursor-pointer"
+                              >
+                                {isSavingThis ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                                <span>{isSavingThis ? 'Re-Verifying...' : 'Save & Verify'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isSavingThis}
+                                onClick={() => setEditingId(null)}
+                                title="Cancel edit"
+                                className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-white/5 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => startEdit(qa)}
+                              title="Edit Q&A (triggers re-verification on save)"
+                              className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-white/5 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(qa.id)}
+                            className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-white/5 text-slate-500 hover:text-red-500 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
                     </div>
 
-                    <div className="space-y-3">
+                    {Array.isArray(qa.issues) && qa.issues.length > 0 && !isPublishReady && (
+                      <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-700 dark:text-amber-300 space-y-1">
+                        <div className="font-bold flex items-center gap-1.5">
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                          <span>Excluded from AI Web Builder until resolved:</span>
+                        </div>
+                        <ul className="list-disc pl-5 space-y-0.5">
+                          {qa.issues.map((iss, issIdx) => (
+                            <li key={issIdx}><strong>[{iss.owner}]</strong> {iss.message}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    <div className="space-y-3" dir={textDir}>
                       <div>
                         <span className="text-[10px] font-bold text-primary uppercase tracking-wider block">Question</span>
                         {isEditing ? (
                           <input
                             type="text"
+                            dir={textDir}
                             value={editQuestion}
                             onChange={(e) => setEditQuestion(e.target.value)}
                             className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-xl py-2 px-3 text-sm text-slate-900 dark:text-slate-100 mt-1 focus:outline-none focus:border-primary"
@@ -853,6 +1191,7 @@ export default function GenerateQA() {
                         <span className="text-[10px] font-bold text-primary uppercase tracking-wider block">Answer</span>
                         {isEditing ? (
                           <textarea
+                            dir={textDir}
                             value={editAnswer}
                             onChange={(e) => setEditAnswer(e.target.value)}
                             rows={3}

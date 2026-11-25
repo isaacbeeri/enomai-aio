@@ -15,6 +15,7 @@ import { runGeminiGeoAudit, runGeminiGoogleAudit, normalizeGoogleAuditResult, CA
   probeRealEngineReferral, resolveBrandProfileContext, resolveSafeSchemaOrgType, stampAuditDateOnSolution } from '../services/geminiService.js';
 import { runOpenAIGeoAudit, runOpenAIGoogleAudit, runOpenAICrossEngineAudit, validateQAPair, checkOpenAIEngineReferral, generateOpenAIActionSolution } from '../services/openaiService.js';
 import { generateMultiEngineQA, isProviderCreditOrAuthError } from '../services/qaService.js';
+import { classifyQaItem, detectLanguageMatch, resolveLanguageMeta } from '../utils/qaAuditAnalyzer.js';
 import { runClaudeGeoAudit, runClaudeGoogleAudit, CLAUDE_FALLBACK_MODELS, createClaudeMessage, validateClaudeQAPair } from '../services/claudeService.js';
 import { fetchSearchSnippet, fetchWikipediaSummary, simulateEngineSearch } from '../services/searchService.js';
 import { logUserAction } from '../services/auditService.js';
@@ -3001,6 +3002,43 @@ router.get('/journey/history', authenticateUser, async (req, res) => {
   }
 });
 
+async function verifyQaPairWithAi({ url, companyName, question, answer, sourceUrl, sourceQuote, evidenceDigest = '', skippedProviders = new Set(), validationErrors = [] }) {
+  let validation = null;
+  const evPayload = {
+    sourceUrl,
+    sourceQuote,
+    evidenceDigest
+  };
+  if (cleanEnvKey('OPENAI_API_KEY') && !skippedProviders.has('openai')) {
+    try {
+      validation = await validateQAPair(url, companyName, question, answer, evPayload);
+    } catch (e) {
+      console.warn('[qa/validate] OpenAI validation error:', formatAiError(e));
+      validationErrors.push(`openai: ${formatAiError(e)}`);
+      if (isProviderCreditOrAuthError(e)) skippedProviders.add('openai');
+    }
+  }
+  if (!validation && cleanEnvKey('GEMINI_API_KEY') && !skippedProviders.has('gemini')) {
+    try {
+      validation = await validateGeminiQAPair(url, companyName, question, answer, evPayload);
+    } catch (e) {
+      console.warn('[qa/validate] Gemini validation error:', formatAiError(e));
+      validationErrors.push(`gemini: ${formatAiError(e)}`);
+      if (isProviderCreditOrAuthError(e)) skippedProviders.add('gemini');
+    }
+  }
+  if (!validation && cleanEnvKey('ANTHROPIC_API_KEY') && !skippedProviders.has('claude')) {
+    try {
+      validation = await validateClaudeQAPair(url, companyName, question, answer, evPayload);
+    } catch (e) {
+      console.warn('[qa/validate] Claude validation error:', formatAiError(e));
+      validationErrors.push(`claude: ${formatAiError(e)}`);
+      if (isProviderCreditOrAuthError(e)) skippedProviders.add('claude');
+    }
+  }
+  return validation;
+}
+
 async function executeQaGenerateJob({
   user,
   url,
@@ -3291,7 +3329,7 @@ async function executeQaGenerateJob({
       if (allPassages.length === 0) return '';
       const qWords = String(`${pair.question || ''} ${pair.answer || ''}`)
         .toLowerCase()
-        .split(/[^a-z0-9\u0590-\u05ff]+/i)
+        .split(/[^\p{L}\p{N}]+/u)
         .filter((w) => w.length >= 4);
       const srcUrl = String(pair.source_url || '').trim().toLowerCase();
       const ranked = allPassages
@@ -3311,39 +3349,17 @@ async function executeQaGenerateJob({
 
     reportProgress(`Fact-checking ${deduplicatedPairs.length} Q&As & verifying AI engine referrals...`, 'Validator');
     const validationResults = await mapWithConcurrency(deduplicatedPairs, 6, async (pair, idx) => {
-      let validation = null;
-      const evPayload = {
+      let validation = await verifyQaPairWithAi({
+        url,
+        companyName: meta.company_name,
+        question: pair.question,
+        answer: pair.answer,
         sourceUrl: pair.source_url,
         sourceQuote: pair.source_quote,
-        evidenceDigest: selectRelevantEvidenceDigest(pair)
-      };
-      if (cleanEnvKey('OPENAI_API_KEY') && !skippedProviders.has('openai')) {
-        try {
-          validation = await validateQAPair(url, meta.company_name, pair.question, pair.answer, evPayload);
-        } catch (e) {
-          console.warn('[qa/generate] OpenAI validation error:', formatAiError(e));
-          validationErrors.push(`openai: ${formatAiError(e)}`);
-          if (isProviderCreditOrAuthError(e)) skippedProviders.add('openai');
-        }
-      }
-      if (!validation && cleanEnvKey('GEMINI_API_KEY') && !skippedProviders.has('gemini')) {
-        try {
-          validation = await validateGeminiQAPair(url, meta.company_name, pair.question, pair.answer, evPayload);
-        } catch (e) {
-          console.warn('[qa/generate] Gemini validation error:', formatAiError(e));
-          validationErrors.push(`gemini: ${formatAiError(e)}`);
-          if (isProviderCreditOrAuthError(e)) skippedProviders.add('gemini');
-        }
-      }
-      if (!validation && cleanEnvKey('ANTHROPIC_API_KEY') && !skippedProviders.has('claude')) {
-        try {
-          validation = await validateClaudeQAPair(url, meta.company_name, pair.question, pair.answer, evPayload);
-        } catch (e) {
-          console.warn('[qa/generate] Claude validation error:', formatAiError(e));
-          validationErrors.push(`claude: ${formatAiError(e)}`);
-          if (isProviderCreditOrAuthError(e)) skippedProviders.add('claude');
-        }
-      }
+        evidenceDigest: selectRelevantEvidenceDigest(pair),
+        skippedProviders,
+        validationErrors
+      });
 
       const isGroundedEvidence = pair.grounding_status === 'site_grounded' || pair.grounding_status === 'search_cited';
       const hasSourceQuote = Boolean(pair.source_quote && String(pair.source_quote).trim().length > 0);
@@ -3796,16 +3812,17 @@ router.get('/qa/status/:jobId', authenticateUser, async (req, res) => {
   });
 });
 
-// Q&A: List Saved (supports optional ?website_url= domain isolation filter)
+// Q&A: List Saved (supports optional ?website_url= domain isolation filter and ?include_meta=1)
 router.get('/qa/list', authenticateUser, async (req, res) => {
   try {
     const filterUrl = req.query.website_url ? String(req.query.website_url).trim() : '';
     const filterDomain = filterUrl ? extractDomain(filterUrl).toLowerCase() : '';
+    const includeMeta = req.query.include_meta === '1' || req.query.include_meta === 'true';
     const qas = await dbAll('SELECT * FROM qa_pairs WHERE user_id = ? ORDER BY created_at DESC, id DESC', [req.user.id]);
     const filtered = filterDomain
       ? qas.filter(q => extractDomain(q.website_url || '').toLowerCase() === filterDomain)
       : qas;
-    res.json(filtered.map(q => ({
+    const mapped = filtered.map(q => ({
       ...q,
       validated: q.validated === 1,
       validation_note: q.validation_note || 'Pending verification',
@@ -3815,13 +3832,45 @@ router.get('/qa/list', authenticateUser, async (req, res) => {
       ai_provider: q.ai_provider || null,
       keywords: safeJsonParse(q.keywords, []),
       referral_check: safeJsonParse(q.referral_check, null)
-    })));
+    }));
+
+    if (!includeMeta) {
+      return res.json(mapped);
+    }
+
+    let siteMeta = null;
+    if (filterDomain) {
+      const historyRows = await dbAll(
+        'SELECT website_url, company_name, logo_url, meta_json FROM analysis_history WHERE user_id = ? ORDER BY id DESC LIMIT 40',
+        [req.user.id]
+      );
+      const matchedHistory = historyRows.find(h => extractDomain(h.website_url || '').toLowerCase() === filterDomain);
+      if (matchedHistory) {
+        const parsedMeta = safeJsonParse(matchedHistory.meta_json, {});
+        siteMeta = {
+          company_name: matchedHistory.company_name || parsedMeta?.company_name || null,
+          logo_url: matchedHistory.logo_url || parsedMeta?.logo_url || null,
+          canonical_url: parsedMeta?.canonical_url || matchedHistory.website_url || filterUrl,
+          live_signals: parsedMeta?.live_signals
+            ? {
+                schemas: parsedMeta.live_signals.schemas || [],
+                entity_grounding: parsedMeta.live_signals.entity_grounding || null,
+                aio_signals: parsedMeta.live_signals.aio_signals
+                  ? { is_spa: Boolean(parsedMeta.live_signals.aio_signals.is_spa) }
+                  : null
+              }
+            : null
+        };
+      }
+    }
+
+    return res.json({ qas: mapped, site_meta: siteMeta });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// Q&A: Update existing saved Q&A pair
+// Q&A: Update existing saved Q&A pair and re-verify against source evidence & language rules
 router.put('/qa/update/:id', authenticateUser, async (req, res) => {
   try {
     const existing = await dbGet('SELECT * FROM qa_pairs WHERE id = ? AND user_id = ?', [req.params.id, req.user.id]);
@@ -3837,14 +3886,86 @@ router.put('/qa/update/:id', authenticateUser, async (req, res) => {
     if (!nextQuestion || !nextAnswer) {
       return res.status(400).json({ error: 'Question and answer cannot be empty' });
     }
+
+    const textChanged = nextQuestion !== String(existing.question || '').trim() || nextAnswer !== String(existing.answer || '').trim();
+    const forceRevalidate = Boolean(req.body.revalidate);
+
+    let nextValidated = existing.validated === 1 ? 1 : 0;
+    let nextValidationNote = existing.validation_note || 'Pending verification';
+    let nextGroundingStatus = existing.grounding_status || (nextValidated === 1 ? 'site_grounded' : 'unverified_draft');
+    let finalAnswer = nextAnswer;
+
+    if (textChanged || forceRevalidate) {
+      const lang = existing.language || 'english';
+      const qLangCheck = detectLanguageMatch(nextQuestion, lang);
+      const aLangCheck = detectLanguageMatch(nextAnswer, lang);
+      const hasSourceQuote = Boolean(existing.source_quote && String(existing.source_quote).trim().length > 0);
+      const targetDomain = extractDomain(existing.website_url || '');
+      const langMeta = resolveLanguageMeta(lang, `${nextQuestion} ${nextAnswer}`);
+
+      if (!qLangCheck.ok || !aLangCheck.ok) {
+        nextValidated = 0;
+        nextGroundingStatus = hasSourceQuote ? 'edited_unverified' : 'unverified_draft';
+        nextValidationNote = `Edit failed ${langMeta.label} language check (${!qLangCheck.ok ? qLangCheck.reason : aLangCheck.reason}). Fix language before publishing.`;
+      } else if (!hasSourceQuote) {
+        nextValidated = 0;
+        nextGroundingStatus = 'unverified_draft';
+        nextValidationNote = 'Edited Q&A lacks a verified source passage quote from the website — re-generate from live crawl to verify.';
+      } else {
+        const aiCheck = await verifyQaPairWithAi({
+          url: existing.website_url,
+          companyName: targetDomain || 'Brand',
+          question: nextQuestion,
+          answer: nextAnswer,
+          sourceUrl: existing.source_url || existing.website_url,
+          sourceQuote: existing.source_quote
+        });
+
+        if (!aiCheck) {
+          nextValidated = 0;
+          nextGroundingStatus = 'edited_unverified';
+          nextValidationNote = 'Edited content saved, but live AI re-verification against the source quote was unavailable. Re-verify before exporting to AI Web Builder.';
+        } else {
+          const unsupported = Array.isArray(aiCheck.unsupported_claims)
+            ? aiCheck.unsupported_claims.map(c => String(c || '').trim()).filter(Boolean)
+            : [];
+          const aiApproved = Boolean(aiCheck.is_valid && unsupported.length === 0 && aiCheck.domain_match !== false && aiCheck.company_match !== false);
+
+          const auditClassification = classifyQaItem({
+            ...existing,
+            question: nextQuestion,
+            answer: nextAnswer,
+            category: nextCategory,
+            validated: aiApproved ? 1 : 0,
+            grounding_status: existing.grounding_status === 'search_cited' ? 'search_cited' : 'site_grounded'
+          });
+
+          if (aiApproved && auditClassification.editorialApproval === 'ready') {
+            nextValidated = 1;
+            nextGroundingStatus = existing.grounding_status === 'search_cited' ? 'search_cited' : 'site_grounded';
+            nextValidationNote = `Re-verified against source passage after edit. ${aiCheck.reasoning || ''}`.trim();
+          } else {
+            nextValidated = 0;
+            nextGroundingStatus = 'edited_unverified';
+            const issueText = auditClassification.issues.length > 0
+              ? auditClassification.issues.map(i => i.message).join('; ')
+              : (unsupported.length > 0 ? `Unsupported claim(s): ${unsupported.join(', ')}` : (aiCheck.reasoning || 'Failed source-grounding verification after edit.'));
+            nextValidationNote = `Edit requires verification: ${issueText}`;
+          }
+        }
+      }
+    }
+
     await dbRun(
-      'UPDATE qa_pairs SET question = ?, answer = ?, category = ?, keywords = ? WHERE id = ? AND user_id = ?',
-      [nextQuestion, nextAnswer, nextCategory, nextKeywords, req.params.id, req.user.id]
+      'UPDATE qa_pairs SET question = ?, answer = ?, category = ?, keywords = ?, validated = ?, validation_note = ?, grounding_status = ? WHERE id = ? AND user_id = ?',
+      [nextQuestion, finalAnswer, nextCategory, nextKeywords, nextValidated, nextValidationNote, nextGroundingStatus, req.params.id, req.user.id]
     );
     const updated = await dbGet('SELECT * FROM qa_pairs WHERE id = ? AND user_id = ?', [req.params.id, req.user.id]);
     res.json({
       ...updated,
       validated: updated.validated === 1,
+      validation_note: updated.validation_note || 'Pending verification',
+      grounding_status: updated.grounding_status || (updated.validated === 1 ? 'site_grounded' : 'pending'),
       keywords: safeJsonParse(updated.keywords, []),
       referral_check: safeJsonParse(updated.referral_check, null)
     });

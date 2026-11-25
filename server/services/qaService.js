@@ -2,7 +2,7 @@ import { generateGeminiQA } from './geminiService.js';
 import { generateOpenAIQA } from './openaiService.js';
 import { generateClaudeQA, CLAUDE_FALLBACK_MODELS } from './claudeService.js';
 import { formatAiError } from './aiClients.js';
-import { detectLanguageMatch } from '../utils/qaAuditAnalyzer.js';
+import { detectLanguageMatch, resolveLanguageMeta } from '../utils/qaAuditAnalyzer.js';
 
 const SKIP_BOILERPLATE_RE = /(?:skip to (?:main |primary )?content|skip navigation|cookie policy|accept all cookies|דלג לתוכן|מדיניות עוגיות)/i;
 
@@ -214,9 +214,19 @@ function findPassageForQuestion(targetQ, evidencePassages, usedIndices) {
   return null;
 }
 
+function inferPassageLanguageKey(text, requestedLanguage = 'english') {
+  if (matchesRequestedScript(text, requestedLanguage)) return requestedLanguage;
+  const candidates = ['hebrew', 'arabic', 'japanese', 'mandarin', 'korean', 'russian', 'greek', 'hindi', 'thai', 'english'];
+  for (const cand of candidates) {
+    if (detectLanguageMatch(text, cand).ok) return cand;
+  }
+  return requestedLanguage || 'english';
+}
+
 function buildExtractiveDrafts({ url, companyName, count, language, evidencePassages, targetQuestions = [] }) {
   if (!evidencePassages.length) return [];
-  const isHebrew = /^(?:he|hebrew|עברית)$/i.test(String(language || '').trim());
+  const langMeta = resolveLanguageMeta(language);
+  const isHebrew = langMeta.key === 'hebrew';
   const brand = companyName || url;
   const drafts = [];
   const usedIndices = new Set();
@@ -247,7 +257,7 @@ function buildExtractiveDrafts({ url, companyName, count, language, evidencePass
       category: 'Custom Query Draft (Unverified)',
       search_intent: 'informational',
       keywords: tokenizeKeywords(`${tq} ${p.text}`).slice(0, 4).join(', ') || brand,
-      language: matchesRequestedScript(p.text, language) ? (language || 'english') : (detectLanguageMatch(p.text, 'hebrew').ok ? 'hebrew' : 'english'),
+      language: inferPassageLanguageKey(p.text, language),
       requested_language: language || 'english',
       language_generation_failed: !matchesRequestedScript(p.text, language),
       ai_provider: p.sourceType === 'search' ? 'search_extractive_draft' : 'extractive_dom_draft',
@@ -288,7 +298,7 @@ function buildExtractiveDrafts({ url, companyName, count, language, evidencePass
       category: p.sourceType === 'search' ? 'Search Citation Draft' : 'Site Evidence Draft',
       search_intent: 'informational',
       keywords: tokenizeKeywords(p.text).slice(0, 4).join(', ') || brand,
-      language: matchesRequestedScript(p.text, language) ? (language || 'english') : (detectLanguageMatch(p.text, 'hebrew').ok ? 'hebrew' : 'english'),
+      language: inferPassageLanguageKey(p.text, language),
       requested_language: language || 'english',
       language_generation_failed: !matchesRequestedScript(p.text, language),
       ai_provider: p.sourceType === 'search' ? 'search_extractive_draft' : 'extractive_dom_draft',

@@ -1,4 +1,10 @@
 import { appendDownloadTimestamp } from './pdfEngine.js';
+import {
+  classifyQaBatch,
+  buildAndValidateFaqJsonLd,
+  resolveLanguageMeta,
+  normalizeLanguageKey,
+} from './qaAuditAnalyzer.js';
 
 export function extractCleanHost(rawUrl) {
   const s = String(rawUrl || '').trim();
@@ -187,4 +193,597 @@ export function downloadLlmsTxt(report, fallbackUrl = '') {
   const slug = toSafeSlug(extractCleanHost(rawCanonical));
   const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
   return triggerBlobDownload(blob, appendDownloadTimestamp(`${slug}-llms.txt`));
+}
+
+/**
+ * Extracts and validates embedded JSON-LD blocks, HTML blocks, CSS blocks, and robots.txt rules
+ * from a verified code snippet so the receiving AI web builder gets both the unified snippet
+ * and pre-validated, syntax-checked artifacts.
+ */
+function parseAndValidateCodeArtifacts(rawCode = '') {
+  const code = String(rawCode || '').trim();
+  const jsonLdBlocks = [];
+  const jsonLdValidation = [];
+
+  const scriptRegex = /<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  let match;
+  while ((match = scriptRegex.exec(code)) !== null) {
+    const inner = String(match[1] || '').trim();
+    if (!inner) continue;
+    try {
+      const parsed = JSON.parse(inner);
+      jsonLdBlocks.push(parsed);
+      jsonLdValidation.push({ valid: true, schema_type: parsed['@type'] || (Array.isArray(parsed['@graph']) ? '@graph' : 'Schema') });
+    } catch (err) {
+      jsonLdValidation.push({ valid: false, error: err?.message || 'Invalid JSON-LD syntax' });
+    }
+  }
+
+  // Also check if the entire code block itself is pure JSON
+  if (jsonLdBlocks.length === 0 && (code.startsWith('{') || code.startsWith('['))) {
+    try {
+      const parsed = JSON.parse(code);
+      jsonLdBlocks.push(parsed);
+      jsonLdValidation.push({ valid: true, schema_type: parsed['@type'] || (Array.isArray(parsed['@graph']) ? '@graph' : 'JSON') });
+    } catch {
+      // Not pure JSON
+    }
+  }
+
+  const hasRobotsDirectives = /User-agent:\s*(?:GPTBot|OAI-SearchBot|ClaudeBot|PerplexityBot|Google-Extended|\*)/i.test(code);
+  const hasHtmlMarkup = /<(?:section|aside|nav|header|main|article|footer|table|h1|h2|h3|p|img|ul|ol|div)\b/i.test(code);
+  const hasCssRules = /<style\b|content-visibility\s*:/i.test(code);
+
+  const targetLocations = [];
+  if (jsonLdBlocks.length > 0 || /<link[^>]+rel=["']canonical["']|<script[^>]+defer/i.test(code)) {
+    targetLocations.push('HTML <head> (JSON-LD structured data / head tags)');
+  }
+  if (hasHtmlMarkup) {
+    targetLocations.push('Primary Page HTML <body> (Semantic HTML5 content / direct answer / navigation block)');
+  }
+  if (hasCssRules) {
+    targetLocations.push('Global or Component Stylesheet (CSS layout & rendering containment)');
+  }
+  if (hasRobotsDirectives) {
+    targetLocations.push('Public /robots.txt file at domain root');
+  }
+
+  return {
+    syntax_verified: jsonLdValidation.every((v) => v.valid),
+    target_injection_locations: targetLocations.length > 0 ? targetLocations : ['Primary Page Template'],
+    validated_json_ld_objects: jsonLdBlocks,
+    contains_semantic_html: hasHtmlMarkup,
+    contains_css_rules: hasCssRules,
+    contains_robots_txt_rules: hasRobotsDirectives,
+  };
+}
+
+/**
+ * Builds a strict, deterministic, no-fault JSON specification for a single verified Google Ranking
+ * or GEO Journey audit parameter so the user can upload/send it directly to their AI Web Builder agent.
+ */
+export function buildAiWebBuilderSpec({
+  report,
+  url = '',
+  parameter,
+  solution = null,
+}) {
+  if (!report || !parameter) {
+    throw new Error('Verified audit report and parameter data are required.');
+  }
+  if (report.crawl_blocked || report.crawl_status === 'blocked' || report.crawl_insufficient || report.crawl_status === 'insufficient_data') {
+    throw new Error('Cannot export AI Web Builder instructions for an unverified or crawl-blocked page.');
+  }
+  if (parameter.measured === false || parameter.score === null || parameter.score === undefined) {
+    throw new Error(`Parameter "${parameter.fullName || parameter.name}" was not measured in this audit and is excluded by the No-Fault verification gate.`);
+  }
+
+  const signals = report.meta?.live_signals || {};
+  const aio = signals.aio_signals || {};
+  const eg = signals.entity_grounding || {};
+  const headings = signals.headings || {};
+  const landmarks = signals.landmarks || {};
+  const images = signals.images || {};
+  const detectedSchemas = Array.isArray(signals.schemas) ? signals.schemas : [];
+
+  const rawCanonical =
+    report.meta?.canonical_url ||
+    report.meta?.run_provenance?.final_url ||
+    report.website_url ||
+    url ||
+    '';
+  const cleanHost = extractCleanHost(rawCanonical || url);
+  const canonicalUrl = /^https?:\/\//i.test(rawCanonical)
+    ? rawCanonical
+    : (rawCanonical ? `https://${rawCanonical}` : `https://${cleanHost}`);
+  const companyName = report.company_name || report.meta?.company_name || cleanHost;
+
+  const paramId = parameter.id || parameter.paramId || 'verified_parameter';
+  const paramName = parameter.fullName || parameter.parameterName || parameter.name || 'Verified Google Ranking Audit Item';
+  const remedyTitle = solution?.title || parameter.remedy_title || parameter.title || `${paramName} — Verified Implementation`;
+
+  const primaryCodePayload = String(solution?.code_content || parameter.example_snippet || '').trim();
+  const blueprintExampleSnippet = String(parameter.example_snippet || '').trim();
+  if (!primaryCodePayload) {
+    throw new Error(`No verified code payload available for "${paramName}".`);
+  }
+
+  const parsedArtifacts = parseAndValidateCodeArtifacts(primaryCodePayload);
+  const isTemplateDraft = Boolean(
+    solution?.is_template_draft ||
+    parameter?.is_template_draft ||
+    parameter?.solution?.is_template_draft ||
+    paramId === 'information_gain' ||
+    /\[Insert your verified|DRAFT TEMPLATE:/i.test(primaryCodePayload)
+  );
+
+  const stepsList = Array.isArray(parameter.implementation_steps) && parameter.implementation_steps.length > 0
+    ? parameter.implementation_steps.filter(Boolean)
+    : [];
+
+  const placementInstructions = String(
+    solution?.placement_instructions ||
+    stepsList.join('\n') ||
+    parameter.recommendation ||
+    ''
+  ).trim();
+
+  const referenceLinks = (
+    Array.isArray(solution?.reference_links) && solution.reference_links.length > 0
+      ? solution.reference_links
+      : (Array.isArray(parameter.reference_links) ? parameter.reference_links : [])
+  ).filter((r) => r && r.url);
+
+  const postChecks = [
+    `Verify that changes apply ONLY to the scope of "${paramName}" (${remedyTitle}) on ${canonicalUrl}.`,
+    detectedSchemas.length > 0
+      ? `Confirm existing live JSON-LD schemas detected during audit (${detectedSchemas.join(', ')}) remain intact and are not deleted or duplicated with conflicting @id values.`
+      : `Confirm any newly added <script type="application/ld+json"> block in <head> parses as valid JSON with zero syntax errors.`,
+    `Confirm the brand name "${companyName}" and canonical URL "${canonicalUrl}" match exactly without placeholder domains.`,
+    isTemplateDraft
+      ? `HUMAN CONFIRMATION REQUIRED: Because this item includes first-party operational benchmarks, confirm any bracketed metric or source attribution with the website owner before publishing to production.`
+      : `Confirm all rendered HTML elements maintain existing visual styling, responsive layout, and zero Cumulative Layout Shift (CLS).`,
+  ];
+
+  const promptForAgent = [
+    `You are an AI Web Builder / Coding Agent updating the website for "${companyName}" (${canonicalUrl}).`,
+    `Execute ONLY the verified GEO / Google Ranking remediation specified in this file for: "${paramName}" — "${remedyTitle}".`,
+    `STRICT NO-FAULT RULES:`,
+    `1. Do NOT invent or hallucinate facts, metrics, URLs, or schema properties outside this specification.`,
+    `2. Preserve all existing functionality, routing, styles, and existing JSON-LD schemas (${detectedSchemas.length > 0 ? detectedSchemas.join(', ') : 'none detected in initial HTML'}).`,
+    `3. Follow the exact step_by_step_instructions and apply the verified_code_payload in the specified target locations.`,
+    isTemplateDraft
+      ? `4. NOTE: This payload contains a first-party benchmark template. Ask the user to confirm their real internal metrics before replacing any draft benchmark numbers.`
+      : `4. Validate HTML/JSON-LD syntax and verify all items in post_implementation_verification_checklist before finishing.`
+  ].join('\n');
+
+  return {
+    schema_version: '1.0.0',
+    specification_type: 'ENOMAI_NO_FAULT_AI_WEB_BUILDER_TASK',
+    generated_at: new Date().toISOString(),
+    no_fault_verification_gate: {
+      verification_status: isTemplateDraft
+        ? 'VERIFIED_STRUCTURE_REQUIRES_USER_METRIC_CONFIRMATION'
+        : 'VERIFIED_AND_VALIDATED_READY_TO_APPLY',
+      audit_measured: true,
+      code_syntax_verified: parsedArtifacts.syntax_verified,
+      requires_user_metric_confirmation: isTemplateDraft,
+      strict_execution_policy: 'APPLY_EXACT_VERIFIED_REMEDY_ONLY_NO_UNRELATED_EDITS',
+    },
+    quick_paste_agent_prompt: promptForAgent,
+    target_website_context: {
+      company_name: companyName,
+      domain: cleanHost,
+      canonical_url: canonicalUrl,
+      organization_schema_type: eg.organization_type || 'Organization',
+      verified_wikidata_qid_url: (eg.wikidata_url && eg.wikidata_status !== 'unconfirmed') ? eg.wikidata_url : null,
+      verified_same_as_profiles: Array.isArray(eg.same_as_links) ? eg.same_as_links : [],
+      verified_knows_about_topics: Array.isArray(eg.knows_about) ? eg.knows_about : [],
+    },
+    live_dom_preconditions: {
+      render_architecture: aio.is_spa ? 'client_rendered_spa_detected' : 'server_or_static_html',
+      verified_signal_summary: parameter.verified_signals || null,
+      existing_json_ld_schemas_in_head: detectedSchemas,
+      headings_detected_in_initial_html: {
+        h1: Number(headings.h1) || 0,
+        h2: Number(headings.h2) || 0,
+        h3: Number(headings.h3) || 0,
+      },
+      semantic_landmarks_detected: {
+        header: Boolean(landmarks.header),
+        nav: Boolean(landmarks.nav),
+        main: Boolean(landmarks.main),
+        article: Boolean(landmarks.article),
+        footer: Boolean(landmarks.footer),
+      },
+      extractable_structures_detected: {
+        html_tables: Number(aio.tables) || 0,
+        ordered_lists: Number(aio.ordered_lists) || 0,
+        unordered_lists: Number(aio.unordered_lists) || 0,
+        static_internal_links: Number(aio.internal_links) || 0,
+        images_with_alt: Number(images.with_alt) || 0,
+        images_missing_alt: Number(images.without_alt) || 0,
+      },
+    },
+    audit_item_diagnosis: {
+      parameter_id: paramId,
+      parameter_name: paramName,
+      verified_consensus_score: parameter.score,
+      score_scale: 10,
+      engine_scores: parameter.engine_scores || null,
+      trust_badge: parameter.scoring_insight?.trustBadge || 'Verified Live DOM Audit',
+      live_dom_diagnosis: parameter.explanation || null,
+      score_meaning: parameter.scoring_insight?.meaning || null,
+      score_calculation: parameter.scoring_insight?.calculation || null,
+      verification_validity: parameter.scoring_insight?.validity || null,
+    },
+    strict_agent_directives: {
+      primary_objective: parameter.recommendation || remedyTitle,
+      must_do: [
+        `Execute only the remedy "${remedyTitle}" for ${canonicalUrl}.`,
+        `Follow each step in remediation_execution_plan.step_by_step_instructions in exact order.`,
+        `Use the exact entity identifiers ("${companyName}", "${canonicalUrl}") and verified code in remediation_execution_plan.verified_code_payload.`,
+        ...(aio.is_spa
+          ? [`Because a client-rendered SPA shell was detected on ${cleanHost}, ensure JSON-LD schemas and critical crawlable HTML blocks are present in the initial server HTML / index.html or SSR output so non-JS AI crawlers can read them.`]
+          : []),
+      ],
+      must_not_do: [
+        'Do NOT modify unrelated pages, components, navigation routes, or visual theme styles.',
+        'Do NOT remove or overwrite existing valid JSON-LD schemas already present in <head>.',
+        'Do NOT invent unverified statistics, fake customer reviews, or placeholder URLs.',
+      ],
+    },
+    remediation_execution_plan: {
+      remedy_title: remedyTitle,
+      solution_strategy: solution?.description || parameter.explanation || null,
+      target_injection_locations: parsedArtifacts.target_injection_locations,
+      step_by_step_instructions: stepsList,
+      deployment_placement_instructions: placementInstructions,
+      verified_code_payload: primaryCodePayload,
+      reference_blueprint_snippet:
+        blueprintExampleSnippet && blueprintExampleSnippet !== primaryCodePayload
+          ? blueprintExampleSnippet
+          : undefined,
+      parsed_code_artifacts: {
+        validated_json_ld_objects: parsedArtifacts.validated_json_ld_objects,
+        contains_semantic_html: parsedArtifacts.contains_semantic_html,
+        contains_css_rules: parsedArtifacts.contains_css_rules,
+        contains_robots_txt_rules: parsedArtifacts.contains_robots_txt_rules,
+      },
+      official_standards_references: referenceLinks,
+    },
+    post_implementation_verification_checklist: postChecks,
+  };
+}
+
+export function downloadAiWebBuilderSpec({
+  report,
+  url = '',
+  parameter,
+  solution = null,
+}) {
+  const spec = buildAiWebBuilderSpec({ report, url, parameter, solution });
+  const domainSlug = toSafeSlug(spec.target_website_context?.domain || extractCleanHost(url));
+  const paramSlug = toSafeSlug(spec.audit_item_diagnosis?.parameter_id || spec.audit_item_diagnosis?.parameter_name || 'remedy');
+  const filename = appendDownloadTimestamp(`${domainSlug}_ai_web_builder_${paramSlug}.json`);
+  const blob = new Blob([JSON.stringify(spec, null, 2)], { type: 'application/json;charset=utf-8' });
+  triggerBlobDownload(blob, filename);
+  return { spec, filename };
+}
+
+function escapeHtmlText(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function buildVisibleFaqHtml({ companyName, canonicalUrl, languageMeta, items, layout = 'accordion' }) {
+  const bcp47 = escapeHtmlText(languageMeta.bcp47 || 'en');
+  const dir = languageMeta.dir === 'rtl' ? 'rtl' : 'ltr';
+  const headingText = languageMeta.key === 'hebrew'
+    ? `שאלות ותשובות נפוצות — ${companyName}`
+    : (languageMeta.key === 'arabic'
+        ? `الأسئلة الشائعة — ${companyName}`
+        : `Frequently Asked Questions — ${companyName}`);
+
+  const itemBlocks = items.map((item) => {
+    const qEsc = escapeHtmlText(String(item.question || '').trim());
+    const aEsc = escapeHtmlText(String(item.answer || '').trim());
+    if (layout === 'article') {
+      return [
+        `  <article class="enomai-faq-item">`,
+        `    <h3>${qEsc}</h3>`,
+        `    <p>${aEsc}</p>`,
+        `  </article>`,
+      ].join('\n');
+    }
+    return [
+      `  <details class="enomai-faq-item">`,
+      `    <summary><h3>${qEsc}</h3></summary>`,
+      `    <p>${aEsc}</p>`,
+      `  </details>`,
+    ].join('\n');
+  }).join('\n');
+
+  return [
+    `<!-- Verified Visible FAQ Section for ${canonicalUrl} (${languageMeta.label} | ${bcp47} | dir="${dir}") -->`,
+    `<!-- Google Structured Data Policy: Render this exact visible Q&A content on the same URL as the matching FAQPage JSON-LD -->`,
+    `<section class="enomai-verified-faq" lang="${bcp47}" dir="${dir}" aria-label="${escapeHtmlText(headingText)}">`,
+    `  <h2>${escapeHtmlText(headingText)}</h2>`,
+    itemBlocks,
+    `</section>`,
+  ].join('\n');
+}
+
+function buildLlmsFaqAppendix({ canonicalUrl, languageMeta, items }) {
+  const lines = [
+    `## Verified Frequently Asked Questions (${languageMeta.label} · ${languageMeta.bcp47})`,
+    '',
+  ];
+  for (const item of items) {
+    lines.push(`### ${String(item.question || '').trim()}`);
+    lines.push(String(item.answer || '').trim());
+    if (item.source_url || canonicalUrl) {
+      lines.push(`- Verified Source: ${item.source_url || canonicalUrl}`);
+    }
+    lines.push('');
+  }
+  return lines.join('\n').trim();
+}
+
+/**
+ * Builds a strict, deterministic, no-fault AI Web Builder JSON specification for the GEO Q&A Workspace.
+ * Only items passing 100% of classifyQaBatch gates (AI-validated, verbatim source-grounded,
+ * language-verified, zero edit/legal flags, and deduplicated per intent+language) are included.
+ */
+export function buildQaAiWebBuilderSpec({
+  qas = [],
+  allWorkspaceQas = null,
+  url = '',
+  companyName = '',
+  siteMeta = null,
+  selectedLanguage = 'all',
+  targetQaId = null,
+  htmlLayout = 'accordion',
+  includeLlmsAppendix = true,
+}) {
+  const fullPool = Array.isArray(allWorkspaceQas) && allWorkspaceQas.length > 0
+    ? allWorkspaceQas
+    : (Array.isArray(qas) ? qas : []);
+
+  if (fullPool.length === 0) {
+    throw new Error('No Q&A pairs available to package for your AI Web Builder.');
+  }
+
+  // Run full batch classification so cross-item duplicate intents are caught consistently
+  const classifiedBatch = classifyQaBatch(fullPool);
+
+  // Determine the targeted subset (all workspace items, single language, or single card)
+  const targetLangKey = selectedLanguage && selectedLanguage !== 'all'
+    ? normalizeLanguageKey(selectedLanguage)
+    : null;
+
+  let scopedItems = classifiedBatch;
+  if (targetQaId !== null && targetQaId !== undefined) {
+    scopedItems = classifiedBatch.filter((item) => item.id === targetQaId);
+    if (scopedItems.length === 0) {
+      // Fallback if caller passed an un-indexed single item directly
+      scopedItems = classifyQaBatch(Array.isArray(qas) ? qas : []);
+    }
+  } else if (targetLangKey) {
+    scopedItems = classifiedBatch.filter((item) => {
+      const itemLangKey = item.languageMeta?.key || normalizeLanguageKey(item.language || 'english');
+      return itemLangKey === targetLangKey;
+    });
+  }
+
+  const verifiedReadyItems = [];
+  const excludedItems = [];
+
+  for (const item of scopedItems) {
+    const hasQ = Boolean(String(item.question || '').trim());
+    const hasA = Boolean(String(item.answer || '').trim());
+    const hasQuote = Boolean(String(item.source_quote || '').trim());
+    const isPublishReady = item.editorialApproval === 'ready' && item.languageOk && hasQ && hasA && hasQuote;
+
+    if (isPublishReady) {
+      verifiedReadyItems.push(item);
+    } else {
+      const reasons = (item.issues || []).map((iss) => `[${iss.code}] ${iss.message}`);
+      if (!hasQuote && !reasons.some((r) => r.includes('UNGROUNDED_DRAFT'))) {
+        reasons.push('[MISSING_SOURCE_QUOTE] No verbatim website passage quote attached.');
+      }
+      excludedItems.push({
+        id: item.id ?? null,
+        question: String(item.question || '').slice(0, 140),
+        language: item.languageMeta?.label || item.language || 'unknown',
+        status: item.statusChip || 'EXCLUDED',
+        reasons: reasons.length > 0 ? reasons : ['Did not pass strict No-Fault verification gate'],
+        do_not_publish: true,
+      });
+    }
+  }
+
+  if (verifiedReadyItems.length === 0) {
+    const scopeLabel = targetQaId !== null ? 'this Q&A item' : (targetLangKey ? `language "${selectedLanguage}"` : 'the current workspace');
+    throw new Error(
+      `No-Fault Gate Blocked Export: 0 Q&A pairs in ${scopeLabel} passed all verification checks (AI-validated, verbatim source-grounded, language-verified, and free of Brand/Legal edit flags).`
+    );
+  }
+
+  const firstSiteUrl = verifiedReadyItems.find((i) => i.website_url)?.website_url || verifiedReadyItems[0]?.source_url || '';
+  const rawCanonical = siteMeta?.canonical_url || url || firstSiteUrl || '';
+  const cleanHost = extractCleanHost(rawCanonical || url || firstSiteUrl);
+  const canonicalUrl = /^https?:\/\//i.test(rawCanonical)
+    ? rawCanonical.replace(/\/+$/, '')
+    : (cleanHost ? `https://${cleanHost}` : 'https://website.com');
+  const resolvedBrand = String(
+    companyName ||
+    siteMeta?.company_name ||
+    cleanHost
+  ).trim();
+
+  const detectedSchemas = Array.isArray(siteMeta?.live_signals?.schemas)
+    ? siteMeta.live_signals.schemas
+    : [];
+  const existingFaqDetected = detectedSchemas.some((s) => String(s).toLowerCase().includes('faq'));
+
+  // Partition verified items by canonical language so multi-language sites never mix locales on one URL
+  const groupsByLang = new Map();
+  for (const item of verifiedReadyItems) {
+    const meta = item.languageMeta || resolveLanguageMeta(item.language, `${item.question} ${item.answer}`);
+    if (!groupsByLang.has(meta.key)) {
+      groupsByLang.set(meta.key, { meta, items: [] });
+    }
+    groupsByLang.get(meta.key).items.push(item);
+  }
+
+  const languagePackages = [];
+  for (const { meta, items } of groupsByLang.values()) {
+    const schemaCheck = buildAndValidateFaqJsonLd(items, { inLanguage: meta.bcp47 });
+    if (!schemaCheck.valid) {
+      throw new Error(`FAQPage JSON-LD validation failed for ${meta.label}: ${schemaCheck.error || 'Syntax error'}`);
+    }
+
+    const visibleFaqHtml = buildVisibleFaqHtml({
+      companyName: resolvedBrand,
+      canonicalUrl,
+      languageMeta: meta,
+      items,
+      layout: htmlLayout === 'article' ? 'article' : 'accordion',
+    });
+
+    const scriptTag = `<script type="application/ld+json">\n${schemaCheck.jsonString}\n</script>`;
+    const llmsAppendix = includeLlmsAppendix
+      ? buildLlmsFaqAppendix({ canonicalUrl, languageMeta: meta, items })
+      : undefined;
+
+    languagePackages.push({
+      language_key: meta.key,
+      language_label: meta.label,
+      bcp47_lang: meta.bcp47,
+      text_direction: meta.dir,
+      verified_item_count: items.length,
+      recommended_route_guidance: groupsByLang.size > 1
+        ? `Deploy ONLY on the ${meta.label} (${meta.bcp47}) version/route of ${cleanHost} (confirm the exact localized URL/route in the project before writing).`
+        : `Deploy on the verified ${meta.label} (${meta.bcp47}) FAQ or primary landing page of ${cleanHost}.`,
+      verified_qa_items: items.map((it) => ({
+        id: it.id ?? null,
+        question: String(it.question).trim(),
+        answer: String(it.answer).trim(),
+        category: it.category || 'general',
+        journey_stage: it.journeyStage || 'Discover & Trust',
+        search_intent: it.search_intent || 'informational',
+        keywords: Array.isArray(it.keywords) ? it.keywords : [],
+        bcp47_lang: meta.bcp47,
+        text_direction: meta.dir,
+        grounding_status: it.grounding_status || 'site_grounded',
+        source_url: it.source_url || canonicalUrl,
+        source_quote: String(it.source_quote).trim(),
+        validation_note: it.validation_note || 'Verified against retrieved source passage',
+      })),
+      visible_faq_html: visibleFaqHtml,
+      faq_json_ld_object: schemaCheck.schemaObject,
+      faq_json_ld_script_tag: scriptTag,
+      ...(llmsAppendix ? { llms_txt_faq_section: llmsAppendix } : {}),
+    });
+  }
+
+  const languageSummary = languagePackages.map((lp) => `${lp.language_label} (${lp.bcp47_lang}, ${lp.text_direction.toUpperCase()}: ${lp.verified_item_count})`).join(', ');
+  const promptForAgent = [
+    `You are an AI Web Builder / Coding Agent updating the website for "${resolvedBrand}" (${canonicalUrl}).`,
+    `Execute ONLY the verified Q&A additions defined in "language_packages" [${languageSummary}].`,
+    `STRICT NO-FAULT RULES:`,
+    `1. GOOGLE VISIBLE-CONTENT PARITY: Render the exact "visible_faq_html" Q&A text visibly on the page wherever you deploy the matching "faq_json_ld_script_tag" (never inject FAQPage JSON-LD without matching visible Q&As).`,
+    `2. ZERO PARAPHRASING OR FABRICATION: Use the exact verified "question" and "answer" text. Do NOT add unverified claims or publish anything listed in "excluded_items_audit".`,
+    `3. NON-DESTRUCTIVE SCHEMA MERGE: Inspect existing <head> / page components first${existingFaqDetected ? ' (live audit detected an existing FAQPage schema)' : ''}. If FAQPage JSON-LD already exists on the target route, merge these Q&As into its "mainEntity" array (deduplicating by question) instead of adding a second FAQPage <script>.`,
+    `4. MULTI-LANGUAGE & RTL INTEGRITY: Preserve lang="..." and dir="rtl" / dir="ltr" attributes per language package and place each language only on its matching locale route.`,
+    `5. VALIDATE AFTER EDIT: Verify valid HTML, valid JSON-LD syntax, and all items in "post_implementation_verification_checklist".`,
+  ].join('\n');
+
+  return {
+    schema_version: '1.0.0',
+    specification_type: 'ENOMAI_NO_FAULT_QA_AI_WEB_BUILDER_TASK',
+    generated_at: new Date().toISOString(),
+    no_fault_verification_gate: {
+      verification_status: 'VERIFIED_AND_VALIDATED_READY_TO_APPLY',
+      export_scope: targetQaId !== null
+        ? 'SINGLE_VERIFIED_QA_ITEM'
+        : (targetLangKey ? `SINGLE_LANGUAGE_${targetLangKey.toUpperCase()}` : 'ALL_VERIFIED_LANGUAGES'),
+      verified_items_included: verifiedReadyItems.length,
+      unverified_or_flagged_items_excluded: excludedItems.length,
+      languages_included: languagePackages.map((lp) => ({
+        language: lp.language_label,
+        bcp47: lp.bcp47_lang,
+        dir: lp.text_direction,
+        count: lp.verified_item_count,
+      })),
+      all_items_ai_validated: true,
+      all_items_source_grounded: true,
+      all_items_language_verified: true,
+      all_json_ld_schemas_syntax_verified: true,
+      html_layout_format: htmlLayout === 'article' ? 'semantic_article' : 'accessible_accordion_details',
+      strict_execution_policy: 'PUBLISH_ONLY_VERIFIED_ITEMS_PAIR_VISIBLE_HTML_WITH_JSON_LD',
+    },
+    quick_paste_agent_prompt: promptForAgent,
+    target_website_context: {
+      company_name: resolvedBrand,
+      domain: cleanHost,
+      canonical_url: canonicalUrl,
+      existing_schemas_detected_in_head: detectedSchemas,
+      existing_faqpage_schema_detected: existingFaqDetected,
+      render_architecture: siteMeta?.live_signals?.aio_signals?.is_spa
+        ? 'client_rendered_spa_detected'
+        : (siteMeta ? 'server_or_static_html' : 'inspect_codebase_before_injecting'),
+    },
+    strict_agent_directives: {
+      must_do: [
+        'Render "visible_faq_html" visibly on the page AND embed "faq_json_ld_script_tag" in <head> (or page metadata) for the exact same route.',
+        'If an existing FAQPage JSON-LD block already exists on the target route, merge new Question items into its "mainEntity" array without duplicating existing questions.',
+        'Preserve exact "lang" and "dir" ("rtl" or "ltr") attributes on each language section.',
+        ...(siteMeta?.live_signals?.aio_signals?.is_spa
+          ? [`Because a client-rendered SPA was detected on ${cleanHost}, ensure the FAQPage JSON-LD (and SSR/prerender fallback HTML if used) is accessible in initial HTML/hydration output.`]
+          : []),
+        ...(includeLlmsAppendix
+          ? ['If the site has a /llms.txt file (or you are creating one), append each language package\'s "llms_txt_faq_section" cleanly.']
+          : []),
+      ],
+      must_not_do: [
+        'Do NOT publish, paraphrase, or inject any item listed in "excluded_items_audit".',
+        'Do NOT inject FAQPage JSON-LD without matching visible Q&A content on the same URL.',
+        'Do NOT mix different languages inside the same FAQPage JSON-LD block or route.',
+        'Do NOT modify unrelated styling, navigation routes, or existing Organization/WebSite schemas.',
+      ],
+    },
+    language_packages: languagePackages,
+    excluded_items_audit: {
+      excluded_count: excludedItems.length,
+      policy: 'FORBIDDEN_TO_PUBLISH_UNVERIFIED_OR_FLAGGED_ITEMS',
+      items: excludedItems,
+    },
+    post_implementation_verification_checklist: [
+      'Confirm every Question/Answer in the FAQPage JSON-LD matches visible text on the rendered page verbatim.',
+      'Confirm 0 duplicate FAQPage <script type="application/ld+json"> blocks exist on the target route.',
+      'Confirm JSON-LD parses cleanly and validates at https://search.google.com/test/rich-results or https://validator.schema.org/.',
+      'Confirm RTL sections (e.g., Hebrew, Arabic) render with dir="rtl" and LTR sections render with dir="ltr".',
+      'Confirm zero items from excluded_items_audit were added to the site.',
+    ],
+  };
+}
+
+export function downloadQaAiWebBuilderSpec(options = {}) {
+  const spec = buildQaAiWebBuilderSpec(options);
+  const domainSlug = toSafeSlug(spec.target_website_context?.domain || extractCleanHost(options.url));
+  const scopeSlug = options.targetQaId
+    ? `item_${toSafeSlug(String(options.targetQaId))}`
+    : (options.selectedLanguage && options.selectedLanguage !== 'all'
+        ? toSafeSlug(normalizeLanguageKey(options.selectedLanguage))
+        : 'all_languages');
+  const filename = appendDownloadTimestamp(`${domainSlug}_ai_web_builder_qa_${scopeSlug}.json`);
+  const blob = new Blob([JSON.stringify(spec, null, 2)], { type: 'application/json;charset=utf-8' });
+  triggerBlobDownload(blob, filename);
+  return { spec, filename };
 }

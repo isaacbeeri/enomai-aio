@@ -41,8 +41,8 @@ import { jsPDF } from 'jspdf';
 import CompanyLogo, { OrbitalAnalysisLogo, extractCleanDomain } from '../components/CompanyLogo';
 import { generateGeoJourneyPdf } from '../utils/geoJourneyPdf';
 import { buildPsiDiagnosticItems, buildEntityDiagnosticItems, cleanInternalLinkSamples, deriveBrandKnowsAbout, buildParameterScoringInsight } from '../utils/diagnosticInsights';
-import { appendDownloadTimestamp, shouldGatePdfForHebrew } from '../utils/pdfEngine';
-import { triggerBlobDownload, downloadEvidenceTrailJson, downloadLlmsTxt } from '../utils/downloadHelper';
+import { appendDownloadTimestamp } from '../utils/pdfEngine';
+import { triggerBlobDownload, downloadEvidenceTrailJson, downloadLlmsTxt, downloadAiWebBuilderSpec } from '../utils/downloadHelper';
 
 const getBase64Image = (imgUrl) => {
   return new Promise((resolve, reject) => {
@@ -178,6 +178,8 @@ export default function GEOJourney() {
     setSelectedReportDiagnostics((prev) => ({ ...prev, [itemId]: !prev[itemId] }));
   };
   const [generatingId, setGeneratingId] = useState(null);
+  const [preparingAiBuilderId, setPreparingAiBuilderId] = useState(null);
+  const [aiBuilderSpecs, setAiBuilderSpecs] = useState({});
   const [preparingSolutions, setPreparingSolutions] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [selectedParamRemedy, setSelectedParamRemedy] = useState(null);
@@ -189,10 +191,9 @@ export default function GEOJourney() {
   const inFlightRef = useRef(false);
   const lastSubmitRef = useRef(0);
   const [downloadingTech, setDownloadingTech] = useState(false);
-  const hasHebrewReport = React.useMemo(() => shouldGatePdfForHebrew(result), [result]);
 
   const handleDownloadFullReport = async () => {
-    if (!result || downloadingPdf || hasHebrewReport) return;
+    if (!result || downloadingPdf) return;
     setDownloadingPdf(true);
     try {
       await generateGeoJourneyPdf({
@@ -221,23 +222,21 @@ export default function GEOJourney() {
     if (!result || downloadingTech) return;
     setDownloadingTech(true);
     try {
-      if (!hasHebrewReport) {
-        await generateGeoJourneyPdf({
-          result,
-          url,
-          user,
-          activeBrand,
-          solutions,
-          actionItems,
-          barData,
-          internalArchData,
-          expandedFullDetails,
-          selectedParamRemedy,
-          selectedDiagnosticItems,
-          reportType: 'playbook',
-        });
-        await new Promise((r) => setTimeout(r, 500));
-      }
+      await generateGeoJourneyPdf({
+        result,
+        url,
+        user,
+        activeBrand,
+        solutions,
+        actionItems,
+        barData,
+        internalArchData,
+        expandedFullDetails,
+        selectedParamRemedy,
+        selectedDiagnosticItems,
+        reportType: 'playbook',
+      });
+      await new Promise((r) => setTimeout(r, 500));
       handleExportEvidenceTrail();
       await new Promise((r) => setTimeout(r, 500));
       handleGenerateLlmsTxt();
@@ -313,6 +312,7 @@ export default function GEOJourney() {
     setResult(null);
     setBrandNews([]);
     setSolutions({});
+    setAiBuilderSpecs({});
     setExpandedFullDetails({});
     setActiveBalloonId(null);
     setSelectedReportDiagnostics({});
@@ -487,35 +487,166 @@ export default function GEOJourney() {
     });
   };
 
+  const resolveExistingSolution = (target, indexHint = null) => {
+    if (!target) return null;
+    const rawParamId = target.paramId || target.id || '';
+    const cleanParamId = String(rawParamId).replace(/^(?:selected-param-|aio-param-|aio-top-)/, '');
+    const candidateKeys = [
+      indexHint,
+      target.id,
+      cleanParamId ? `selected-param-${cleanParamId}` : null,
+      cleanParamId ? `aio-param-${cleanParamId}` : null,
+      cleanParamId ? `aio-top-${cleanParamId}` : null,
+      target.name ? `selected-param-${target.name}` : null,
+    ].filter((k) => k !== null && k !== undefined && k !== '');
+
+    for (const k of candidateKeys) {
+      if (solutions[k] && solutions[k].code_content) {
+        return solutions[k];
+      }
+    }
+    return null;
+  };
+
+  const requestVerifiedSolutionData = async (item, index) => {
+    const itemKey = (item && item.id) ? item.id : index;
+    const rawParamId = item?.paramId || item?.id || '';
+    const cleanParamId = String(rawParamId).replace(/^(?:selected-param-|aio-param-|aio-top-)/, '');
+    const paramKey = cleanParamId ? `aio-param-${cleanParamId}` : itemKey;
+    const selectedKey = cleanParamId ? `selected-param-${cleanParamId}` : itemKey;
+    setExpandedFullDetails(prev => ({ ...prev, [itemKey]: true, [paramKey]: true, [selectedKey]: true, [index]: true }));
+
+    const token = localStorage.getItem('geo_token');
+    const actionText = typeof item === 'string'
+      ? item
+      : (item.action || `${item.fullName || item.parameterName || item.name || 'Audit Item'}: ${item.recommendation || item.remedy_title || item.title || ''}`);
+    const res = await fetch('/api/journey/generate-solution', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+      body: JSON.stringify({ 
+        actionItem: actionText, 
+        url: result.meta?.canonical_url || result.meta?.company_url || url, 
+        companyName: result.company_name || result.meta?.company_name || 'Brand',
+        canonicalUrl: result.meta?.canonical_url || result.meta?.company_url || url,
+        logoUrl: logoUrl || result.meta?.logo_url || activeBrand?.logo_url || '',
+        entityGrounding: result.meta?.live_signals?.entity_grounding,
+        detectedEntities: result.meta?.live_signals?.detected_entities
+      })
+    });
+    const data = await safeParseJson(res);
+    if (!res.ok) throw new Error(data.error || 'Failed to generate solution');
+    setSolutions(prev => ({
+      ...prev,
+      [itemKey]: data,
+      [paramKey]: data,
+      [selectedKey]: data,
+      [index]: data
+    }));
+    return data;
+  };
+
   const handleGenerateSolution = async (item, index) => {
     const itemKey = (item && item.id) ? item.id : index;
-    const paramKey = item?.paramId ? `aio-param-${item.paramId}` : itemKey;
-    setExpandedFullDetails(prev => ({ ...prev, [itemKey]: true, [paramKey]: true, [index]: true }));
     setGeneratingId(itemKey);
     try {
-      const token = localStorage.getItem('geo_token');
-      const actionText = typeof item === 'string' ? item : (item.action || item.recommendation || item.title || '');
-      const res = await fetch('/api/journey/generate-solution', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-        body: JSON.stringify({ 
-          actionItem: actionText, 
-          url: result.meta?.canonical_url || result.meta?.company_url || url, 
-          companyName: result.company_name || result.meta?.company_name || 'Brand',
-          canonicalUrl: result.meta?.canonical_url || result.meta?.company_url || url,
-          logoUrl: logoUrl || result.meta?.logo_url || activeBrand?.logo_url || '',
-          entityGrounding: result.meta?.live_signals?.entity_grounding,
-          detectedEntities: result.meta?.live_signals?.detected_entities
-        })
-      });
-      const data = await safeParseJson(res);
-      if (!res.ok) throw new Error(data.error || 'Failed to generate solution');
-      setSolutions(prev => ({ ...prev, [itemKey]: data, [index]: data }));
+      await requestVerifiedSolutionData(item, index);
     } catch (err) {
       console.error(err);
       alert(err.message);
     } finally {
       setGeneratingId(null);
+    }
+  };
+
+  const handleReadyForAiWebBuilder = async (paramOrItem, indexHint = null) => {
+    if (!result || !paramOrItem) return;
+    if (paramOrItem.measured === false || paramOrItem.score === null || paramOrItem.score === undefined) {
+      alert('No-Fault Protection: This parameter was not measured in the live audit and cannot be exported for automated website edits.');
+      return;
+    }
+
+    const rawParamId = paramOrItem.paramId || paramOrItem.id || indexHint || 'param';
+    const cleanParamId = String(rawParamId).replace(/^(?:selected-param-|aio-param-|aio-top-)/, '');
+    const builderKey = cleanParamId || String(indexHint || 'param');
+
+    setPreparingAiBuilderId(builderKey);
+    try {
+      // 1. Check if verified code solution already exists; if not, generate & validate it automatically
+      let verifiedSolution = resolveExistingSolution(paramOrItem, indexHint);
+      if (!verifiedSolution) {
+        try {
+          verifiedSolution = await requestVerifiedSolutionData(
+            {
+              ...paramOrItem,
+              id: `selected-param-${cleanParamId}`,
+              paramId: cleanParamId,
+              action: paramOrItem.action || `${paramOrItem.fullName || paramOrItem.parameterName || paramOrItem.name}: ${paramOrItem.recommendation}`
+            },
+            indexHint || `selected-param-${cleanParamId}`
+          );
+        } catch (genErr) {
+          console.warn('Using deterministic live-DOM blueprint fallback for AI Web Builder package:', genErr?.message || genErr);
+          const fallbackBp = buildVerifiedBlueprint(cleanParamId, paramOrItem.explanation, paramOrItem.recommendation);
+          verifiedSolution = {
+            title: paramOrItem.remedy_title || paramOrItem.title || fallbackBp.example_title,
+            description: paramOrItem.explanation || fallbackBp.explanation,
+            solution_type: 'code',
+            code_content: paramOrItem.example_snippet || fallbackBp.example_snippet,
+            placement_instructions: (paramOrItem.implementation_steps || fallbackBp.implementation_steps || []).join('\n'),
+            reference_links: paramOrItem.reference_links || fallbackBp.reference_links || [],
+            is_template_draft: cleanParamId === 'information_gain'
+          };
+          setSolutions(prev => ({
+            ...prev,
+            [`selected-param-${cleanParamId}`]: verifiedSolution,
+            [`aio-param-${cleanParamId}`]: verifiedSolution,
+            ...(indexHint !== null ? { [indexHint]: verifiedSolution } : {})
+          }));
+        }
+      }
+
+      // 2. Enrich parameter metadata from canonical barData if triggered from an actionItem card
+      const canonicalParam = barData.find((p) => p.id === cleanParamId) || paramOrItem;
+      const mergedParam = {
+        ...canonicalParam,
+        ...paramOrItem,
+        id: cleanParamId,
+        fullName: canonicalParam.fullName || paramOrItem.parameterName || paramOrItem.fullName || paramOrItem.name,
+        score: paramOrItem.score ?? canonicalParam.score,
+        measured: canonicalParam.measured !== false,
+        engine_scores: canonicalParam.engine_scores || paramOrItem.engine_scores || null,
+        scoring_insight: paramOrItem.scoring_insight || canonicalParam.scoring_insight || null,
+        verified_signals: paramOrItem.verified_signals || canonicalParam.verified_signals || null,
+        implementation_steps: (Array.isArray(paramOrItem.implementation_steps) && paramOrItem.implementation_steps.length > 0)
+          ? paramOrItem.implementation_steps
+          : (canonicalParam.implementation_steps || []),
+        example_snippet: paramOrItem.example_snippet || canonicalParam.example_snippet || verifiedSolution?.code_content || '',
+        reference_links: (Array.isArray(paramOrItem.reference_links) && paramOrItem.reference_links.length > 0)
+          ? paramOrItem.reference_links
+          : (canonicalParam.reference_links || [])
+      };
+
+      const { spec, filename } = downloadAiWebBuilderSpec({
+        report: result,
+        url,
+        parameter: mergedParam,
+        solution: verifiedSolution,
+      });
+
+      setAiBuilderSpecs(prev => ({
+        ...prev,
+        [builderKey]: {
+          spec,
+          filename,
+          jsonString: JSON.stringify(spec, null, 2),
+          preparedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        }
+      }));
+    } catch (err) {
+      console.error('Error preparing AI Web Builder file:', err);
+      alert(err.message || 'Could not prepare AI Web Builder specification.');
+    } finally {
+      setPreparingAiBuilderId(null);
     }
   };
 
@@ -1495,7 +1626,13 @@ ${JSON.stringify(unifiedGraph, null, 2)}
             });
             const data = await safeParseJson(res);
             if (res.ok && !cancelled) {
-              setSolutions(prev => ({ ...prev, [itemKey]: data, [idx]: data }));
+              setSolutions(prev => ({
+                ...prev,
+                [itemKey]: data,
+                [paramKey]: data,
+                ...(item?.paramId ? { [`selected-param-${item.paramId}`]: data } : {}),
+                [idx]: data
+              }));
               setExpandedFullDetails(prev => ({ ...prev, [itemKey]: true, [paramKey]: true, [idx]: true }));
             }
           } catch (err) {
@@ -2343,20 +2480,20 @@ ${JSON.stringify(unifiedGraph, null, 2)}
               </div>
               <button
                 onClick={handleDownloadFullReport}
-                disabled={downloadingPdf || hasHebrewReport}
-                title={hasHebrewReport ? 'Hebrew PDF export is temporarily gated while RTL PDF text-layer encoding is upgraded' : 'Download Executive Brief (CMO PDF)'}
-                className="w-full bg-primary hover:bg-primary/95 disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold text-xs py-2.5 rounded-xl shadow-md shadow-primary/15 transition-all flex items-center justify-center gap-1.5"
+                disabled={downloadingPdf}
+                title="Download Executive Brief (CMO PDF)"
+                className="w-full bg-primary hover:bg-primary/95 disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold text-xs py-2.5 rounded-xl shadow-md shadow-primary/15 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 {downloadingPdf ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-                <span>{hasHebrewReport ? '1. Executive Brief (PDF Gated for Hebrew RTL)' : (downloadingPdf ? 'Generating Executive Brief...' : '1. Executive Brief (CMO PDF)')}</span>
+                <span>{downloadingPdf ? 'Generating Executive Brief...' : '1. Executive Brief (CMO PDF)'}</span>
               </button>
               <button
                 onClick={handleDownloadTechnicalPackage}
                 disabled={downloadingTech}
-                className="w-full bg-slate-800 hover:bg-slate-700 dark:bg-white dark:hover:bg-slate-200 disabled:opacity-75 disabled:cursor-wait text-white dark:text-slate-900 font-bold text-xs py-2.5 rounded-xl shadow-md transition-all flex items-center justify-center gap-1.5"
+                className="w-full bg-slate-800 hover:bg-slate-700 dark:bg-white dark:hover:bg-slate-200 disabled:opacity-75 disabled:cursor-wait text-white dark:text-slate-900 font-bold text-xs py-2.5 rounded-xl shadow-md transition-all flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 {downloadingTech ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-                <span>{downloadingTech ? 'Generating Technical Data...' : (hasHebrewReport ? '2. Technical Data (Evidence JSON + llms.txt)' : '2. Technical Data (Playbook PDF + Evidence + llms.txt)')}</span>
+                <span>{downloadingTech ? 'Generating Technical Data...' : '2. Technical Data (Playbook PDF + Evidence + llms.txt)'}</span>
               </button>
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -2376,11 +2513,6 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                   <span>llms.txt</span>
                 </button>
               </div>
-              {hasHebrewReport && (
-                <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-700 dark:text-amber-300 leading-relaxed">
-                  Hebrew PDF export is temporarily gated while RTL PDF text-layer encoding is upgraded. All Hebrew insights remain available on-screen and via Evidence JSON / llms.txt.
-                </div>
-              )}
             </div>
           </div>
 
@@ -2620,58 +2752,133 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                   </div>
                 )}
 
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    onClick={() => handleGenerateSolution({
-                      id: `selected-param-${selectedParamRemedy.id || selectedParamRemedy.name}`,
-                      action: `${selectedParamRemedy.fullName || selectedParamRemedy.name}: ${selectedParamRemedy.recommendation}`
-                    }, `selected-param-${selectedParamRemedy.id || selectedParamRemedy.name}`)}
-                    disabled={generatingId !== null}
-                    className="bg-primary hover:bg-primary/95 text-white text-xs font-bold px-4 py-2 rounded-xl shadow-md transition-all flex items-center gap-1.5 disabled:opacity-50"
-                  >
-                    {generatingId === `selected-param-${selectedParamRemedy.id || selectedParamRemedy.name}` ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>Generating Verified Code...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>Generate Code & Schema Fix</span>
-                      </>
-                    )}
-                  </button>
-                </div>
+                {(() => {
+                  const selKey = `selected-param-${selectedParamRemedy.id || selectedParamRemedy.name}`;
+                  const builderKey = selectedParamRemedy.id || selectedParamRemedy.name || 'param';
+                  const activeSolution = resolveExistingSolution(selectedParamRemedy, selKey);
+                  const preparedSpec = aiBuilderSpecs[builderKey];
+                  const isPreparingBuilder = preparingAiBuilderId === builderKey;
+                  const isGeneratingCode = generatingId === selKey;
+                  const canExportNoFault = selectedParamRemedy.measured !== false && selectedParamRemedy.score !== null && selectedParamRemedy.score !== undefined;
 
-                {solutions[`selected-param-${selectedParamRemedy.id || selectedParamRemedy.name}`] && (
-                  <div className="p-4 bg-white dark:bg-slate-950 rounded-xl border border-primary/30 space-y-3 animate-fade-in">
-                    <div className="flex justify-between items-center">
-                      <span className="text-sm font-extrabold text-slate-900 dark:text-white">
-                        {solutions[`selected-param-${selectedParamRemedy.id || selectedParamRemedy.name}`].title}
-                      </span>
-                      <span className="text-[10px] font-bold text-emerald-600 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 rounded-full">
-                        {selectedParamRemedy?.solution?.is_template_draft ? 'Draft Template • Replace Brand Metrics Before Deploying' : 'Generated Code Fix • Review Before Deploying'}
-                      </span>
-                    </div>
-                    <pre className="bg-slate-900 p-3.5 rounded-lg text-xs text-emerald-400 font-mono overflow-x-auto whitespace-pre-wrap select-all max-h-72">
-                      {solutions[`selected-param-${selectedParamRemedy.id || selectedParamRemedy.name}`].code_content}
-                    </pre>
-                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 pt-1 text-xs">
-                      <span className="text-slate-600 dark:text-slate-400 whitespace-pre-line">
-                        <strong>Deployment Steps:</strong> {solutions[`selected-param-${selectedParamRemedy.id || selectedParamRemedy.name}`].placement_instructions}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => copyToClipboard(solutions[`selected-param-${selectedParamRemedy.id || selectedParamRemedy.name}`].code_content, 'selected-param-copy')}
-                        className="bg-slate-800 hover:bg-slate-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 shrink-0"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>{copiedId === 'selected-param-copy' ? 'Copied!' : 'Copy Code'}</span>
-                      </button>
-                    </div>
-                  </div>
-                )}
+                  return (
+                    <>
+                      <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
+                        {canExportNoFault && (
+                          <button
+                            type="button"
+                            onClick={() => handleReadyForAiWebBuilder(selectedParamRemedy, selKey)}
+                            disabled={isPreparingBuilder || isGeneratingCode}
+                            className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold px-4 py-2 rounded-xl shadow-md shadow-emerald-600/20 transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                            title="Validates live DOM signals, generates verified code if needed, and downloads a strict No-Fault JSON instruction file for your AI Web Builder agent"
+                          >
+                            {isPreparingBuilder ? (
+                              <>
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                <span>Validating &amp; Packaging for AI Web Builder...</span>
+                              </>
+                            ) : (
+                              <>
+                                <Cpu className="w-3.5 h-3.5" />
+                                <span>Ready for your AI Web Builder</span>
+                                <Download className="w-3.5 h-3.5 ml-0.5 opacity-90" />
+                              </>
+                            )}
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => handleGenerateSolution({
+                            id: selKey,
+                            paramId: selectedParamRemedy.id,
+                            action: `${selectedParamRemedy.fullName || selectedParamRemedy.name}: ${selectedParamRemedy.recommendation}`
+                          }, selKey)}
+                          disabled={generatingId !== null || isPreparingBuilder}
+                          className="bg-primary hover:bg-primary/95 text-white text-xs font-bold px-4 py-2 rounded-xl shadow-md transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                        >
+                          {isGeneratingCode ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              <span>Generating Verified Code...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Sparkles className="w-3.5 h-3.5" />
+                              <span>{activeSolution ? 'Regenerate Code & Schema Fix' : 'Generate Code & Schema Fix'}</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+
+                      {preparedSpec && (
+                        <div className="p-4 rounded-xl bg-emerald-500/10 dark:bg-emerald-950/30 border-2 border-emerald-500/35 space-y-2.5 animate-fade-in">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-extrabold uppercase tracking-wider">
+                                <ShieldCheck className="w-3.5 h-3.5" />
+                                No-Fault AI Web Builder File Ready
+                              </span>
+                              <span className="text-xs font-mono font-bold text-emerald-800 dark:text-emerald-300">
+                                {preparedSpec.filename}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                              <button
+                                type="button"
+                                onClick={() => copyToClipboard(preparedSpec.jsonString, `copy-ai-builder-${builderKey}`)}
+                                className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-slate-800 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                              >
+                                <Copy className="w-3.5 h-3.5" />
+                                <span>{copiedId === `copy-ai-builder-${builderKey}` ? 'Copied Full JSON Spec!' : 'Copy JSON for AI Agent Chat'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleReadyForAiWebBuilder(selectedParamRemedy, selKey)}
+                                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                              >
+                                <Download className="w-3.5 h-3.5" />
+                                <span>Download .JSON Again</span>
+                              </button>
+                            </div>
+                          </div>
+                          <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                            <strong>How to use with your AI Web Builder:</strong> Upload <code className="px-1.5 py-0.5 rounded bg-white/80 dark:bg-slate-900 font-mono text-[11px]">{preparedSpec.filename}</code> directly into your AI coding agent or web builder (Cursor, Lovable, Bolt, Replit, Claude Code, Antigravity), or click <strong>Copy JSON for AI Agent Chat</strong> and paste it into your agent. Includes live DOM preconditions, verified code payload, and strict no-fault guardrails so your agent executes <em>only</em> this verified update.
+                          </p>
+                        </div>
+                      )}
+
+                      {activeSolution && (
+                        <div className="p-4 bg-white dark:bg-slate-950 rounded-xl border border-primary/30 space-y-3 animate-fade-in">
+                          <div className="flex justify-between items-center gap-2 flex-wrap">
+                            <span className="text-sm font-extrabold text-slate-900 dark:text-white">
+                              {activeSolution.title}
+                            </span>
+                            <span className="text-[10px] font-bold text-emerald-600 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 rounded-full">
+                              {activeSolution.is_template_draft || selectedParamRemedy?.solution?.is_template_draft ? 'Draft Template • Replace Brand Metrics Before Deploying' : 'Generated Code Fix • Review Before Deploying'}
+                            </span>
+                          </div>
+                          <pre className="bg-slate-900 p-3.5 rounded-lg text-xs text-emerald-400 font-mono overflow-x-auto whitespace-pre-wrap select-all max-h-72">
+                            {activeSolution.code_content}
+                          </pre>
+                          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 pt-1 text-xs">
+                            <span className="text-slate-600 dark:text-slate-400 whitespace-pre-line">
+                              <strong>Deployment Steps:</strong> {activeSolution.placement_instructions}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => copyToClipboard(activeSolution.code_content, 'selected-param-copy')}
+                              className="bg-slate-800 hover:bg-slate-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>{copiedId === 'selected-param-copy' ? 'Copied!' : 'Copy Code'}</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
             )}
 
@@ -3108,7 +3315,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
 
               <div className="space-y-5">
                 {actionItems.map((item, idx) => {
-                  const solution = solutions[item.id] || solutions[idx];
+                  const solution = resolveExistingSolution(item, idx);
                   const isGenerating = generatingId === item.id || generatingId === idx;
                   const isFullDetailSelected = Boolean(expandedFullDetails[item.id] || expandedFullDetails[idx] || solution);
 
@@ -3147,6 +3354,27 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                             <span>{isFullDetailSelected ? 'Full Detail Selected (In Exec Report)' : 'See Full Detail & Add to Exec Report'}</span>
                           </button>
 
+                          <button
+                            type="button"
+                            onClick={() => handleReadyForAiWebBuilder(item, item.id || idx)}
+                            disabled={preparingAiBuilderId === (item.paramId || item.id || String(idx)) || isGenerating}
+                            className="text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold flex items-center gap-1.5 shrink-0 rounded-lg px-3 py-1.5 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-sm cursor-pointer"
+                            title="Download a strict, validated No-Fault JSON instruction file ready to upload into your AI Web Builder agent"
+                          >
+                            {preparingAiBuilderId === (item.paramId || item.id || String(idx)) ? (
+                              <>
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                <span>Preparing AI Web Builder File...</span>
+                              </>
+                            ) : (
+                              <>
+                                <Cpu className="w-3.5 h-3.5" />
+                                <span>Ready for your AI Web Builder</span>
+                                <Download className="w-3.5 h-3.5 opacity-90" />
+                              </>
+                            )}
+                          </button>
+
                           {!solution && (
                             <button
                               onClick={() => handleGenerateSolution(item, idx)}
@@ -3168,6 +3396,35 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                           )}
                         </div>
                       </div>
+
+                      {aiBuilderSpecs[item.paramId || item.id || String(idx)] && (
+                        <div className="p-3.5 rounded-xl bg-emerald-500/10 dark:bg-emerald-950/30 border border-emerald-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 animate-fade-in">
+                          <div className="space-y-0.5">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-extrabold uppercase tracking-wider">
+                                <ShieldCheck className="w-3 h-3" />
+                                No-Fault AI Web Builder JSON Ready
+                              </span>
+                              <span className="text-xs font-mono font-bold text-emerald-800 dark:text-emerald-300">
+                                {aiBuilderSpecs[item.paramId || item.id || String(idx)].filename}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                              Upload this downloaded JSON file into your AI web builder agent, or copy the JSON payload directly into your agent chat.
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => copyToClipboard(aiBuilderSpecs[item.paramId || item.id || String(idx)].jsonString, `copy-item-ai-builder-${item.id || idx}`)}
+                              className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-slate-800 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                            >
+                              <Copy className="w-3 h-3" />
+                              <span>{copiedId === `copy-item-ai-builder-${item.id || idx}` ? 'Copied JSON!' : 'Copy JSON for Agent'}</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
 
                       <div className="space-y-2">
                         <h4 className="text-sm md:text-base font-extrabold text-slate-900 dark:text-white leading-snug">
