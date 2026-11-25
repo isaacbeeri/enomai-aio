@@ -1250,7 +1250,7 @@ ${pillarExamples.slice(0, 3).map((p, i) => `    {
 
   if (selectedParamRemedy) {
     const param = selectedParamRemedy;
-    const sol = solutions[param.id] || expandedFullDetails[param.name] || solutions[param.name] || null;
+    const sol = solutions[param.id] || solutions[`selected-param-${param.id}`] || solutions[`aio-param-${param.id}`] || solutions[param.name] || null;
     pushRemedy({
       id: param.id || param.name,
       title: param.remedy_title || sol?.title || `Remediate: ${param.name}`,
@@ -1278,7 +1278,7 @@ ${pillarExamples.slice(0, 3).map((p, i) => `    {
     if (item && typeof item === 'object') {
       const keyName = item.parameterName || item.name || item.title;
       const paramLabel = relabelStaticHtmlParamName(item.parameterName || item.category || 'GEO Parameter', { cwvMeasuredByPsi });
-      const sol = solutions[item.id] || solutions[idx] || expandedFullDetails[item.id] || expandedFullDetails[keyName] || solutions[keyName] || null;
+      const sol = solutions[item.id] || (item.paramId ? (solutions[item.paramId] || solutions[`aio-param-${item.paramId}`] || solutions[`selected-param-${item.paramId}`]) : null) || solutions[idx] || solutions[keyName] || null;
       pushRemedy({
         id: item.id || `action-${idx}`,
         title: item.title || item.action || keyName || `Priority Action #${idx + 1}`,

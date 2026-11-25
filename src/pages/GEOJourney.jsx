@@ -42,7 +42,7 @@ import CompanyLogo, { OrbitalAnalysisLogo, extractCleanDomain } from '../compone
 import { generateGeoJourneyPdf } from '../utils/geoJourneyPdf';
 import { buildPsiDiagnosticItems, buildEntityDiagnosticItems, cleanInternalLinkSamples, deriveBrandKnowsAbout, buildParameterScoringInsight } from '../utils/diagnosticInsights';
 import { appendDownloadTimestamp } from '../utils/pdfEngine';
-import { triggerBlobDownload, downloadEvidenceTrailJson, downloadLlmsTxt, downloadAiWebBuilderSpec } from '../utils/downloadHelper';
+import { triggerBlobDownload, downloadEvidenceTrailJson, downloadLlmsTxt, downloadAiWebBuilderSpec, validateAndVerifySolutionPayload } from '../utils/downloadHelper';
 
 const getBase64Image = (imgUrl) => {
   return new Promise((resolve, reject) => {
@@ -177,10 +177,10 @@ export default function GEOJourney() {
   const toggleDiagnosticInReport = (itemId) => {
     setSelectedReportDiagnostics((prev) => ({ ...prev, [itemId]: !prev[itemId] }));
   };
-  const [generatingId, setGeneratingId] = useState(null);
+  const [generatingKeys, setGeneratingKeys] = useState({});
+  const [solutionErrors, setSolutionErrors] = useState({});
   const [preparingAiBuilderId, setPreparingAiBuilderId] = useState(null);
   const [aiBuilderSpecs, setAiBuilderSpecs] = useState({});
-  const [preparingSolutions, setPreparingSolutions] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [selectedParamRemedy, setSelectedParamRemedy] = useState(null);
   const [visionMode, setVisionMode] = useState('human');
@@ -273,7 +273,7 @@ export default function GEOJourney() {
   };
 
   useEffect(() => {
-    if (!loading && !preparingSolutions) return;
+    if (!loading) return;
     const currentDomain = extractCleanDomain(url);
     const activeMatchesUrl = activeBrand?.url && currentDomain && extractCleanDomain(activeBrand.url) === currentDomain;
     const rawBrand = result?.company_name || (activeMatchesUrl ? activeBrand?.name : '') || currentDomain;
@@ -293,11 +293,11 @@ export default function GEOJourney() {
     return () => {
       cancelled = true;
     };
-  }, [loading, preparingSolutions, url, activeBrand?.name, activeBrand?.url, result?.company_name]);
+  }, [loading, url, activeBrand?.name, activeBrand?.url, result?.company_name]);
 
   const handleAudit = async (e) => {
     e.preventDefault();
-    if (!url || inFlightRef.current || loading || preparingSolutions) return;
+    if (!url || inFlightRef.current || loading) return;
     const nowMs = Date.now();
     if (nowMs - lastSubmitRef.current < 1500) return;
 
@@ -312,17 +312,19 @@ export default function GEOJourney() {
     setResult(null);
     setBrandNews([]);
     setSolutions({});
+    setGeneratingKeys({});
+    setSolutionErrors({});
     setAiBuilderSpecs({});
     setExpandedFullDetails({});
+    setSelectedParamRemedy(null);
     setActiveBalloonId(null);
     setSelectedReportDiagnostics({});
-    setPreparingSolutions(false);
 
     const domain = extractCleanDomain(url);
     const initialLogo = `https://www.google.com/s2/favicons?domain=${domain}&sz=128`;
     setLogoUrl(initialLogo);
 
-    let handedOffToSolutions = false;
+    // Results render cleanly once audit completes; code fixes are generated & verified on demand per item
     try {
       setCrawlingStage('Resolving domain and verifying live website...');
       setActiveEngine('Scraper');
@@ -429,14 +431,6 @@ export default function GEOJourney() {
         }
       }
 
-      const isBlocked = Boolean(auditData.crawl_blocked || auditData.crawl_status === 'blocked');
-      const isInsufficient = Boolean(auditData.crawl_insufficient || auditData.crawl_status === 'insufficient_data');
-      if (!isBlocked && !isInsufficient) {
-        handedOffToSolutions = true;
-        setPreparingSolutions(true);
-        setCrawlingStage('Preparing Code & Schema Fixes...');
-        setActiveEngine('Code & Schema Fix Generator');
-      }
       setResult(auditData);
       if (auditData.tokens_remaining !== undefined && typeof setUser === 'function') {
         setUser(prev => prev ? ({ ...prev, tokens_remaining: auditData.tokens_remaining }) : prev);
@@ -455,15 +449,13 @@ export default function GEOJourney() {
         ? 'Network connection was interrupted or timed out before the audit completed. Please check your connection and try again.'
         : (err?.message || 'Audit analysis failed.');
       setError(friendlyMsg);
-      setPreparingSolutions(false);
       setCrawlingStage('');
       setActiveEngine('');
-      handedOffToSolutions = false;
     } finally {
       setLoading(false);
-      if (!handedOffToSolutions) {
-        inFlightRef.current = false;
-      }
+      setCrawlingStage('');
+      setActiveEngine('');
+      inFlightRef.current = false;
     }
   };
 
@@ -473,7 +465,12 @@ export default function GEOJourney() {
     setUrl('');
     setResult(null);
     setLogoUrl('');
-    setPreparingSolutions(false);
+    setSolutions({});
+    setGeneratingKeys({});
+    setSolutionErrors({});
+    setAiBuilderSpecs({});
+    setExpandedFullDetails({});
+    setSelectedParamRemedy(null);
     setCrawlingStage('');
     setActiveEngine('');
   };
@@ -487,34 +484,83 @@ export default function GEOJourney() {
     });
   };
 
+  const getCanonicalParamKey = (target, indexHint = null) => {
+    const raw = target?.paramId || target?.id || indexHint || 'param';
+    const cleaned = String(raw).replace(/^(?:selected-param-|aio-param-|aio-top-)/, '');
+    return cleaned || String(indexHint || 'param');
+  };
+
+  const isVerifiedSolutionReady = (sol) => Boolean(
+    sol &&
+    typeof sol === 'object' &&
+    String(sol.code_content || '').trim() &&
+    sol.client_verified === true &&
+    sol.verification?.verified !== false
+  );
+
   const resolveExistingSolution = (target, indexHint = null) => {
     if (!target) return null;
     const rawParamId = target.paramId || target.id || '';
     const cleanParamId = String(rawParamId).replace(/^(?:selected-param-|aio-param-|aio-top-)/, '');
     const candidateKeys = [
-      indexHint,
+      cleanParamId || null,
       target.id,
       cleanParamId ? `selected-param-${cleanParamId}` : null,
       cleanParamId ? `aio-param-${cleanParamId}` : null,
       cleanParamId ? `aio-top-${cleanParamId}` : null,
+      indexHint,
       target.name ? `selected-param-${target.name}` : null,
     ].filter((k) => k !== null && k !== undefined && k !== '');
 
     for (const k of candidateKeys) {
-      if (solutions[k] && solutions[k].code_content) {
+      if (isVerifiedSolutionReady(solutions[k])) {
         return solutions[k];
       }
     }
     return null;
   };
 
-  const requestVerifiedSolutionData = async (item, index) => {
-    const itemKey = (item && item.id) ? item.id : index;
-    const rawParamId = item?.paramId || item?.id || '';
-    const cleanParamId = String(rawParamId).replace(/^(?:selected-param-|aio-param-|aio-top-)/, '');
+  const buildMergedAuditParam = (paramOrItem, cleanParamId, verifiedSolution = null) => {
+    const canonicalParam = barData.find((p) => p.id === cleanParamId) || paramOrItem || {};
+    return {
+      ...canonicalParam,
+      ...paramOrItem,
+      id: cleanParamId,
+      fullName: canonicalParam.fullName || paramOrItem?.parameterName || paramOrItem?.fullName || paramOrItem?.name,
+      score: paramOrItem?.score ?? canonicalParam.score,
+      measured: canonicalParam.measured !== false && paramOrItem?.measured !== false,
+      engine_scores: canonicalParam.engine_scores || paramOrItem?.engine_scores || null,
+      scoring_insight: paramOrItem?.scoring_insight || canonicalParam.scoring_insight || null,
+      verified_signals: paramOrItem?.verified_signals || canonicalParam.verified_signals || null,
+      implementation_steps: (Array.isArray(paramOrItem?.implementation_steps) && paramOrItem.implementation_steps.length > 0)
+        ? paramOrItem.implementation_steps
+        : (canonicalParam.implementation_steps || []),
+      example_snippet: paramOrItem?.example_snippet || canonicalParam.example_snippet || verifiedSolution?.code_content || '',
+      reference_links: (Array.isArray(paramOrItem?.reference_links) && paramOrItem.reference_links.length > 0)
+        ? paramOrItem.reference_links
+        : (canonicalParam.reference_links || []),
+    };
+  };
+
+  const requestVerifiedSolutionData = async (item, indexHint = null) => {
+    const itemKey = (item && item.id) ? item.id : indexHint;
+    const cleanParamId = getCanonicalParamKey(item, indexHint);
     const paramKey = cleanParamId ? `aio-param-${cleanParamId}` : itemKey;
     const selectedKey = cleanParamId ? `selected-param-${cleanParamId}` : itemKey;
-    setExpandedFullDetails(prev => ({ ...prev, [itemKey]: true, [paramKey]: true, [selectedKey]: true, [index]: true }));
+
+    // Clear any stale AI Web Builder package & prior error while regenerating
+    setSolutionErrors(prev => {
+      if (!prev[cleanParamId]) return prev;
+      const next = { ...prev };
+      delete next[cleanParamId];
+      return next;
+    });
+    setAiBuilderSpecs(prev => {
+      if (!prev[cleanParamId]) return prev;
+      const next = { ...prev };
+      delete next[cleanParamId];
+      return next;
+    });
 
     const token = localStorage.getItem('geo_token');
     const actionText = typeof item === 'string'
@@ -523,9 +569,10 @@ export default function GEOJourney() {
     const res = await fetch('/api/journey/generate-solution', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-      body: JSON.stringify({ 
-        actionItem: actionText, 
-        url: result.meta?.canonical_url || result.meta?.company_url || url, 
+      body: JSON.stringify({
+        actionItem: actionText,
+        paramId: cleanParamId,
+        url: result.meta?.canonical_url || result.meta?.company_url || url,
         companyName: result.company_name || result.meta?.company_name || 'Brand',
         canonicalUrl: result.meta?.canonical_url || result.meta?.company_url || url,
         logoUrl: logoUrl || result.meta?.logo_url || activeBrand?.logo_url || '',
@@ -535,26 +582,56 @@ export default function GEOJourney() {
     });
     const data = await safeParseJson(res);
     if (!res.ok) throw new Error(data.error || 'Failed to generate solution');
+
+    const mergedParam = buildMergedAuditParam(item, cleanParamId, data);
+    const verificationResult = validateAndVerifySolutionPayload({
+      report: result,
+      url,
+      parameter: mergedParam,
+      solution: data,
+    });
+    if (!verificationResult.verified) {
+      throw new Error(verificationResult.error || 'Generated code failed syntax & No-Fault verification.');
+    }
+
+    const verifiedRecord = {
+      ...data,
+      client_verified: true,
+      verification_checks: verificationResult.checks,
+      verified_spec_ready: Boolean(verificationResult.spec),
+      verified_at: new Date().toISOString(),
+    };
+
     setSolutions(prev => ({
       ...prev,
-      [itemKey]: data,
-      [paramKey]: data,
-      [selectedKey]: data,
-      [index]: data
+      [cleanParamId]: verifiedRecord,
+      [itemKey]: verifiedRecord,
+      [paramKey]: verifiedRecord,
+      [selectedKey]: verifiedRecord,
+      ...(indexHint !== null && indexHint !== undefined ? { [indexHint]: verifiedRecord } : {})
     }));
-    return data;
+    return verifiedRecord;
   };
 
-  const handleGenerateSolution = async (item, index) => {
-    const itemKey = (item && item.id) ? item.id : index;
-    setGeneratingId(itemKey);
+  const handleGenerateSolution = async (item, indexHint = null) => {
+    const itemKey = (item && item.id) ? item.id : indexHint;
+    const cleanParamId = getCanonicalParamKey(item, indexHint);
+    setGeneratingKeys(prev => ({ ...prev, [cleanParamId]: true, ...(itemKey ? { [itemKey]: true } : {}) }));
     try {
-      await requestVerifiedSolutionData(item, index);
+      await requestVerifiedSolutionData(item, indexHint);
     } catch (err) {
       console.error(err);
-      alert(err.message);
+      setSolutionErrors(prev => ({
+        ...prev,
+        [cleanParamId]: err?.message || 'Could not generate & verify code fix. Please retry.'
+      }));
     } finally {
-      setGeneratingId(null);
+      setGeneratingKeys(prev => {
+        const next = { ...prev };
+        delete next[cleanParamId];
+        if (itemKey) delete next[itemKey];
+        return next;
+      });
     }
   };
 
@@ -565,67 +642,17 @@ export default function GEOJourney() {
       return;
     }
 
-    const rawParamId = paramOrItem.paramId || paramOrItem.id || indexHint || 'param';
-    const cleanParamId = String(rawParamId).replace(/^(?:selected-param-|aio-param-|aio-top-)/, '');
-    const builderKey = cleanParamId || String(indexHint || 'param');
+    const cleanParamId = getCanonicalParamKey(paramOrItem, indexHint);
+    const builderKey = cleanParamId;
+    const verifiedSolution = resolveExistingSolution(paramOrItem, indexHint);
+    if (!isVerifiedSolutionReady(verifiedSolution)) {
+      alert('Please click "Generate Code & Schema Fix" first so the generated code is validated and verified before exporting for your AI Web Builder.');
+      return;
+    }
 
     setPreparingAiBuilderId(builderKey);
     try {
-      // 1. Check if verified code solution already exists; if not, generate & validate it automatically
-      let verifiedSolution = resolveExistingSolution(paramOrItem, indexHint);
-      if (!verifiedSolution) {
-        try {
-          verifiedSolution = await requestVerifiedSolutionData(
-            {
-              ...paramOrItem,
-              id: `selected-param-${cleanParamId}`,
-              paramId: cleanParamId,
-              action: paramOrItem.action || `${paramOrItem.fullName || paramOrItem.parameterName || paramOrItem.name}: ${paramOrItem.recommendation}`
-            },
-            indexHint || `selected-param-${cleanParamId}`
-          );
-        } catch (genErr) {
-          console.warn('Using deterministic live-DOM blueprint fallback for AI Web Builder package:', genErr?.message || genErr);
-          const fallbackBp = buildVerifiedBlueprint(cleanParamId, paramOrItem.explanation, paramOrItem.recommendation);
-          verifiedSolution = {
-            title: paramOrItem.remedy_title || paramOrItem.title || fallbackBp.example_title,
-            description: paramOrItem.explanation || fallbackBp.explanation,
-            solution_type: 'code',
-            code_content: paramOrItem.example_snippet || fallbackBp.example_snippet,
-            placement_instructions: (paramOrItem.implementation_steps || fallbackBp.implementation_steps || []).join('\n'),
-            reference_links: paramOrItem.reference_links || fallbackBp.reference_links || [],
-            is_template_draft: cleanParamId === 'information_gain'
-          };
-          setSolutions(prev => ({
-            ...prev,
-            [`selected-param-${cleanParamId}`]: verifiedSolution,
-            [`aio-param-${cleanParamId}`]: verifiedSolution,
-            ...(indexHint !== null ? { [indexHint]: verifiedSolution } : {})
-          }));
-        }
-      }
-
-      // 2. Enrich parameter metadata from canonical barData if triggered from an actionItem card
-      const canonicalParam = barData.find((p) => p.id === cleanParamId) || paramOrItem;
-      const mergedParam = {
-        ...canonicalParam,
-        ...paramOrItem,
-        id: cleanParamId,
-        fullName: canonicalParam.fullName || paramOrItem.parameterName || paramOrItem.fullName || paramOrItem.name,
-        score: paramOrItem.score ?? canonicalParam.score,
-        measured: canonicalParam.measured !== false,
-        engine_scores: canonicalParam.engine_scores || paramOrItem.engine_scores || null,
-        scoring_insight: paramOrItem.scoring_insight || canonicalParam.scoring_insight || null,
-        verified_signals: paramOrItem.verified_signals || canonicalParam.verified_signals || null,
-        implementation_steps: (Array.isArray(paramOrItem.implementation_steps) && paramOrItem.implementation_steps.length > 0)
-          ? paramOrItem.implementation_steps
-          : (canonicalParam.implementation_steps || []),
-        example_snippet: paramOrItem.example_snippet || canonicalParam.example_snippet || verifiedSolution?.code_content || '',
-        reference_links: (Array.isArray(paramOrItem.reference_links) && paramOrItem.reference_links.length > 0)
-          ? paramOrItem.reference_links
-          : (canonicalParam.reference_links || [])
-      };
-
+      const mergedParam = buildMergedAuditParam(paramOrItem, cleanParamId, verifiedSolution);
       const { spec, filename } = downloadAiWebBuilderSpec({
         report: result,
         url,
@@ -1574,90 +1601,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
     return buildVerifiedBlueprint('internal_architecture');
   }, [result, barData, buildVerifiedBlueprint]);
 
-  useEffect(() => {
-    if (!preparingSolutions || !result || result.crawl_blocked || result.crawl_status === 'blocked') {
-      return;
-    }
-    let cancelled = false;
-    const runAllSolutions = async () => {
-      const total = actionItems.length;
-      if (total === 0) {
-        if (!cancelled) {
-          inFlightRef.current = false;
-          setPreparingSolutions(false);
-          setCrawlingStage('');
-          setActiveEngine('');
-        }
-        return;
-      }
 
-      const token = localStorage.getItem('geo_token');
-      const targetUrl = result.meta?.canonical_url || result.meta?.company_url || url;
-      const targetCompany = result.company_name || result.meta?.company_name || 'Brand';
-      const targetLogo = logoUrl || result.meta?.logo_url || activeBrand?.logo_url || '';
-      let done = 0;
-
-      setCrawlingStage(`Preparing Code & Schema Fixes (0/${total})...`);
-      setActiveEngine('Code & Schema Fix Generator');
-
-      let cursor = 0;
-      const concurrency = Math.min(3, total);
-      const worker = async () => {
-        while (!cancelled) {
-          const idx = cursor++;
-          if (idx >= total) break;
-          const item = actionItems[idx];
-          const itemKey = (item && item.id) ? item.id : idx;
-          const paramKey = item?.paramId ? `aio-param-${item.paramId}` : itemKey;
-          const actionText = typeof item === 'string' ? item : (item.action || item.recommendation || item.title || '');
-          try {
-            const res = await fetchWithTimeout('/api/journey/generate-solution', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-              body: JSON.stringify({
-                actionItem: actionText,
-                url: targetUrl,
-                companyName: targetCompany,
-                canonicalUrl: targetUrl,
-                logoUrl: targetLogo,
-                entityGrounding: result.meta?.live_signals?.entity_grounding,
-                detectedEntities: result.meta?.live_signals?.detected_entities,
-              }),
-            });
-            const data = await safeParseJson(res);
-            if (res.ok && !cancelled) {
-              setSolutions(prev => ({
-                ...prev,
-                [itemKey]: data,
-                [paramKey]: data,
-                ...(item?.paramId ? { [`selected-param-${item.paramId}`]: data } : {}),
-                [idx]: data
-              }));
-              setExpandedFullDetails(prev => ({ ...prev, [itemKey]: true, [paramKey]: true, [idx]: true }));
-            }
-          } catch (err) {
-            console.warn('Auto-solution generation skipped for item', itemKey, err?.message || err);
-          } finally {
-            done += 1;
-            if (!cancelled) {
-              setCrawlingStage(`Preparing Code & Schema Fixes (${done}/${total})...`);
-            }
-          }
-        }
-      };
-
-      await Promise.all(Array.from({ length: concurrency }, () => worker()));
-      if (!cancelled) {
-        inFlightRef.current = false;
-        setPreparingSolutions(false);
-        setCrawlingStage('');
-        setActiveEngine('');
-      }
-    };
-
-    runAllSolutions();
-    return () => { cancelled = true; };
-  }, [preparingSolutions, result]);
 
   return (
     <div className="space-y-8 text-left min-w-0 w-full">
@@ -1678,7 +1622,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
             <input
               type="text"
               required
-              disabled={loading || preparingSolutions}
+              disabled={loading}
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               placeholder="Enter brand URL for GEO audit (e.g. stripe.com)"
@@ -1687,7 +1631,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
           </div>
           <button
             type="submit"
-            disabled={loading || preparingSolutions}
+            disabled={loading}
             className="bg-primary hover:bg-primary/95 disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold text-sm px-6 rounded-xl transition-all shadow-lg shadow-primary/20 flex items-center gap-2 shrink-0"
           >
             {loading ? 'Analyzing...' : 'Trigger Audit'}
@@ -1718,7 +1662,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
         )}
       </div>
 
-      {(loading || preparingSolutions) && (
+      {loading && (
         <div className="glass-panel rounded-2xl p-8 sm:p-10 flex flex-col items-center justify-center space-y-6 animate-fade-in shadow-xl border border-primary/20">
           <OrbitalAnalysisLogo
             url={url}
@@ -1794,7 +1738,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
         </div>
       )}
 
-      {result && !loading && !preparingSolutions && (result.crawl_blocked || result.crawl_status === 'blocked') && (
+      {result && !loading && (result.crawl_blocked || result.crawl_status === 'blocked') && (
         <div className="space-y-6 animate-fade-in">
           <div className="glass-panel rounded-2xl p-6 border border-red-500/30 bg-red-50/70 dark:bg-red-950/20 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-red-500/20 pb-4">
@@ -1847,7 +1791,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
           </div>
         </div>
       )}
-      {result && !loading && !preparingSolutions && !(result.crawl_blocked || result.crawl_status === 'blocked') && (result.crawl_insufficient || result.crawl_status === 'insufficient_data') && (
+      {result && !loading && !(result.crawl_blocked || result.crawl_status === 'blocked') && (result.crawl_insufficient || result.crawl_status === 'insufficient_data') && (
         <div className="space-y-6 animate-fade-in">
           <div className="glass-panel rounded-2xl p-6 border border-amber-500/35 bg-amber-50/75 dark:bg-amber-950/20 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-amber-500/20 pb-4">
@@ -1913,7 +1857,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
           </div>
         </div>
       )}
-      {result && !loading && !preparingSolutions && !(result.crawl_blocked || result.crawl_status === 'blocked' || result.crawl_insufficient || result.crawl_status === 'insufficient_data') && (
+      {result && !loading && !(result.crawl_blocked || result.crawl_status === 'blocked' || result.crawl_insufficient || result.crawl_status === 'insufficient_data') && (
         <>
           {/* Executive Company Banner Card */}
           <div className="glass-panel rounded-2xl p-6 border-l-4 border-l-primary flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-lg mb-6">
@@ -2540,7 +2484,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                   margin={{ top: 4, right: 16, left: 4, bottom: 4 }}
                   onClick={(state) => {
                     if (state && state.activePayload && state.activePayload[0]?.payload) {
-                      const p = state.activePayload[0].payload; setSelectedParamRemedy(p); if (p?.id) setExpandedFullDetails(prev => ({ ...prev, [`aio-param-${p.id}`]: true, [`selected-param-${p.id}`]: true }));
+                      const p = state.activePayload[0].payload; setSelectedParamRemedy(p);
                     }
                   }}
                 >
@@ -2579,7 +2523,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                     onClick={(entry) => {
                       const target = entry?.payload || entry;
                       if (target && target.name) {
-                        setSelectedParamRemedy(target); if (target?.id) setExpandedFullDetails(prev => ({ ...prev, [`aio-param-${target.id}`]: true, [`selected-param-${target.id}`]: true }));
+                        setSelectedParamRemedy(target);
                       }
                     }}
                   />
@@ -2731,61 +2675,51 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                   </div>
                 </div>
 
-                {selectedParamRemedy.example_snippet && (
-                  <div className="p-3.5 bg-slate-950 rounded-xl border border-white/10 space-y-2">
-                    <div className="flex justify-between items-center">
-                      <span className="text-[11px] font-bold text-emerald-400 uppercase tracking-wider">
-                        {selectedParamRemedy.example_title || 'Verified Implementation Example'}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => copyToClipboard(selectedParamRemedy.example_snippet, `drawer-example-${selectedParamRemedy.id}`)}
-                        className="bg-slate-800 hover:bg-slate-700 text-slate-200 px-2.5 py-1 rounded text-[11px] font-bold flex items-center gap-1"
-                      >
-                        <Copy className="w-3 h-3" />
-                        <span>{copiedId === `drawer-example-${selectedParamRemedy.id}` ? 'Copied!' : 'Copy Example'}</span>
-                      </button>
-                    </div>
-                    <pre className="text-xs text-slate-300 font-mono overflow-x-auto whitespace-pre-wrap leading-relaxed max-h-60">
-                      {selectedParamRemedy.example_snippet}
-                    </pre>
-                  </div>
-                )}
-
                 {(() => {
-                  const selKey = `selected-param-${selectedParamRemedy.id || selectedParamRemedy.name}`;
-                  const builderKey = selectedParamRemedy.id || selectedParamRemedy.name || 'param';
+                  const builderKey = getCanonicalParamKey(selectedParamRemedy, 'param');
+                  const selKey = `selected-param-${builderKey}`;
                   const activeSolution = resolveExistingSolution(selectedParamRemedy, selKey);
+                  const isSolutionReady = isVerifiedSolutionReady(activeSolution);
                   const preparedSpec = aiBuilderSpecs[builderKey];
                   const isPreparingBuilder = preparingAiBuilderId === builderKey;
-                  const isGeneratingCode = generatingId === selKey;
+                  const isGeneratingCode = Boolean(generatingKeys[builderKey] || generatingKeys[selKey]);
+                  const itemError = solutionErrors[builderKey];
                   const canExportNoFault = selectedParamRemedy.measured !== false && selectedParamRemedy.score !== null && selectedParamRemedy.score !== undefined;
+                  const isBuilderEnabled = isSolutionReady && canExportNoFault && !isPreparingBuilder && !isGeneratingCode;
 
                   return (
                     <>
                       <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
-                        {canExportNoFault && (
-                          <button
-                            type="button"
-                            onClick={() => handleReadyForAiWebBuilder(selectedParamRemedy, selKey)}
-                            disabled={isPreparingBuilder || isGeneratingCode}
-                            className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold px-4 py-2 rounded-xl shadow-md shadow-emerald-600/20 transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
-                            title="Validates live DOM signals, generates verified code if needed, and downloads a strict No-Fault JSON instruction file for your AI Web Builder agent"
-                          >
-                            {isPreparingBuilder ? (
-                              <>
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                <span>Validating &amp; Packaging for AI Web Builder...</span>
-                              </>
-                            ) : (
-                              <>
-                                <Cpu className="w-3.5 h-3.5" />
-                                <span>Ready for your AI Web Builder</span>
-                                <Download className="w-3.5 h-3.5 ml-0.5 opacity-90" />
-                              </>
-                            )}
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleReadyForAiWebBuilder(selectedParamRemedy, selKey)}
+                          disabled={!isBuilderEnabled}
+                          className={`text-xs font-extrabold px-4 py-2 rounded-xl transition-all flex items-center gap-1.5 ${
+                            isBuilderEnabled
+                              ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-md shadow-emerald-600/20 cursor-pointer'
+                              : 'bg-slate-100 dark:bg-slate-900/50 border border-slate-200 dark:border-white/5 text-slate-400 dark:text-slate-500 cursor-not-allowed opacity-60'
+                          }`}
+                          title={
+                            !canExportNoFault
+                              ? 'Not measured in live audit — No-Fault gate excludes unmeasured parameters from automated AI Web Builder export'
+                              : (!isSolutionReady
+                                  ? 'Click "Generate Code & Schema Fix" first to generate, validate, and verify the code before exporting'
+                                  : 'Download the strict, validated No-Fault JSON instruction file containing your verified generated code')
+                          }
+                        >
+                          {isPreparingBuilder ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              <span>Packaging for AI Web Builder...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Cpu className="w-3.5 h-3.5" />
+                              <span>Ready for your AI Web Builder</span>
+                              <Download className="w-3.5 h-3.5 ml-0.5 opacity-90" />
+                            </>
+                          )}
+                        </button>
 
                         <button
                           type="button"
@@ -2794,22 +2728,36 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                             paramId: selectedParamRemedy.id,
                             action: `${selectedParamRemedy.fullName || selectedParamRemedy.name}: ${selectedParamRemedy.recommendation}`
                           }, selKey)}
-                          disabled={generatingId !== null || isPreparingBuilder}
+                          disabled={isGeneratingCode || isPreparingBuilder}
                           className="bg-primary hover:bg-primary/95 text-white text-xs font-bold px-4 py-2 rounded-xl shadow-md transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
                         >
                           {isGeneratingCode ? (
                             <>
                               <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              <span>Generating Verified Code...</span>
+                              <span>Generating &amp; Verifying Code...</span>
                             </>
                           ) : (
                             <>
                               <Sparkles className="w-3.5 h-3.5" />
-                              <span>{activeSolution ? 'Regenerate Code & Schema Fix' : 'Generate Code & Schema Fix'}</span>
+                              <span>{isSolutionReady ? 'Regenerate Code & Schema Fix' : 'Generate Code & Schema Fix'}</span>
                             </>
                           )}
                         </button>
                       </div>
+
+                      {itemError && (
+                        <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
+                          <AlertTriangle className="w-4 h-4 shrink-0" />
+                          <span>{itemError}</span>
+                        </div>
+                      )}
+
+                      {isSolutionReady && !canExportNoFault && (
+                        <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-800 dark:text-amber-300 flex items-center gap-2">
+                          <Info className="w-4 h-4 shrink-0" />
+                          <span>Code syntax is validated and ready for manual review; AI Web Builder automated export remains locked because this parameter was not measured live in this audit.</span>
+                        </div>
+                      )}
 
                       {preparedSpec && (
                         <div className="p-4 rounded-xl bg-emerald-500/10 dark:bg-emerald-950/30 border-2 border-emerald-500/35 space-y-2.5 animate-fade-in">
@@ -2843,21 +2791,32 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                             </div>
                           </div>
                           <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-                            <strong>How to use with your AI Web Builder:</strong> Upload <code className="px-1.5 py-0.5 rounded bg-white/80 dark:bg-slate-900 font-mono text-[11px]">{preparedSpec.filename}</code> directly into your AI coding agent or web builder (Cursor, Lovable, Bolt, Replit, Claude Code, Antigravity), or click <strong>Copy JSON for AI Agent Chat</strong> and paste it into your agent. Includes live DOM preconditions, verified code payload, and strict no-fault guardrails so your agent executes <em>only</em> this verified update.
+                            <strong>How to use with your AI Web Builder:</strong> Upload <code className="px-1.5 py-0.5 rounded bg-white/80 dark:bg-slate-900 font-mono text-[11px]">{preparedSpec.filename}</code> directly into your AI coding agent or web builder (Cursor, Lovable, Bolt, Replit, Claude Code, Antigravity), or click <strong>Copy JSON for AI Agent Chat</strong> and paste it into your agent. Includes live DOM preconditions, your validated &amp; verified generated code payload, and strict no-fault guardrails so your agent executes <em>only</em> this verified update.
                           </p>
                         </div>
                       )}
 
-                      {activeSolution && (
+                      {isSolutionReady && (
                         <div className="p-4 bg-white dark:bg-slate-950 rounded-xl border border-primary/30 space-y-3 animate-fade-in">
                           <div className="flex justify-between items-center gap-2 flex-wrap">
                             <span className="text-sm font-extrabold text-slate-900 dark:text-white">
                               {activeSolution.title}
                             </span>
-                            <span className="text-[10px] font-bold text-emerald-600 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 rounded-full">
-                              {activeSolution.is_template_draft || selectedParamRemedy?.solution?.is_template_draft ? 'Draft Template • Replace Brand Metrics Before Deploying' : 'Generated Code Fix • Review Before Deploying'}
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 rounded-full">
+                              <ShieldCheck className="w-3 h-3" />
+                              {activeSolution.is_template_draft ? 'Validated Structure • Confirm Brand Metrics Before Deploying' : 'Validated & Verified Code Fix • Ready for AI Web Builder'}
                             </span>
                           </div>
+                          {Array.isArray(activeSolution.verification_checks) && activeSolution.verification_checks.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {activeSolution.verification_checks.map((chk, cIdx) => (
+                                <span key={cIdx} className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">
+                                  <CheckCircle2 className="w-2.5 h-2.5 shrink-0" />
+                                  <span>{chk}</span>
+                                </span>
+                              ))}
+                            </div>
+                          )}
                           <pre className="bg-slate-900 p-3.5 rounded-lg text-xs text-emerald-400 font-mono overflow-x-auto whitespace-pre-wrap select-all max-h-72">
                             {activeSolution.code_content}
                           </pre>
@@ -2865,14 +2824,24 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                             <span className="text-slate-600 dark:text-slate-400 whitespace-pre-line">
                               <strong>Deployment Steps:</strong> {activeSolution.placement_instructions}
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => copyToClipboard(activeSolution.code_content, 'selected-param-copy')}
-                              className="bg-slate-800 hover:bg-slate-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 shrink-0 cursor-pointer"
-                            >
-                              <Copy className="w-3.5 h-3.5" />
-                              <span>{copiedId === 'selected-param-copy' ? 'Copied!' : 'Copy Code'}</span>
-                            </button>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleDownload(activeSolution.code_content, activeSolution.title || selectedParamRemedy.fullName || selectedParamRemedy.name, 'code')}
+                                className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer"
+                              >
+                                <Download className="w-3.5 h-3.5" />
+                                <span>Download Code</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => copyToClipboard(activeSolution.code_content, `selected-param-copy-${builderKey}`)}
+                                className="bg-slate-800 hover:bg-slate-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer"
+                              >
+                                <Copy className="w-3.5 h-3.5" />
+                                <span>{copiedId === `selected-param-copy-${builderKey}` ? 'Copied!' : 'Copy Code'}</span>
+                              </button>
+                            </div>
                           </div>
                         </div>
                       )}
@@ -3214,7 +3183,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                           return (
                             <div
                               key={`m-param-${param.id || pIdx}`}
-                              onClick={() => { setSelectedParamRemedy(param); if (param?.id) setExpandedFullDetails(prev => ({ ...prev, [`aio-param-${param.id}`]: true, [`selected-param-${param.id}`]: true })); }}
+                              onClick={() => { setSelectedParamRemedy(param); }}
                               className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900/40 p-3 space-y-2 cursor-pointer"
                             >
                               <div className="flex items-start justify-between gap-2">
@@ -3255,7 +3224,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                               return (
                                 <tr
                                   key={param.id || pIdx}
-                                  onClick={() => { setSelectedParamRemedy(param); if (param?.id) setExpandedFullDetails(prev => ({ ...prev, [`aio-param-${param.id}`]: true, [`selected-param-${param.id}`]: true })); }}
+                                  onClick={() => { setSelectedParamRemedy(param); }}
                                   className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors cursor-pointer"
                                 >
                                   <td className="p-2.5 px-3 font-semibold text-slate-900 dark:text-slate-200">
@@ -3315,9 +3284,15 @@ ${JSON.stringify(unifiedGraph, null, 2)}
 
               <div className="space-y-5">
                 {actionItems.map((item, idx) => {
+                  const builderKey = getCanonicalParamKey(item, idx);
                   const solution = resolveExistingSolution(item, idx);
-                  const isGenerating = generatingId === item.id || generatingId === idx;
-                  const isFullDetailSelected = Boolean(expandedFullDetails[item.id] || expandedFullDetails[idx] || solution);
+                  const isSolutionReady = isVerifiedSolutionReady(solution);
+                  const isGenerating = Boolean(generatingKeys[builderKey] || generatingKeys[item.id] || generatingKeys[idx]);
+                  const isPreparingBuilder = preparingAiBuilderId === builderKey;
+                  const canExportItem = item.measured !== false && item.score !== null && item.score !== undefined;
+                  const isBuilderEnabled = isSolutionReady && canExportItem && !isPreparingBuilder && !isGenerating;
+                  const itemError = solutionErrors[builderKey];
+                  const isFullDetailSelected = Boolean(expandedFullDetails[item.id] || expandedFullDetails[idx] || isSolutionReady);
 
                   return (
                     <div
@@ -3357,14 +3332,24 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                           <button
                             type="button"
                             onClick={() => handleReadyForAiWebBuilder(item, item.id || idx)}
-                            disabled={preparingAiBuilderId === (item.paramId || item.id || String(idx)) || isGenerating}
-                            className="text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold flex items-center gap-1.5 shrink-0 rounded-lg px-3 py-1.5 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-sm cursor-pointer"
-                            title="Download a strict, validated No-Fault JSON instruction file ready to upload into your AI Web Builder agent"
+                            disabled={!isBuilderEnabled}
+                            className={`text-xs font-extrabold flex items-center gap-1.5 shrink-0 rounded-lg px-3 py-1.5 transition-all ${
+                              isBuilderEnabled
+                                ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm cursor-pointer'
+                                : 'bg-slate-100 dark:bg-slate-900/50 border border-slate-200 dark:border-white/5 text-slate-400 dark:text-slate-500 cursor-not-allowed opacity-60'
+                            }`}
+                            title={
+                              !canExportItem
+                                ? 'Not measured in live audit — No-Fault gate excludes unmeasured parameters'
+                                : (!isSolutionReady
+                                    ? 'Click "Generate Code & Schema Fix" first to validate and verify code before exporting'
+                                    : 'Download strict No-Fault JSON instruction file containing your verified generated code')
+                            }
                           >
-                            {preparingAiBuilderId === (item.paramId || item.id || String(idx)) ? (
+                            {isPreparingBuilder ? (
                               <>
                                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                <span>Preparing AI Web Builder File...</span>
+                                <span>Packaging AI Web Builder File...</span>
                               </>
                             ) : (
                               <>
@@ -3375,29 +3360,35 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                             )}
                           </button>
 
-                          {!solution && (
-                            <button
-                              onClick={() => handleGenerateSolution(item, idx)}
-                              disabled={generatingId !== null}
-                              className="text-xs text-primary hover:text-primary/80 font-bold flex items-center gap-1.5 shrink-0 bg-primary/10 hover:bg-primary/20 border border-primary/20 rounded-lg px-3 py-1.5 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-sm"
-                            >
-                              {isGenerating ? (
-                                <>
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                  <span>Generating Custom Solution...</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Sparkles className="w-3.5 h-3.5" />
-                                  <span>Generate Code & Schema Fix</span>
-                                </>
-                              )}
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleGenerateSolution(item, idx)}
+                            disabled={isGenerating || isPreparingBuilder}
+                            className="text-xs bg-primary hover:bg-primary/95 text-white font-bold flex items-center gap-1.5 shrink-0 rounded-lg px-3 py-1.5 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-sm cursor-pointer"
+                          >
+                            {isGenerating ? (
+                              <>
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                <span>Generating &amp; Verifying Code...</span>
+                              </>
+                            ) : (
+                              <>
+                                <Sparkles className="w-3.5 h-3.5" />
+                                <span>{isSolutionReady ? 'Regenerate Code & Schema Fix' : 'Generate Code & Schema Fix'}</span>
+                              </>
+                            )}
+                          </button>
                         </div>
                       </div>
 
-                      {aiBuilderSpecs[item.paramId || item.id || String(idx)] && (
+                      {itemError && (
+                        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
+                          <AlertTriangle className="w-4 h-4 shrink-0" />
+                          <span>{itemError}</span>
+                        </div>
+                      )}
+
+                      {aiBuilderSpecs[builderKey] && (
                         <div className="p-3.5 rounded-xl bg-emerald-500/10 dark:bg-emerald-950/30 border border-emerald-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 animate-fade-in">
                           <div className="space-y-0.5">
                             <div className="flex items-center gap-2 flex-wrap">
@@ -3406,7 +3397,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                                 No-Fault AI Web Builder JSON Ready
                               </span>
                               <span className="text-xs font-mono font-bold text-emerald-800 dark:text-emerald-300">
-                                {aiBuilderSpecs[item.paramId || item.id || String(idx)].filename}
+                                {aiBuilderSpecs[builderKey].filename}
                               </span>
                             </div>
                             <p className="text-[11px] text-slate-600 dark:text-slate-300">
@@ -3416,7 +3407,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                           <div className="flex items-center gap-2 shrink-0">
                             <button
                               type="button"
-                              onClick={() => copyToClipboard(aiBuilderSpecs[item.paramId || item.id || String(idx)].jsonString, `copy-item-ai-builder-${item.id || idx}`)}
+                              onClick={() => copyToClipboard(aiBuilderSpecs[builderKey].jsonString, `copy-item-ai-builder-${item.id || idx}`)}
                               className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-slate-800 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center gap-1 cursor-pointer"
                             >
                               <Copy className="w-3 h-3" />
@@ -3515,42 +3506,26 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                         </div>
                       </div>
 
-                      {/* Concrete Copy-Pasteable Example Block */}
-                      {item.example_snippet && (
-                        <div className="min-w-0 p-4 bg-slate-950 rounded-xl border border-slate-800 space-y-2.5">
-                          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 border-b border-white/10 pb-2">
-                            <span className="text-[11px] font-bold text-emerald-400 uppercase tracking-wider flex items-center gap-1.5">
-                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                              <span>{item.example_title || 'Verified Implementation Example (Ready to Copy)'}</span>
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => copyToClipboard(item.example_snippet, `example-${item.id || idx}`)}
-                              className="bg-slate-800 hover:bg-slate-700 border border-white/10 text-slate-200 hover:text-white px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 transition-all shrink-0"
-                            >
-                              <Copy className="w-3 h-3" />
-                              <span>{copiedId === `example-${item.id || idx}` ? 'Copied Example!' : 'Copy Example'}</span>
-                            </button>
-                          </div>
-                          <pre className="text-xs text-slate-200 font-mono overflow-x-auto whitespace-pre-wrap leading-relaxed max-h-64 select-all">
-                            {item.example_snippet}
-                          </pre>
-                        </div>
-                      )}
-
-                      {/* Full Detail & Custom Generated Solution Accordion */}
-                      {(isFullDetailSelected || solution) && (
+                      {/* Full Detail & Validated Generated Solution Accordion */}
+                      {(isFullDetailSelected || isSolutionReady) && (
                         <div className="p-5 bg-slate-100 dark:bg-slate-950 rounded-xl border border-primary/30 space-y-5 animate-fade-in text-left">
                           <div className="flex justify-between items-start border-b border-slate-200 dark:border-white/5 pb-3 gap-2">
                             <div>
                               <span className="font-extrabold text-sm md:text-base text-slate-800 dark:text-slate-200">
-                                {solution?.title || item.example_title || item.title}
+                                {solution?.title || item.title}
                               </span>
                               <div className="flex items-center gap-2 mt-1 flex-wrap">
-                                <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full flex items-center gap-1">
-                                  <CheckCircle2 className="w-3 h-3" />
-                                  {item.is_template_draft || item.solution?.is_template_draft ? 'Draft Template • Replace Brand Metrics Before Deploying' : 'Generated Code Fix • Review Before Deploying'}
-                                </span>
+                                {isSolutionReady ? (
+                                  <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full flex items-center gap-1">
+                                    <ShieldCheck className="w-3 h-3" />
+                                    {solution.is_template_draft ? 'Validated Structure • Confirm Brand Metrics Before Deploying' : 'Validated & Verified Code Fix • Ready for AI Web Builder'}
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-full flex items-center gap-1">
+                                    <Info className="w-3 h-3" />
+                                    Code Fix Pending Generation
+                                  </span>
+                                )}
                                 <span className="text-[10px] font-bold text-primary bg-primary/10 border border-primary/20 px-2 py-0.5 rounded-full">
                                   Queued for Full-Detail Executive Report PDF
                                 </span>
@@ -3571,25 +3546,43 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                             </p>
                           </div>
 
-                          {(!solution || solution.solution_type === "code") && (
+                          {!isSolutionReady && (
+                            <div className="p-4 rounded-xl bg-slate-200/60 dark:bg-slate-900/70 border border-slate-300 dark:border-white/10 text-xs text-slate-600 dark:text-slate-300 flex items-center gap-2">
+                              <Sparkles className="w-4 h-4 text-primary shrink-0" />
+                              <span>Click <strong>Generate Code &amp; Schema Fix</strong> above to generate, validate, and verify the code fix and enable <strong>Ready for your AI Web Builder</strong>.</span>
+                            </div>
+                          )}
+
+                          {isSolutionReady && Array.isArray(solution.verification_checks) && solution.verification_checks.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {solution.verification_checks.map((chk, cIdx) => (
+                                <span key={cIdx} className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">
+                                  <CheckCircle2 className="w-2.5 h-2.5 shrink-0" />
+                                  <span>{chk}</span>
+                                </span>
+                              ))}
+                            </div>
+                          )}
+
+                          {isSolutionReady && (!solution.solution_type || solution.solution_type === "code") && (
                             <div className="space-y-2">
                               <div className="flex justify-between items-center px-1">
-                                <span className="text-[10px] md:text-xs font-bold text-slate-500 uppercase tracking-wider">Full Deployable Schema / HTML Code</span>
+                                <span className="text-[10px] md:text-xs font-bold text-slate-500 uppercase tracking-wider">Validated &amp; Verified Deployable Code</span>
                                 <button
-                                  onClick={() => handleDownload(solution?.code_content || item.example_snippet, solution?.title || item.title, "code")}
-                                  className="text-[10px] md:text-xs text-primary hover:underline font-bold flex items-center gap-1"
+                                  onClick={() => handleDownload(solution.code_content, solution.title || item.title, "code")}
+                                  className="text-[10px] md:text-xs text-primary hover:underline font-bold flex items-center gap-1 cursor-pointer"
                                 >
                                   <Download className="w-3.5 h-3.5" />
                                   <span>Download Code</span>
                                 </button>
                               </div>
                               <div className="relative group">
-                                <pre className="bg-slate-950 p-4 rounded-lg border border-white/5 text-xs md:text-sm text-slate-300 font-mono overflow-x-auto whitespace-pre-wrap break-all select-all max-h-80 leading-relaxed">
-                                  {solution?.code_content || item.example_snippet}
+                                <pre className="bg-slate-950 p-4 rounded-lg border border-white/5 text-xs md:text-sm text-emerald-400 font-mono overflow-x-auto whitespace-pre-wrap break-all select-all max-h-80 leading-relaxed">
+                                  {solution.code_content}
                                 </pre>
                                 <button
-                                  onClick={() => copyToClipboard(solution?.code_content || item.example_snippet, item.id || idx)}
-                                  className="absolute top-2 right-2 bg-slate-800 hover:bg-slate-700 border border-white/5 text-slate-300 hover:text-white px-2.5 py-1 rounded text-xs flex items-center gap-1 transition-all shadow"
+                                  onClick={() => copyToClipboard(solution.code_content, item.id || idx)}
+                                  className="absolute top-2 right-2 bg-slate-800 hover:bg-slate-700 border border-white/5 text-slate-300 hover:text-white px-2.5 py-1 rounded text-xs flex items-center gap-1 transition-all shadow cursor-pointer"
                                 >
                                   <Copy className="w-3.5 h-3.5" />
                                   <span>{copiedId === (item.id || idx) ? "Copied!" : "Copy Code"}</span>
@@ -3598,7 +3591,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                             </div>
                           )}
 
-                          {solution?.solution_type === "markdown" && (
+                          {isSolutionReady && solution?.solution_type === "markdown" && (
                             <div className="space-y-2">
                               <div className="flex justify-between items-center px-1">
                                 <span className="text-[10px] md:text-xs font-bold text-slate-500 uppercase tracking-wider">Generated Report Draft</span>
@@ -3625,7 +3618,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                             </div>
                           )}
 
-                          {solution?.solution_type === "steps" && (
+                          {isSolutionReady && solution?.solution_type === "steps" && (
                             <div className="space-y-2">
                               <div className="flex justify-between items-center px-1">
                                 <span className="text-[10px] md:text-xs font-bold text-slate-500 uppercase tracking-wider">Actionable Instructions</span>
