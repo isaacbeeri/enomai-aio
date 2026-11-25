@@ -70,6 +70,8 @@ export default function AdminPage() {
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviting, setInviting] = useState(false);
   const [inviteMsg, setInviteMsg] = useState('');
+  const [inviteLink, setInviteLink] = useState('');
+  const [copiedInviteLink, setCopiedInviteLink] = useState(false);
 
   // Password & 2FA Reset States
   const [resettingUser, setResettingUser] = useState(null);
@@ -185,6 +187,8 @@ export default function AdminPage() {
       const data = await res.json();
       if (res.ok) {
         setInviteMsg(data.message);
+        setInviteLink(data.invite_link || '');
+        setCopiedInviteLink(false);
         setInviteEmail('');
         fetchUsers();
         fetchStats();
@@ -1016,11 +1020,26 @@ export default function AdminPage() {
           </div>
 
           {inviteMsg && (
-            <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 rounded-xl text-xs flex justify-between items-center">
+            <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 rounded-xl text-xs flex flex-wrap justify-between items-center gap-2">
               <span>{inviteMsg}</span>
-              <button onClick={() => setInviteMsg('')} className="hover:opacity-80">
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-2">
+                {inviteLink && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(inviteLink);
+                      setCopiedInviteLink(true);
+                      setTimeout(() => setCopiedInviteLink(false), 2500);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] transition-colors cursor-pointer"
+                  >
+                    {copiedInviteLink ? 'Copied Setup Link!' : 'Copy Direct Setup Link'}
+                  </button>
+                )}
+                <button onClick={() => { setInviteMsg(''); setInviteLink(''); }} className="hover:opacity-80">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
           )}
 

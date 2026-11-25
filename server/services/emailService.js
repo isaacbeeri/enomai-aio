@@ -1,7 +1,7 @@
 import nodemailer from 'nodemailer';
 
-export async function sendInvitationEmail(toEmail) {
-  const inviteUrl = 'https://enomai.com/';
+export async function sendInvitationEmail(toEmail, customInviteUrl = '') {
+  const inviteUrl = customInviteUrl || `https://enomai.com/?mode=invite&email=${encodeURIComponent(toEmail || '')}`;
   const fromEmail = process.env.EMAIL_FROM || process.env.SMTP_USER || 'isaac.beeri@gmail.com';
   const smtpUser = process.env.SMTP_USER || 'isaac.beeri@gmail.com';
   const smtpPass = process.env.GMAIL_APP_PASSWORD || process.env.SMTP_PASS;
@@ -27,8 +27,8 @@ export async function sendInvitationEmail(toEmail) {
     <h1>You're invited to join Enomai AIO! 👋</h1>
     <p>Hi there,</p>
     <p>You have been invited to access the <strong>Enomai AIO</strong> Generative Engine Optimization platform. Your account is pre-provisioned and ready with complimentary tokens to audit and boost your brand visibility across ChatGPT, Gemini, and Perplexity.</p>
-    <p>Click below to claim your account and get started:</p>
-    <a href="${inviteUrl}" class="btn" target="_blank">Accept Invitation & Get Started &rarr;</a>
+    <p>Click below to set your password, optionally configure Two-Factor Authentication (2FA), and access your dashboard:</p>
+    <a href="${inviteUrl}" class="btn" target="_blank">Set Your Password &amp; Get Started &rarr;</a>
     <p>If you have any questions, feel free to reply directly to this email or reach out to Isaac at <a href="mailto:isaac.beeri@gmail.com">isaac.beeri@gmail.com</a>.</p>
     <div class="footer">
       &copy; 2026 Enomai AIO. All rights reserved.
