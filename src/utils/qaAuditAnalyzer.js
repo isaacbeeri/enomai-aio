@@ -1,6 +1,6 @@
 /**
  * Shared Q&A Audit Analyzer & Quality Gates
- * Used by both backend generation/validation and frontend/PDF reporting.
+ * Used by both backend generation/validation and frontend/PDF/AI-Builder exports.
  */
 
 export const SUPPORTED_LANGUAGES = [
@@ -15,36 +15,197 @@ export const SUPPORTED_LANGUAGES = [
   'spanish',
 ];
 
+export const LANGUAGE_CATALOG = {
+  english: { label: 'English', bcp47: 'en', dir: 'ltr', script: 'latin', aliases: ['en', 'en-us', 'en-gb', 'eng'] },
+  french: { label: 'French', bcp47: 'fr', dir: 'ltr', script: 'latin', aliases: ['fr', 'fr-fr', 'fr-ca', 'francais', 'français'] },
+  german: { label: 'German', bcp47: 'de', dir: 'ltr', script: 'latin', aliases: ['de', 'de-de', 'de-at', 'de-ch', 'deutsch'] },
+  dutch: { label: 'Dutch', bcp47: 'nl', dir: 'ltr', script: 'latin', aliases: ['nl', 'nl-nl', 'nl-be', 'nederlands', 'flemish'] },
+  spanish: { label: 'Spanish', bcp47: 'es', dir: 'ltr', script: 'latin', aliases: ['es', 'es-es', 'es-mx', 'es-419', 'espanol', 'español', 'castilian'] },
+  portuguese: { label: 'Portuguese', bcp47: 'pt', dir: 'ltr', script: 'latin', aliases: ['pt', 'pt-br', 'pt-pt', 'portugues', 'português'] },
+  italian: { label: 'Italian', bcp47: 'it', dir: 'ltr', script: 'latin', aliases: ['it', 'it-it', 'italiano'] },
+  polish: { label: 'Polish', bcp47: 'pl', dir: 'ltr', script: 'latin', aliases: ['pl', 'polski'] },
+  turkish: { label: 'Turkish', bcp47: 'tr', dir: 'ltr', script: 'latin', aliases: ['tr', 'turkce', 'türkçe'] },
+  swedish: { label: 'Swedish', bcp47: 'sv', dir: 'ltr', script: 'latin', aliases: ['sv', 'svenska'] },
+  norwegian: { label: 'Norwegian', bcp47: 'no', dir: 'ltr', script: 'latin', aliases: ['no', 'nb', 'nn', 'norsk'] },
+  danish: { label: 'Danish', bcp47: 'da', dir: 'ltr', script: 'latin', aliases: ['da', 'dansk'] },
+  finnish: { label: 'Finnish', bcp47: 'fi', dir: 'ltr', script: 'latin', aliases: ['fi', 'suomi'] },
+  czech: { label: 'Czech', bcp47: 'cs', dir: 'ltr', script: 'latin', aliases: ['cs', 'cesky', 'čeština'] },
+  slovak: { label: 'Slovak', bcp47: 'sk', dir: 'ltr', script: 'latin', aliases: ['sk', 'slovenčina'] },
+  slovenian: { label: 'Slovenian', bcp47: 'sl', dir: 'ltr', script: 'latin', aliases: ['sl', 'slovenščina'] },
+  croatian: { label: 'Croatian', bcp47: 'hr', dir: 'ltr', script: 'latin', aliases: ['hr', 'hrvatski'] },
+  romanian: { label: 'Romanian', bcp47: 'ro', dir: 'ltr', script: 'latin', aliases: ['ro', 'romana', 'română'] },
+  hungarian: { label: 'Hungarian', bcp47: 'hu', dir: 'ltr', script: 'latin', aliases: ['hu', 'magyar'] },
+  catalan: { label: 'Catalan', bcp47: 'ca', dir: 'ltr', script: 'latin', aliases: ['ca', 'catala', 'català'] },
+  vietnamese: { label: 'Vietnamese', bcp47: 'vi', dir: 'ltr', script: 'latin', aliases: ['vi', 'tieng viet', 'tiếng việt'] },
+  indonesian: { label: 'Indonesian', bcp47: 'id', dir: 'ltr', script: 'latin', aliases: ['id', 'bahasa indonesia'] },
+  malay: { label: 'Malay', bcp47: 'ms', dir: 'ltr', script: 'latin', aliases: ['ms', 'bahasa melayu'] },
+  tagalog: { label: 'Tagalog', bcp47: 'tl', dir: 'ltr', script: 'latin', aliases: ['tl', 'fil', 'filipino'] },
+  swahili: { label: 'Swahili', bcp47: 'sw', dir: 'ltr', script: 'latin', aliases: ['sw', 'kiswahili'] },
+  lithuanian: { label: 'Lithuanian', bcp47: 'lt', dir: 'ltr', script: 'latin', aliases: ['lt', 'lietuvių'] },
+  latvian: { label: 'Latvian', bcp47: 'lv', dir: 'ltr', script: 'latin', aliases: ['lv', 'latviešu'] },
+  estonian: { label: 'Estonian', bcp47: 'et', dir: 'ltr', script: 'latin', aliases: ['et', 'eesti'] },
+  icelandic: { label: 'Icelandic', bcp47: 'is', dir: 'ltr', script: 'latin', aliases: ['is', 'íslenska'] },
+  irish: { label: 'Irish', bcp47: 'ga', dir: 'ltr', script: 'latin', aliases: ['ga', 'gaeilge'] },
+  welsh: { label: 'Welsh', bcp47: 'cy', dir: 'ltr', script: 'latin', aliases: ['cy', 'cymraeg'] },
+  basque: { label: 'Basque', bcp47: 'eu', dir: 'ltr', script: 'latin', aliases: ['eu', 'euskara'] },
+  galician: { label: 'Galician', bcp47: 'gl', dir: 'ltr', script: 'latin', aliases: ['gl', 'galego'] },
+  albanian: { label: 'Albanian', bcp47: 'sq', dir: 'ltr', script: 'latin', aliases: ['sq', 'shqip'] },
+  hebrew: { label: 'Hebrew', bcp47: 'he', dir: 'rtl', script: 'hebrew', aliases: ['he', 'iw', 'he-il', 'עברית'] },
+  yiddish: { label: 'Yiddish', bcp47: 'yi', dir: 'rtl', script: 'hebrew', aliases: ['yi', 'יידיש'] },
+  arabic: { label: 'Arabic', bcp47: 'ar', dir: 'rtl', script: 'arabic', aliases: ['ar', 'ar-sa', 'ar-ae', 'ar-eg', 'العربية'] },
+  persian: { label: 'Persian (Farsi)', bcp47: 'fa', dir: 'rtl', script: 'arabic', aliases: ['fa', 'farsi', 'فارسی'] },
+  urdu: { label: 'Urdu', bcp47: 'ur', dir: 'rtl', script: 'arabic', aliases: ['ur', 'اردو'] },
+  pashto: { label: 'Pashto', bcp47: 'ps', dir: 'rtl', script: 'arabic', aliases: ['ps', 'پښتو'] },
+  japanese: { label: 'Japanese', bcp47: 'ja', dir: 'ltr', script: 'japanese_kana', aliases: ['ja', 'jp', 'ja-jp', '日本語'] },
+  mandarin: { label: 'Mandarin Chinese', bcp47: 'zh', dir: 'ltr', script: 'cjk_hanzi', aliases: ['zh', 'zh-cn', 'zh-hans', 'zh-tw', 'zh-hant', 'chinese', 'cantonese', '中文', '普通话', '國語'] },
+  korean: { label: 'Korean', bcp47: 'ko', dir: 'ltr', script: 'hangul', aliases: ['ko', 'ko-kr', '한국어'] },
+  russian: { label: 'Russian', bcp47: 'ru', dir: 'ltr', script: 'cyrillic', aliases: ['ru', 'ru-ru', 'русский'] },
+  ukrainian: { label: 'Ukrainian', bcp47: 'uk', dir: 'ltr', script: 'cyrillic', aliases: ['uk', 'українська'] },
+  bulgarian: { label: 'Bulgarian', bcp47: 'bg', dir: 'ltr', script: 'cyrillic', aliases: ['bg', 'български'] },
+  serbian: { label: 'Serbian', bcp47: 'sr', dir: 'ltr', script: 'cyrillic', aliases: ['sr', 'српски'] },
+  belarusian: { label: 'Belarusian', bcp47: 'be', dir: 'ltr', script: 'cyrillic', aliases: ['be', 'беларуская'] },
+  macedonian: { label: 'Macedonian', bcp47: 'mk', dir: 'ltr', script: 'cyrillic', aliases: ['mk', 'македонски'] },
+  kazakh: { label: 'Kazakh', bcp47: 'kk', dir: 'ltr', script: 'cyrillic', aliases: ['kk', 'қазақша'] },
+  greek: { label: 'Greek', bcp47: 'el', dir: 'ltr', script: 'greek', aliases: ['el', 'el-gr', 'ελληνικά'] },
+  hindi: { label: 'Hindi', bcp47: 'hi', dir: 'ltr', script: 'devanagari', aliases: ['hi', 'hi-in', 'हिन्दी'] },
+  marathi: { label: 'Marathi', bcp47: 'mr', dir: 'ltr', script: 'devanagari', aliases: ['mr', 'मराठी'] },
+  nepali: { label: 'Nepali', bcp47: 'ne', dir: 'ltr', script: 'devanagari', aliases: ['ne', 'नेपाली'] },
+  bengali: { label: 'Bengali', bcp47: 'bn', dir: 'ltr', script: 'bengali', aliases: ['bn', 'bangla', 'বাংলা'] },
+  tamil: { label: 'Tamil', bcp47: 'ta', dir: 'ltr', script: 'tamil', aliases: ['ta', 'தமிழ்'] },
+  telugu: { label: 'Telugu', bcp47: 'te', dir: 'ltr', script: 'telugu', aliases: ['te', 'తెలుగు'] },
+  thai: { label: 'Thai', bcp47: 'th', dir: 'ltr', script: 'thai', aliases: ['th', 'th-th', 'ไทย'] },
+  georgian: { label: 'Georgian', bcp47: 'ka', dir: 'ltr', script: 'georgian', aliases: ['ka', 'ქართული'] },
+  armenian: { label: 'Armenian', bcp47: 'hy', dir: 'ltr', script: 'armenian', aliases: ['hy', 'հայերեն'] },
+  amharic: { label: 'Amharic', bcp47: 'am', dir: 'ltr', script: 'ethiopic', aliases: ['am', 'አማርኛ'] },
+};
+
+const ALIAS_TO_CANONICAL = (() => {
+  const map = new Map();
+  for (const [key, meta] of Object.entries(LANGUAGE_CATALOG)) {
+    map.set(key.toLowerCase(), key);
+    map.set(meta.label.toLowerCase(), key);
+    map.set(meta.bcp47.toLowerCase(), key);
+    for (const alias of meta.aliases || []) {
+      map.set(String(alias).toLowerCase(), key);
+    }
+  }
+  return map;
+})();
+
 const KANA_RE = /[\u3040-\u309F\u30A0-\u30FF]/;
 const CJK_RE = /[\u4E00-\u9FFF]/;
 const HEBREW_RE = /[\u0590-\u05FF]/;
-const ARABIC_RE = /[\u0600-\u06FF]/;
-const LATIN_RE = /[A-Za-z\u00C0-\u024F]/;
+const ARABIC_RE = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/;
+const HANGUL_RE = /[\uAC00-\uD7AF\u1100-\u11FF\u3130-\u318F]/;
+const CYRILLIC_RE = /[\u0400-\u04FF]/;
+const GREEK_RE = /[\u0370-\u03FF\u1F00-\u1FFF]/;
+const DEVANAGARI_RE = /[\u0900-\u097F]/;
+const BENGALI_RE = /[\u0980-\u09FF]/;
+const TAMIL_RE = /[\u0B80-\u0BFF]/;
+const TELUGU_RE = /[\u0C00-\u0C7F]/;
+const THAI_RE = /[\u0E00-\u0E7F]/;
+const GEORGIAN_RE = /[\u10A0-\u10FF]/;
+const ARMENIAN_RE = /[\u0530-\u058F]/;
+const ETHIOPIC_RE = /[\u1200-\u137F]/;
+const LATIN_RE = /[A-Za-z\u00C0-\u024F\u1E00-\u1EFF]/;
 
 function countMatches(text, reGlobal) {
   const m = String(text || '').match(reGlobal);
   return m ? m.length : 0;
 }
 
+export function normalizeLanguageKey(langInput) {
+  const raw = String(langInput || 'english').trim();
+  if (!raw) return 'english';
+  const cleaned = raw.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+  if (ALIAS_TO_CANONICAL.has(cleaned)) return ALIAS_TO_CANONICAL.get(cleaned);
+  const firstWord = cleaned.split(/[\s_-]+/)[0];
+  if (ALIAS_TO_CANONICAL.has(cleaned.replace(/_/g, '-'))) return ALIAS_TO_CANONICAL.get(cleaned.replace(/_/g, '-'));
+  if (ALIAS_TO_CANONICAL.has(firstWord)) return ALIAS_TO_CANONICAL.get(firstWord);
+  return cleaned;
+}
+
+export function resolveLanguageMeta(langInput, sampleText = '') {
+  const raw = String(langInput || 'english').trim();
+  const key = normalizeLanguageKey(raw);
+  const catalogEntry = LANGUAGE_CATALOG[key];
+
+  // Check if explicit regional BCP-47 tag was supplied (e.g., pt-BR, es-MX, zh-TW)
+  const regionMatch = raw.match(/^([a-z]{2,3})[-_]([a-z]{2}|\d{3}|[a-z]{4})$/i);
+
+  if (catalogEntry) {
+    const bcp47 = regionMatch
+      ? `${regionMatch[1].toLowerCase()}-${regionMatch[2].length === 4 ? regionMatch[2][0].toUpperCase() + regionMatch[2].slice(1).toLowerCase() : regionMatch[2].toUpperCase()}`
+      : catalogEntry.bcp47;
+    return {
+      key,
+      label: catalogEntry.label,
+      bcp47,
+      dir: catalogEntry.dir,
+      script: catalogEntry.script,
+      isSupportedPreset: SUPPORTED_LANGUAGES.includes(key),
+    };
+  }
+
+  // Fallback for any custom/world language not explicitly listed in LANGUAGE_CATALOG
+  const s = String(sampleText || '');
+  const rtlChars = countMatches(s, /[\u0590-\u08FF]/g);
+  const allLetters = countMatches(s, /\p{L}/gu);
+  const inferredRtl = /\b(?:farsi|persian|urdu|pashto|sindhi|sorani|kurdish|syriac|dhivehi|divehi|aramaic)\b/i.test(raw) ||
+    (allLetters > 0 && rtlChars / allLetters >= 0.35);
+
+  const label = raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : 'Unknown';
+  const bcp47 = regionMatch
+    ? `${regionMatch[1].toLowerCase()}-${regionMatch[2].toUpperCase()}`
+    : (/^[a-z]{2,3}$/i.test(key) ? key : 'und');
+
+  return {
+    key: key || 'custom',
+    label,
+    bcp47,
+    dir: inferredRtl ? 'rtl' : 'ltr',
+    script: 'unicode',
+    isSupportedPreset: false,
+  };
+}
+
 export function detectLanguageMatch(text, targetLanguage) {
   const s = String(text || '').trim();
-  const lang = String(targetLanguage || 'english').toLowerCase().trim();
+  const meta = resolveLanguageMeta(targetLanguage, s);
+  const lang = meta.key;
   if (!s) {
     return { ok: false, detectedScript: 'empty', reason: 'Empty text' };
   }
 
   const hebCount = countMatches(s, /[\u0590-\u05FF]/g);
-  const arbCount = countMatches(s, /[\u0600-\u06FF]/g);
+  const arbCount = countMatches(s, /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/g);
   const kanaCount = countMatches(s, /[\u3040-\u309F\u30A0-\u30FF]/g);
   const cjkCount = countMatches(s, /[\u4E00-\u9FFF]/g);
-  const latCount = countMatches(s, /[A-Za-z\u00C0-\u024F]/g);
-  const totalLetters = hebCount + arbCount + kanaCount + cjkCount + latCount;
+  const hangulCount = countMatches(s, /[\uAC00-\uD7AF\u1100-\u11FF\u3130-\u318F]/g);
+  const cyrCount = countMatches(s, /[\u0400-\u04FF]/g);
+  const greekCount = countMatches(s, /[\u0370-\u03FF\u1F00-\u1FFF]/g);
+  const devaCount = countMatches(s, /[\u0900-\u097F]/g);
+  const bengaliCount = countMatches(s, /[\u0980-\u09FF]/g);
+  const tamilCount = countMatches(s, /[\u0B80-\u0BFF]/g);
+  const teluguCount = countMatches(s, /[\u0C00-\u0C7F]/g);
+  const thaiCount = countMatches(s, /[\u0E00-\u0E7F]/g);
+  const georgianCount = countMatches(s, /[\u10A0-\u10FF]/g);
+  const armenianCount = countMatches(s, /[\u0530-\u058F]/g);
+  const ethiopicCount = countMatches(s, /[\u1200-\u137F]/g);
+  const latCount = countMatches(s, /[A-Za-z\u00C0-\u024F\u1E00-\u1EFF]/g);
+  const unicodeLetterCount = countMatches(s, /\p{L}/gu);
+
+  const totalLetters = Math.max(
+    unicodeLetterCount,
+    hebCount + arbCount + kanaCount + cjkCount + hangulCount + cyrCount + greekCount +
+      devaCount + bengaliCount + tamilCount + teluguCount + thaiCount + georgianCount + armenianCount + ethiopicCount + latCount
+  );
 
   if (totalLetters === 0) {
     return { ok: false, detectedScript: 'non_alphabetic', reason: 'No linguistic characters found' };
   }
 
-  if (lang === 'japanese') {
+  if (meta.script === 'japanese_kana' || lang === 'japanese') {
     if (kanaCount >= 2) {
       return { ok: true, detectedScript: 'japanese_kana', reason: null };
     }
@@ -54,7 +215,7 @@ export function detectLanguageMatch(text, targetLanguage) {
     return { ok: false, detectedScript: hebCount > latCount ? 'hebrew' : 'latin', reason: 'Expected Japanese (with kana), got non-Japanese text' };
   }
 
-  if (lang === 'mandarin' || lang === 'chinese') {
+  if (meta.script === 'cjk_hanzi' || lang === 'mandarin' || lang === 'chinese') {
     if (kanaCount > 0) {
       return { ok: false, detectedScript: 'japanese_kana', reason: 'Contains Japanese kana instead of Mandarin' };
     }
@@ -64,32 +225,69 @@ export function detectLanguageMatch(text, targetLanguage) {
     return { ok: false, detectedScript: 'non_cjk', reason: 'Expected Mandarin Chinese characters' };
   }
 
-  if (lang === 'hebrew') {
+  if (meta.script === 'hangul') {
+    if (hangulCount >= 2 && (hangulCount / totalLetters) >= 0.25) {
+      return { ok: true, detectedScript: 'hangul', reason: null };
+    }
+    return { ok: false, detectedScript: latCount > 0 ? 'latin' : 'other', reason: 'Expected Korean Hangul script' };
+  }
+
+  if (meta.script === 'hebrew' || lang === 'hebrew') {
     if (hebCount >= 2 && (hebCount / totalLetters) >= 0.3) {
       return { ok: true, detectedScript: 'hebrew', reason: null };
     }
-    return { ok: false, detectedScript: latCount > 0 ? 'latin' : 'other', reason: 'Expected Hebrew script' };
+    return { ok: false, detectedScript: latCount > 0 ? 'latin' : 'other', reason: `Expected ${meta.label} (Hebrew script)` };
   }
 
-  if (lang === 'arabic') {
+  if (meta.script === 'arabic' || lang === 'arabic') {
     if (arbCount >= 2 && (arbCount / totalLetters) >= 0.3) {
       return { ok: true, detectedScript: 'arabic', reason: null };
     }
-    return { ok: false, detectedScript: latCount > 0 ? 'latin' : 'other', reason: 'Expected Arabic script' };
+    return { ok: false, detectedScript: latCount > 0 ? 'latin' : 'other', reason: `Expected ${meta.label} (Arabic script)` };
   }
 
-  if (['english', 'french', 'german', 'dutch', 'spanish'].includes(lang)) {
-    if (latCount >= 2 && (latCount / totalLetters) >= 0.65 && hebCount === 0 && arbCount === 0 && kanaCount === 0 && cjkCount === 0) {
+  const singleScriptChecks = [
+    ['cyrillic', cyrCount, 'Cyrillic'],
+    ['greek', greekCount, 'Greek'],
+    ['devanagari', devaCount, 'Devanagari'],
+    ['bengali', bengaliCount, 'Bengali'],
+    ['tamil', tamilCount, 'Tamil'],
+    ['telugu', teluguCount, 'Telugu'],
+    ['thai', thaiCount, 'Thai'],
+    ['georgian', georgianCount, 'Georgian'],
+    ['armenian', armenianCount, 'Armenian'],
+    ['ethiopic', ethiopicCount, 'Ethiopic'],
+  ];
+
+  for (const [scriptKey, scriptCount, scriptName] of singleScriptChecks) {
+    if (meta.script === scriptKey) {
+      if (scriptCount >= 2 && (scriptCount / totalLetters) >= 0.35) {
+        return { ok: true, detectedScript: scriptKey, reason: null };
+      }
+      return { ok: false, detectedScript: latCount > 0 ? 'latin' : 'other', reason: `Expected ${meta.label} (${scriptName} script)` };
+    }
+  }
+
+  if (meta.script === 'latin') {
+    const nonLatinCount = hebCount + arbCount + kanaCount + cjkCount + hangulCount + cyrCount + greekCount + devaCount + thaiCount;
+    if (latCount >= 2 && (latCount / totalLetters) >= 0.65 && nonLatinCount === 0) {
       return { ok: true, detectedScript: 'latin', reason: null };
     }
     return {
       ok: false,
-      detectedScript: hebCount > 0 ? 'hebrew' : (arbCount > 0 ? 'arabic' : (cjkCount > 0 || kanaCount > 0 ? 'cjk' : 'mixed')),
-      reason: `Expected ${lang} (Latin script), got non-Latin or mixed script`,
+      detectedScript: hebCount > 0 ? 'hebrew' : (arbCount > 0 ? 'arabic' : (cjkCount > 0 || kanaCount > 0 ? 'cjk' : (cyrCount > 0 ? 'cyrillic' : 'mixed'))),
+      reason: `Expected ${meta.label} (Latin script), got non-Latin or mixed script`,
     };
   }
 
-  return { ok: LATIN_RE.test(s) || HEBREW_RE.test(s) || ARABIC_RE.test(s) || KANA_RE.test(s) || CJK_RE.test(s), detectedScript: 'unknown', reason: null };
+  // General Unicode script check for any custom language outside the catalog
+  const hasAnyScript =
+    unicodeLetterCount >= 2 ||
+    LATIN_RE.test(s) || HEBREW_RE.test(s) || ARABIC_RE.test(s) || KANA_RE.test(s) || CJK_RE.test(s) ||
+    HANGUL_RE.test(s) || CYRILLIC_RE.test(s) || GREEK_RE.test(s) || DEVANAGARI_RE.test(s) ||
+    BENGALI_RE.test(s) || TAMIL_RE.test(s) || TELUGU_RE.test(s) || THAI_RE.test(s) ||
+    GEORGIAN_RE.test(s) || ARMENIAN_RE.test(s) || ETHIOPIC_RE.test(s);
+  return { ok: hasAnyScript, detectedScript: 'unicode', reason: hasAnyScript ? null : 'Expected valid linguistic text' };
 }
 
 const ABSENCE_PATTERNS = [
@@ -261,7 +459,7 @@ export function checkMaterialConditionsPreservation(answer, sourceQuote, answerL
   const ans = String(answer || '');
   if (!src || !ans) return { ok: true, droppedConditions: [], reason: null };
 
-  const ansIsHebrew = HEBREW_RE.test(ans) && String(answerLang || '').toLowerCase() !== 'english';
+  const ansIsHebrew = HEBREW_RE.test(ans) && normalizeLanguageKey(answerLang) !== 'english';
   const dropped = [];
   for (const cond of MATERIAL_CONDITIONS) {
     if (!cond.srcRe.test(src)) continue;
@@ -474,8 +672,8 @@ export function checkEvidenceSufficiency(answer, sourceQuote) {
   if (!src || !ans) return { ok: true, reason: null };
   const srcWords = src.split(/\s+/).filter(Boolean).length;
   const ansWords = ans.split(/\s+/).filter(Boolean).length;
-  const isCjkNoSpace = /[\u3040-\u30FF\u4E00-\u9FFF]/.test(src) && srcWords <= 2;
-  const isThin = isCjkNoSpace ? (src.length < 24 && ans.length > src.length * 2.5) : (srcWords < 8 && ansWords >= 18 && ansWords > srcWords * 2.5);
+  const isSpacelessScript = (/[\u3040-\u30FF\u4E00-\u9FFF\u0E00-\u0E7F]/.test(src)) && srcWords <= 2;
+  const isThin = isSpacelessScript ? (src.length < 24 && ans.length > src.length * 2.5) : (srcWords < 8 && ansWords >= 18 && ansWords > srcWords * 2.5);
   if (isThin) {
     return {
       ok: false,
@@ -521,6 +719,7 @@ export function classifyQaItem(qa, index = 0) {
   const qLang = detectLanguageMatch(qa?.question, qa?.language);
   const aLang = detectLanguageMatch(qa?.answer, qa?.language);
   const languageOk = qLang.ok && aLang.ok;
+  const languageMeta = resolveLanguageMeta(qa?.language, `${qa?.question || ''} ${qa?.answer || ''}`);
 
   const relevance = evaluateAnswerRelevance(qa?.question, qa?.answer, provider);
   const absence = detectAbsenceClaim(qa?.answer);
@@ -642,6 +841,7 @@ export function classifyQaItem(qa, index = 0) {
     intentId: normalizeIntentKey(qa?.question, index),
     journeyStage: classifyJourneyStage(qa?.question, qa?.category),
     sourceSupport,
+    languageMeta,
     engineObservation: engineObs,
     editorialApproval,
     statusChip,
@@ -666,7 +866,8 @@ export function classifyQaBatch(qas = []) {
 
   return items.map((item) => {
     if (item.editorialApproval === 'rejected') return item;
-    const key = `${String(item.language || 'auto').toLowerCase()}::${item.intentId}`;
+    const langKey = item.languageMeta?.key || normalizeLanguageKey(item.language || 'auto');
+    const key = `${langKey}::${item.intentId}`;
     if (seenCanonical.has(key)) {
       const firstNum = seenCanonical.get(key);
       const updatedIssues = [
@@ -691,7 +892,7 @@ export function classifyQaBatch(qas = []) {
   });
 }
 
-export function buildAndValidateFaqJsonLd(readyQas = []) {
+export function buildAndValidateFaqJsonLd(readyQas = [], { inLanguage = null } = {}) {
   if (!Array.isArray(readyQas) || readyQas.length === 0) {
     return { valid: false, schemaObject: null, jsonString: '', error: 'No publish-ready Q&A items' };
   }
@@ -699,6 +900,7 @@ export function buildAndValidateFaqJsonLd(readyQas = []) {
   const schemaObject = {
     '@context': 'https://schema.org',
     '@type': 'FAQPage',
+    ...(inLanguage ? { inLanguage: String(inLanguage) } : {}),
     mainEntity: readyQas.map((qa) => ({
       '@type': 'Question',
       name: String(qa.question || '').trim(),

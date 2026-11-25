@@ -207,77 +207,7 @@ export function hasHebrewContent(value) {
  * Determines whether a GEO report contains substantive Hebrew prose in PDF-rendered sections
  * (ignoring isolated language-switcher tokens such as "עברית" or raw hidden DOM blobs).
  */
-export function shouldGatePdfForHebrew(report) {
-  if (!report || typeof report !== 'object') return false;
-
-  const meta = report.meta || {};
-  const liveSignals = meta.live_signals || {};
-  const aioSignals = liveSignals.aio_signals || {};
-
-  const candidates = [
-    report.company_name,
-    meta.title,
-    meta.description,
-    report.summary_insight,
-    report.overall_recommendations,
-    report.competitive_insights,
-    aioSignals.h1_text,
-    ...(Array.isArray(aioSignals.h2_texts) ? aioSignals.h2_texts.slice(0, 12) : []),
-    typeof liveSignals.content_snippet === 'string' ? liveSignals.content_snippet.slice(0, 1000) : '',
-  ];
-
-  if (Array.isArray(report.top_action_items)) {
-    for (const item of report.top_action_items.slice(0, 15)) {
-      if (typeof item === 'string') {
-        candidates.push(item);
-      } else if (item && typeof item === 'object') {
-        candidates.push(item.title, item.action, item.recommendation, item.explanation);
-      }
-    }
-  }
-
-  if (Array.isArray(report.google_parameters)) {
-    for (const param of report.google_parameters.slice(0, 12)) {
-      if (!param || typeof param !== 'object') continue;
-      candidates.push(param.explanation, param.recommendation, param.verified_signals);
-    }
-  }
-
-  let totalHebChars = 0;
-  let totalLetters = 0;
-  const distinctHebWords = new Set();
-  let hasNarrativeField = false;
-
-  for (const raw of candidates) {
-    if (!raw || typeof raw !== 'string') continue;
-    const rawHebCount = (raw.match(/[\u0590-\u05FF]/g) || []).length;
-    // Strip isolated language-picker token ("עברית") from mostly non-Hebrew titles/snippets
-    const cleaned = rawHebCount <= 10
-      ? raw.replace(/(?:^|[\s|/•\-–,.;:()[\]])עברית(?=$|[\s|/•\-–,.;:()[\]])/g, ' ').trim()
-      : raw;
-
-    const hebMatches = cleaned.match(/[\u0590-\u05FF]/g) || [];
-    const letterMatches = cleaned.match(/[A-Za-z\u0590-\u05FF]/g) || [];
-    const hebCount = hebMatches.length;
-    const letterCount = letterMatches.length;
-
-    if (hebCount === 0) continue;
-    totalHebChars += hebCount;
-    totalLetters += letterCount;
-
-    const hebWords = cleaned.match(/[\u0590-\u05FF]{2,}/g) || [];
-    for (const w of hebWords) {
-      distinctHebWords.add(w);
-    }
-
-    if (hebCount >= 12 && letterCount > 0 && (hebCount / letterCount) >= 0.15) {
-      hasNarrativeField = true;
-    }
-  }
-
-  if (hasNarrativeField) return true;
-  if (distinctHebWords.size >= 5) return true;
-  if (totalHebChars >= 20 && totalLetters > 0 && (totalHebChars / totalLetters) >= 0.08) return true;
+export function shouldGatePdfForHebrew(_report) {
   return false;
 }
 
@@ -325,7 +255,10 @@ const MIRROR_OPEN = { '(': ')', '[': ']', '{': '}', '<': '>' };
 const MIRROR_CLOSE = { ')': '(', ']': '[', '}': '{', '>': '<' };
 
 const RTL_TOKEN_REGEX = /((?:[$€£₪]?\d[\d.,]*%?(?=\s|$|[),.;:?!])|[A-Za-z0-9](?:[A-Za-z0-9_.:/@#%+\-&]*[A-Za-z0-9%])?)(?:\s+(?:[A-Za-z0-9](?:[A-Za-z0-9_.:/@#%+\-&]*[A-Za-z0-9%])?))*|[\u0590-\u05FF]+|[^\S\r\n]+|.)/g;
-const DIRECTIONAL_RUN_REGEX = /(\([A-Za-z0-9][^()\u0590-\u05FF]*\)|[\u0590-\u05FF][\u0590-\u05FF\s"'()\-.,?!;:/]*[\u0590-\u05FF?!;:,."')\]]|[\u0590-\u05FF]+|[^\u0590-\u05FF]+)/g;
+// Separates RTL Hebrew phrases, LTR Latin/numeric phrases, and neutral separators between them
+const DIRECTIONAL_RUN_REGEX = /([\u0590-\u05FF]+(?:[\s"'-]+[\u0590-\u05FF]+)*|[A-Za-z0-9$€£₪]+(?:[\s_.:/@#%+\-&']+[A-Za-z0-9%]+)*|[^\u0590-\u05FFA-Za-z0-9$€£₪]+)/g;
+// For LTR lines with embedded Hebrew, match contiguous Hebrew phrases (including internal spaces and internal quotes like ע"ש)
+const INLINE_HEBREW_SEGMENT_REGEX = /([\u0590-\u05FF]+(?:(?:\s+|["'-])[\u0590-\u05FF]+)*|[^\u0590-\u05FF]+)/g;
 
 function toUtf16BeHex(str) {
   let hex = 'FEFF';
@@ -372,7 +305,9 @@ function drawRtlLineLogical(doc, line, rightX, y) {
   drawWithActualText(doc, line, () => {
     let cursorX = rightX;
     for (const run of runs) {
-      const out = containsHebrew(run) ? toVisualBidiString(run) : run;
+      const isHeb = containsHebrew(run);
+      const isNeutral = !isHeb && !/[A-Za-z0-9]/.test(run);
+      const out = (isHeb || isNeutral) ? toVisualBidiString(run) : run;
       const w = doc.getTextWidth(out);
       cursorX -= w;
       doc.text(out, cursorX, y);
@@ -385,21 +320,25 @@ function drawLtrLineWithInlineRtl(doc, line, leftX, y) {
     doc.text(line, leftX, y);
     return;
   }
-  const segments = line.match(/([\u0590-\u05FF](?:[\u0590-\u05FF0-9\s"'()\-.,/:]*[\u0590-\u05FF)])?|[^\u0590-\u05FF]+)/g) || [line];
+  const segments = line.match(INLINE_HEBREW_SEGMENT_REGEX) || [line];
   drawWithActualText(doc, line, () => {
     let cursorX = leftX;
-    for (const seg of segments) {
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i];
       if (containsHebrew(seg)) {
-        const segRuns = splitRtlLineIntoRuns(seg);
-        const segW = doc.getTextWidth(seg);
-        let rtlCursor = cursorX + segW;
-        for (const run of segRuns) {
-          const out = containsHebrew(run) ? toVisualBidiString(run) : run;
-          const w = doc.getTextWidth(out);
-          rtlCursor -= w;
-          doc.text(out, rtlCursor, y);
+        const prevSeg = i > 0 ? segments[i - 1] : '';
+        // Add subtle 1.2pt kerning clearance if preceded immediately by a non-space character (e.g. '>' in HTML tags)
+        if (prevSeg && !/\s$/.test(prevSeg)) {
+          cursorX += 1.2;
         }
-        cursorX += segW;
+        const out = toVisualBidiString(seg);
+        const w = doc.getTextWidth(out);
+        doc.text(out, cursorX, y);
+        cursorX += w;
+        const nextSeg = i + 1 < segments.length ? segments[i + 1] : '';
+        if (nextSeg && !/^\s/.test(nextSeg)) {
+          cursorX += 1.2;
+        }
       } else {
         const w = doc.getTextWidth(seg);
         doc.text(seg, cursorX, y);
@@ -414,7 +353,17 @@ export function wrapSingleParagraph(doc, text, maxWidth) {
   if (!clean) return [''];
 
   const safeWidth = Math.max(24, maxWidth);
-  const words = clean.split(/(\s+)/).filter((part) => part.length > 0);
+  // Keep inline Hebrew entity phrases unbroken across line wraps when they fit on a single line inside an LTR paragraph
+  let prepared = clean;
+  if (containsHebrew(clean) && detectTextDirection(clean, 'auto') === 'ltr') {
+    prepared = clean.replace(/[\u0590-\u05FF]+(?:(?:\s+|["'-])[\u0590-\u05FF]+)+/g, (phrase) => {
+      if (doc.getTextWidth(phrase) <= safeWidth * 0.78) {
+        return phrase.replace(/\s+/g, '\u00A0');
+      }
+      return phrase;
+    });
+  }
+  const words = prepared.split(/([ \t]+)/).filter((part) => part.length > 0).map((part) => part.replace(/\u00A0/g, ' '));
   const lines = [];
   let current = '';
 
@@ -617,12 +566,12 @@ export class PdfReportBuilder {
     this.doc.line(0, 38, A4_WIDTH, 38);
 
     this.applyFont('Arimo', 'bold', 8.5, [15, 23, 42]);
-    this.doc.text(this.headerTitle, this.marginX, 24);
+    drawLtrLineWithInlineRtl(this.doc, this.headerTitle, this.marginX, 24);
 
     if (this.headerSubtitle) {
       this.applyFont('Arimo', 'normal', 8.5, [100, 116, 139]);
       const w = this.doc.getTextWidth(this.headerSubtitle);
-      this.doc.text(this.headerSubtitle, A4_WIDTH - this.marginX - w, 24);
+      drawLtrLineWithInlineRtl(this.doc, this.headerSubtitle, A4_WIDTH - this.marginX - w, 24);
     }
   }
 
@@ -650,7 +599,7 @@ export class PdfReportBuilder {
         drawRtlLineLogical(this.doc, line, rightEdge, y);
       } else {
         const w = this.doc.getTextWidth(line);
-        this.doc.text(line, rightEdge - w, y);
+        drawLtrLineWithInlineRtl(this.doc, line, rightEdge - w, y);
       }
       return;
     }
@@ -725,13 +674,13 @@ export class PdfReportBuilder {
     }
 
     this.applyFont('Arimo', 'bold', 8, this.brandMutedRgb);
-    this.doc.text(cleanEyebrow.toUpperCase(), this.marginX + 18, cy);
+    drawLtrLineWithInlineRtl(this.doc, cleanEyebrow.toUpperCase(), this.marginX + 18, cy);
 
     if (rightKicker) {
       const cleanKicker = sanitizePdfText(rightKicker);
       this.applyFont('Arimo', 'normal', 8.5, [148, 163, 184]);
       const kw = this.doc.getTextWidth(cleanKicker);
-      this.doc.text(cleanKicker, this.marginX + this.contentWidth - 16 - kw, cy);
+      drawLtrLineWithInlineRtl(this.doc, cleanKicker, this.marginX + this.contentWidth - 16 - kw, cy);
     }
 
     cy += 20;
@@ -744,6 +693,7 @@ export class PdfReportBuilder {
         style: 'bold',
         size: 18,
         color: [255, 255, 255],
+        dir: 'ltr',
       });
       cy += 21;
     }
@@ -757,6 +707,7 @@ export class PdfReportBuilder {
         style: 'normal',
         size: 10.5,
         color: [203, 213, 225],
+        dir: 'ltr',
       });
       cy += 14;
     }
@@ -770,6 +721,7 @@ export class PdfReportBuilder {
         style: 'normal',
         size: 8.5,
         color: [148, 163, 184],
+        dir: 'ltr',
       });
       cy += 12;
     }
@@ -790,7 +742,7 @@ export class PdfReportBuilder {
         this.doc.setFillColor(bg[0], bg[1], bg[2]);
         this.doc.roundedRect(bx, cy - 11, pillW, 16, 4, 4, 'F');
         this.applyFont('Arimo', 'bold', 7.8, fg);
-        this.doc.text(text, bx + 8, cy);
+        drawLtrLineWithInlineRtl(this.doc, text, bx + 8, cy);
         bx += pillW + 6;
       }
     }
@@ -801,35 +753,49 @@ export class PdfReportBuilder {
   drawSectionHeader(title, subtitle = '', badge = '') {
     const cleanTitle = sanitizePdfText(title);
     const cleanSub = sanitizePdfText(subtitle);
+    const cleanBadge = badge ? sanitizePdfText(badge) : '';
+    let badgeW = 0;
+    if (cleanBadge) {
+      this.applyFont('Arimo', 'bold', 7.5);
+      badgeW = this.doc.getTextWidth(cleanBadge) + 20;
+    }
     this.applyFont('Arimo', 'bold', 12.5);
-    const needed = 34 + (cleanSub ? 14 : 0) + 28;
+    const maxTitleW = this.contentWidth - 14 - badgeW;
+    const titleLines = wrapMultilineText(this.doc, cleanTitle, maxTitleW);
+    const titleBlockH = Math.max(18, titleLines.length * 16);
+    const needed = titleBlockH + 16 + (cleanSub ? 14 : 0) + 28;
     this.ensureSpace(needed);
 
     const startY = this.y;
+    const titleDir = detectTextDirection(cleanTitle, 'auto');
     this.doc.setFillColor(this.brandRgb[0], this.brandRgb[1], this.brandRgb[2]);
-    this.doc.rect(this.marginX, startY + 2, 4, 15, 'F');
+    this.doc.rect(this.marginX, startY + 2, 4, titleBlockH - 3, 'F');
 
-    this.drawLine(cleanTitle, {
-      x: this.marginX + 10,
-      width: this.contentWidth - 110,
-      y: startY + 14,
-      font: 'Arimo',
-      style: 'bold',
-      size: 12.5,
-      color: [15, 23, 42],
-    });
+    let ty = startY + 14;
+    for (const tl of titleLines) {
+      this.drawLine(tl, {
+        x: this.marginX + 10,
+        width: maxTitleW,
+        y: ty,
+        font: 'Arimo',
+        style: 'bold',
+        size: 12.5,
+        color: [15, 23, 42],
+        dir: titleDir,
+      });
+      ty += 16;
+    }
 
-    if (badge) {
-      const cleanBadge = sanitizePdfText(badge);
+    if (cleanBadge) {
       this.applyFont('Arimo', 'bold', 7.5);
       const pw = this.doc.getTextWidth(cleanBadge) + 14;
       this.doc.setFillColor(this.brandLightRgb[0], this.brandLightRgb[1], this.brandLightRgb[2]);
       this.doc.roundedRect(this.marginX + this.contentWidth - pw, startY + 1, pw, 16, 4, 4, 'F');
       this.applyFont('Arimo', 'bold', 7.5, this.brandRgb);
-      this.doc.text(cleanBadge, this.marginX + this.contentWidth - pw + 7, startY + 12);
+      drawLtrLineWithInlineRtl(this.doc, cleanBadge, this.marginX + this.contentWidth - pw + 7, startY + 12);
     }
 
-    this.y = startY + 21;
+    this.y = startY + titleBlockH + 4;
     if (cleanSub) {
       this.drawParagraph(cleanSub, {
         fontSize: 8.8,
@@ -925,6 +891,7 @@ export class PdfReportBuilder {
     } = options;
 
     this.applyFont(font, fontStyle, fontSize, color);
+    const paraDir = detectTextDirection(text, dir);
     const lines = wrapMultilineText(this.doc, text, width);
 
     for (const line of lines) {
@@ -937,7 +904,7 @@ export class PdfReportBuilder {
         x,
         width,
         y: this.y + fontSize * 0.85,
-        dir,
+        dir: paraDir,
         align,
         font,
         style: fontStyle,
@@ -959,6 +926,8 @@ export class PdfReportBuilder {
     const pal = palettes[tone] || palettes.info;
     const innerW = this.contentWidth - 24;
 
+    const titleDir = detectTextDirection(title || '', 'auto');
+    const bodyDir = detectTextDirection(body || '', 'auto');
     this.applyFont('Arimo', 'bold', 10);
     const titleLines = wrapMultilineText(this.doc, title || '', innerW - (badge ? 90 : 0));
     this.applyFont('Arimo', 'normal', 9);
@@ -975,7 +944,7 @@ export class PdfReportBuilder {
 
     let cy = startY + 18;
     for (const tl of titleLines) {
-      this.drawLine(tl, { x: this.marginX + 12, width: innerW, y: cy, font: 'Arimo', style: 'bold', size: 10, color: pal.title });
+      this.drawLine(tl, { x: this.marginX + 12, width: innerW, y: cy, font: 'Arimo', style: 'bold', size: 10, color: pal.title, dir: titleDir });
       cy += 14;
     }
     if (badge) {
@@ -985,7 +954,7 @@ export class PdfReportBuilder {
       this.doc.setFillColor(255, 255, 255);
       this.doc.roundedRect(this.marginX + this.contentWidth - bw - 10, startY + 9, bw, 15, 4, 4, 'F');
       this.applyFont('Arimo', 'bold', 7.5, pal.title);
-      this.doc.text(cleanBadge, this.marginX + this.contentWidth - bw - 4, startY + 19);
+      drawLtrLineWithInlineRtl(this.doc, cleanBadge, this.marginX + this.contentWidth - bw - 4, startY + 19);
     }
 
     if (bodyLines.length > 0) {
@@ -995,7 +964,7 @@ export class PdfReportBuilder {
           cy += 5;
           continue;
         }
-        this.drawLine(bl, { x: this.marginX + 12, width: innerW, y: cy, font: 'Arimo', style: 'normal', size: 9, color: pal.text });
+        this.drawLine(bl, { x: this.marginX + 12, width: innerW, y: cy, font: 'Arimo', style: 'normal', size: 9, color: pal.text, dir: bodyDir });
         cy += 12.5;
       }
     }
@@ -1013,12 +982,12 @@ export class PdfReportBuilder {
     if (title) {
       this.ensureSpace(44);
       this.applyFont('Arimo', 'bold', 8.5, [51, 65, 85]);
-      this.doc.text(sanitizePdfText(title), this.marginX, this.y + 8);
+      drawLtrLineWithInlineRtl(this.doc, sanitizePdfText(title), this.marginX, this.y + 8);
       if (language) {
         const tag = sanitizePdfText(language).toUpperCase();
         this.applyFont('Arimo', 'bold', 7, [100, 116, 139]);
         const tw = this.doc.getTextWidth(tag);
-        this.doc.text(tag, this.marginX + this.contentWidth - tw, this.y + 8);
+        drawLtrLineWithInlineRtl(this.doc, tag, this.marginX + this.contentWidth - tw, this.y + 8);
       }
       this.y += 14;
     }
@@ -1084,8 +1053,9 @@ export class PdfReportBuilder {
         const size = blk.size || 9.2;
         const lh = blk.lineHeight || size + 3.5;
         this.applyFont('Arimo', blk.style || 'normal', size);
+        const resolvedBlockDir = detectTextDirection(blk.text || '', blk.dir || 'auto');
         const lines = wrapMultilineText(this.doc, blk.text || '', innerW);
-        preparedBlocks.push({ ...blk, lines, size, lh });
+        preparedBlocks.push({ ...blk, dir: resolvedBlockDir, lines, size, lh });
         estH += lines.length * lh + (blk.gapBottom ?? 6);
       }
     }
@@ -1104,7 +1074,7 @@ export class PdfReportBuilder {
       this.doc.roundedRect(this.marginX, startY, 4, estH, 2, 2, 'F');
 
       this.applyFont('Arimo', 'bold', 8, [100, 116, 139]);
-      this.doc.text(sanitizePdfText(headerLeft), this.marginX + 14, startY + 16);
+      drawLtrLineWithInlineRtl(this.doc, sanitizePdfText(headerLeft), this.marginX + 14, startY + 16);
 
       if (badgeText) {
         const bText = sanitizePdfText(badgeText);
@@ -1113,7 +1083,7 @@ export class PdfReportBuilder {
         this.doc.setFillColor(pal.bg[0], pal.bg[1], pal.bg[2]);
         this.doc.roundedRect(this.marginX + this.contentWidth - bw - 10, startY + 6, bw, 15, 4, 4, 'F');
         this.applyFont('Arimo', 'bold', 7.3, pal.fg);
-        this.doc.text(bText, this.marginX + this.contentWidth - bw - 4, startY + 16);
+        drawLtrLineWithInlineRtl(this.doc, bText, this.marginX + this.contentWidth - bw - 4, startY + 16);
       }
 
       let cy = startY + 30;
@@ -1168,7 +1138,7 @@ export class PdfReportBuilder {
 
     this.ensureSpace(46);
     this.applyFont('Arimo', 'bold', 8.5, pal.fg);
-    this.doc.text(`${sanitizePdfText(headerLeft)}  [${sanitizePdfText(badgeText)}]`, this.marginX, this.y + 12);
+    drawLtrLineWithInlineRtl(this.doc, `${sanitizePdfText(headerLeft)}  [${sanitizePdfText(badgeText)}]`, this.marginX, this.y + 12);
     this.y += 18;
     for (const blk of preparedBlocks) {
       if (blk.type === 'code') {
@@ -1230,8 +1200,10 @@ export class PdfReportBuilder {
         const bold = typeof cell === 'object' && cell !== null && cell.bold;
         const color = (typeof cell === 'object' && cell !== null && cell.color) || [30, 41, 59];
         this.applyFont('Arimo', bold ? 'bold' : 'normal', rowFontSize);
-        const lines = wrapMultilineText(this.doc, sanitizePdfText(text), colWidths[i] - padX * 2);
-        return { lines, bold, color, align: col.align || 'auto', dir: col.dir || 'auto' };
+        const cleanCellText = sanitizePdfText(text);
+        const cellDir = detectTextDirection(cleanCellText, col.dir || 'auto');
+        const lines = wrapMultilineText(this.doc, cleanCellText, colWidths[i] - padX * 2);
+        return { lines, bold, color, align: col.align || 'auto', dir: cellDir };
       });
 
       const maxLines = Math.max(1, ...preparedCells.map((c) => c.lines.length));

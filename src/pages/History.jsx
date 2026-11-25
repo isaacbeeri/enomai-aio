@@ -24,7 +24,6 @@ import { useAuth } from '../App';
 import CompanyLogo, { extractCleanDomain } from '../components/CompanyLogo';
 import { generateBrandSafetyPdf } from '../utils/brandSafetyPdf';
 import { generateGeoJourneyPdf } from '../utils/geoJourneyPdf';
-import { shouldGatePdfForHebrew } from '../utils/pdfEngine';
 import { downloadEvidenceTrailJson, downloadLlmsTxt } from '../utils/downloadHelper';
 import { generateQaCompliancePdf } from '../utils/qaCompliancePdf';
 
@@ -481,17 +480,16 @@ export default function HistoryPage() {
                       </span>
                     </div>
                     {hasJourneyData(activeAudit) && (() => {
-                      const auditHasHebrew = shouldGatePdfForHebrew(activeAudit);
                       return (
                         <div className="flex flex-wrap items-center gap-2">
                           <button
-                            onClick={() => !auditHasHebrew && handleDownloadHistoryJourneyPdf(activeAudit)}
-                            disabled={downloadingPdf || auditHasHebrew}
-                            title={auditHasHebrew ? 'Hebrew PDF export is temporarily gated while RTL PDF text-layer encoding is upgraded' : 'Download Report (PDF)'}
+                            onClick={() => handleDownloadHistoryJourneyPdf(activeAudit)}
+                            disabled={downloadingPdf}
+                            title="Download Report (PDF)"
                             className="px-3.5 py-2 rounded-xl bg-primary hover:bg-primary/90 text-white font-bold text-xs transition-all shadow-md flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                           >
                             {downloadingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-                            <span>{auditHasHebrew ? 'PDF Gated (Hebrew RTL)' : 'Download Report (PDF)'}</span>
+                            <span>Download Report (PDF)</span>
                           </button>
                           <button
                             type="button"
