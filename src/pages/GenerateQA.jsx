@@ -217,7 +217,9 @@ export default function GenerateQA() {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) {
+        if (inFlightRef.current) return;
         const data = await safeParseJson(res);
+        if (inFlightRef.current) return;
         const items = Array.isArray(data) ? data : (data.qas || []);
         setQas(items);
         if (!Array.isArray(data) && data.site_meta) {
@@ -477,6 +479,22 @@ export default function GenerateQA() {
       setBuilderScopeLanguage('all');
     }
   }, [builderScopeLanguage, verifiedLanguageGroups]);
+
+  const selectedScopeReadyQas = React.useMemo(() => {
+    if (builderScopeLanguage === 'all') return verifiedReadyQas;
+    return verifiedReadyQas.filter(
+      (q) => (q.languageMeta?.key || normalizeLanguageKey(q.language)) === builderScopeLanguage
+    );
+  }, [verifiedReadyQas, builderScopeLanguage]);
+
+  const selectedScopeSchemaValid = React.useMemo(() => {
+    if (selectedScopeReadyQas.length === 0) return false;
+    const selectedLangMeta = builderScopeLanguage !== 'all' ? resolveLanguageMeta(builderScopeLanguage) : null;
+    const check = buildAndValidateFaqJsonLd(selectedScopeReadyQas, {
+      inLanguage: selectedLangMeta ? selectedLangMeta.bcp47 : null,
+    });
+    return Boolean(check.valid);
+  }, [selectedScopeReadyQas, builderScopeLanguage]);
 
   const getVerifiedQas = () => verifiedReadyQas;
 
@@ -787,7 +805,7 @@ export default function GenerateQA() {
         </div>
 
         <div className="lg:col-span-8 min-w-0 space-y-6">
-          {qas.length > 0 && (
+          {!loading && qas.length > 0 && (
             <div className="space-y-4">
               {/* Reviewed Company Brand Header */}
               <div className="glass-panel rounded-2xl p-5 border-l-4 border-l-primary flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-md">
@@ -828,22 +846,12 @@ export default function GenerateQA() {
                     onClick={() => {
                       const next = !domainFilterOnly;
                       setDomainFilterOnly(next);
+                      setAiBuilderSpecInfo(null);
                       fetchSavedQas(url, next);
                     }}
                     className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer"
                   >
                     {domainFilterOnly ? 'Scope: Current Domain' : 'Scope: All Domains'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDownloadAiWebBuilder()}
-                    disabled={verifiedReadyQas.length === 0}
-                    title={verifiedReadyQas.length === 0 ? 'Requires at least 1 fully verified & source-grounded Q&A pair' : 'Download No-Fault AI Web Builder Specification (.json)'}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold transition-all shadow-sm ${verifiedReadyQas.length === 0 ? 'bg-slate-100 dark:bg-slate-900/50 border border-slate-200 dark:border-white/5 text-slate-400 cursor-not-allowed opacity-60' : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-600/20 cursor-pointer'}`}
-                  >
-                    <Cpu className="w-3.5 h-3.5" />
-                    <span>Ready for your AI Web Builder ({verifiedReadyQas.length})</span>
-                    <Download className="w-3 h-3 opacity-90" />
                   </button>
                   <button
                     onClick={handleExportSchema}
@@ -880,8 +888,8 @@ export default function GenerateQA() {
                 </div>
               )}
 
-              {/* Ready for AI Web Builder Control Panel & Next Steps */}
-              {verifiedReadyQas.length > 0 ? (
+              {/* Ready for AI Web Builder Control Panel & Next Steps (only rendered once generation & verification are complete) */}
+              {!loading && savingEditId === null && verifiedReadyQas.length > 0 && selectedScopeSchemaValid ? (
                 <div className="glass-panel rounded-2xl p-5 border border-emerald-500/30 bg-gradient-to-r from-emerald-500/5 to-transparent space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-emerald-500/15 pb-3">
                     <div>
@@ -901,13 +909,13 @@ export default function GenerateQA() {
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-                    <div className="sm:col-span-5">
+                    <div className="sm:col-span-4">
                       <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
                         Language Package Scope
                       </label>
                       <select
                         value={builderScopeLanguage}
-                        onChange={(e) => setBuilderScopeLanguage(e.target.value)}
+                        onChange={(e) => { setBuilderScopeLanguage(e.target.value); setAiBuilderSpecInfo(null); }}
                         className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-xl py-2 px-3 text-xs font-semibold text-slate-800 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                       >
                         <option value="all">
@@ -927,7 +935,7 @@ export default function GenerateQA() {
                       </label>
                       <select
                         value={builderHtmlLayout}
-                        onChange={(e) => setBuilderHtmlLayout(e.target.value)}
+                        onChange={(e) => { setBuilderHtmlLayout(e.target.value); setAiBuilderSpecInfo(null); }}
                         className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-xl py-2 px-3 text-xs font-semibold text-slate-800 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                       >
                         <option value="accordion">Expandable Accordion (&lt;details&gt;/&lt;summary&gt;)</option>
@@ -935,23 +943,17 @@ export default function GenerateQA() {
                       </select>
                     </div>
 
-                    <div className="sm:col-span-3 flex gap-2">
+                    <div className="sm:col-span-4">
                       <button
                         type="button"
                         onClick={() => handleDownloadAiWebBuilder()}
-                        className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs py-2 px-3 rounded-xl shadow-md shadow-emerald-600/20 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                        disabled={selectedScopeReadyQas.length === 0 || !selectedScopeSchemaValid}
+                        title="Download strict, validated No-Fault AI Web Builder JSON specification for your selected scope and component style"
+                        className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-extrabold text-xs py-2 px-3 rounded-xl shadow-md shadow-emerald-600/20 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                       >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Download .JSON</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDownloadAiWebBuilder({ copyOnly: true })}
-                        title="Copy verified No-Fault JSON payload for AI Agent chat"
-                        className="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-slate-800 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center justify-center gap-1 shrink-0 cursor-pointer"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>{copiedId === 'builder-master-json' ? 'Copied!' : 'Copy'}</span>
+                        <Cpu className="w-3.5 h-3.5 shrink-0" />
+                        <span>Ready for your AI Web Builder ({selectedScopeReadyQas.length})</span>
+                        <Download className="w-3.5 h-3.5 opacity-90 shrink-0" />
                       </button>
                     </div>
                   </div>
@@ -1047,7 +1049,7 @@ export default function GenerateQA() {
               </div>
             )}
 
-            {!loading && qas.length === 0 ? (
+            {loading ? null : (qas.length === 0 ? (
               <div className="glass-panel rounded-2xl p-12 text-center text-[#524C66] dark:text-slate-400">
                 <BrainCircuit className="w-12 h-12 text-[#8B5CF6]/50 dark:text-slate-700 mx-auto mb-4" />
                 <h4 className="text-base font-bold text-[#141026] dark:text-slate-300">Workspace Empty</h4>
@@ -1243,7 +1245,7 @@ export default function GenerateQA() {
                   </div>
                 );
               })
-            )}
+            ))}
           </div>
         </div>
 
