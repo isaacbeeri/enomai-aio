@@ -200,22 +200,53 @@ export function downloadLlmsTxt(report, fallbackUrl = '') {
  * from a verified code snippet so the receiving AI web builder gets both the unified snippet
  * and pre-validated, syntax-checked artifacts.
  */
+const CLIENT_FORBIDDEN_PLACEHOLDERS = [
+  /\bYOUR_[A-Z0-9_]{2,}\b/,
+  /\bINSERT_[A-Z0-9_]{2,}\b/,
+  /\bREPLACE_WITH_[A-Z0-9_]{2,}\b/,
+  /\bexample\.com\b/i,
+  /\bsampleblog\.org\b/i,
+  /\bplaceholder\.com\b/i,
+  /\blorem\s+ipsum\b/i,
+  /\[Your\s+(?:Company|Brand|Domain|Website|Logo|Phone|Email)\]/i,
+];
+
 function parseAndValidateCodeArtifacts(rawCode = '') {
   const code = String(rawCode || '').trim();
   const jsonLdBlocks = [];
   const jsonLdValidation = [];
+  const validationErrors = [];
+
+  if (code.length < 20) {
+    validationErrors.push('Generated code payload is empty or too short');
+  }
+
+  const scriptOpenCount = (code.match(/<script\b[^>]*>/gi) || []).length;
+  const scriptCloseCount = (code.match(/<\/script>/gi) || []).length;
+  const styleOpenCount = (code.match(/<style\b[^>]*>/gi) || []).length;
+  const styleCloseCount = (code.match(/<\/style>/gi) || []).length;
+  const balancedTags = scriptOpenCount === scriptCloseCount && styleOpenCount === styleCloseCount;
+  if (!balancedTags) {
+    validationErrors.push('Unbalanced <script> or <style> tags');
+  }
 
   const scriptRegex = /<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
   let match;
   while ((match = scriptRegex.exec(code)) !== null) {
     const inner = String(match[1] || '').trim();
-    if (!inner) continue;
+    if (!inner) {
+      jsonLdValidation.push({ valid: false, error: 'Empty JSON-LD <script> block' });
+      validationErrors.push('Empty JSON-LD <script> block');
+      continue;
+    }
     try {
       const parsed = JSON.parse(inner);
       jsonLdBlocks.push(parsed);
       jsonLdValidation.push({ valid: true, schema_type: parsed['@type'] || (Array.isArray(parsed['@graph']) ? '@graph' : 'Schema') });
     } catch (err) {
-      jsonLdValidation.push({ valid: false, error: err?.message || 'Invalid JSON-LD syntax' });
+      const msg = err?.message || 'Invalid JSON-LD syntax';
+      jsonLdValidation.push({ valid: false, error: msg });
+      validationErrors.push(`Invalid JSON-LD syntax: ${msg}`);
     }
   }
 
@@ -225,17 +256,24 @@ function parseAndValidateCodeArtifacts(rawCode = '') {
       const parsed = JSON.parse(code);
       jsonLdBlocks.push(parsed);
       jsonLdValidation.push({ valid: true, schema_type: parsed['@type'] || (Array.isArray(parsed['@graph']) ? '@graph' : 'JSON') });
-    } catch {
-      // Not pure JSON
+    } catch (err) {
+      const msg = err?.message || 'Invalid JSON syntax';
+      jsonLdValidation.push({ valid: false, error: msg });
+      validationErrors.push(`Invalid JSON syntax: ${msg}`);
     }
   }
 
+  const hasForbiddenPlaceholders = CLIENT_FORBIDDEN_PLACEHOLDERS.some((re) => re.test(code));
+  if (hasForbiddenPlaceholders) {
+    validationErrors.push('Contains unresolved dummy placeholder tokens');
+  }
+
   const hasRobotsDirectives = /User-agent:\s*(?:GPTBot|OAI-SearchBot|ClaudeBot|PerplexityBot|Google-Extended|\*)/i.test(code);
-  const hasHtmlMarkup = /<(?:section|aside|nav|header|main|article|footer|table|h1|h2|h3|p|img|ul|ol|div)\b/i.test(code);
+  const hasHtmlMarkup = /<(?:section|aside|nav|header|main|article|footer|table|h1|h2|h3|p|img|ul|ol|div|meta)\b/i.test(code);
   const hasCssRules = /<style\b|content-visibility\s*:/i.test(code);
 
   const targetLocations = [];
-  if (jsonLdBlocks.length > 0 || /<link[^>]+rel=["']canonical["']|<script[^>]+defer/i.test(code)) {
+  if (jsonLdBlocks.length > 0 || /<link[^>]+rel=["']canonical["']|<meta[^>]+name=["']viewport["']|<script[^>]+defer/i.test(code)) {
     targetLocations.push('HTML <head> (JSON-LD structured data / head tags)');
   }
   if (hasHtmlMarkup) {
@@ -248,8 +286,13 @@ function parseAndValidateCodeArtifacts(rawCode = '') {
     targetLocations.push('Public /robots.txt file at domain root');
   }
 
+  const syntaxVerified =
+    validationErrors.length === 0 &&
+    jsonLdValidation.every((v) => v.valid);
+
   return {
-    syntax_verified: jsonLdValidation.every((v) => v.valid),
+    syntax_verified: syntaxVerified,
+    errors: validationErrors,
     target_injection_locations: targetLocations.length > 0 ? targetLocations : ['Primary Page Template'],
     validated_json_ld_objects: jsonLdBlocks,
     contains_semantic_html: hasHtmlMarkup,
@@ -309,6 +352,9 @@ export function buildAiWebBuilderSpec({
   }
 
   const parsedArtifacts = parseAndValidateCodeArtifacts(primaryCodePayload);
+  if (!parsedArtifacts.syntax_verified) {
+    throw new Error(`No-Fault Verification Gate blocked "${paramName}": ${parsedArtifacts.errors.join('; ') || 'Code syntax check failed'}`);
+  }
   const isTemplateDraft = Boolean(
     solution?.is_template_draft ||
     parameter?.is_template_draft ||
@@ -453,6 +499,75 @@ export function buildAiWebBuilderSpec({
       official_standards_references: referenceLinks,
     },
     post_implementation_verification_checklist: postChecks,
+  };
+}
+
+/**
+ * Validates and verifies a generated Ranking Audit solution client-side (including
+ * syntax/JSON-LD validation and No-Fault AI Web Builder spec packaging when measured).
+ */
+export function validateAndVerifySolutionPayload({
+  report,
+  url = '',
+  parameter,
+  solution,
+}) {
+  if (!solution || typeof solution !== 'object' || !String(solution.code_content || '').trim()) {
+    return { verified: false, error: 'No generated code payload returned.' };
+  }
+  if (solution.verification && solution.verification.verified === false) {
+    return { verified: false, error: 'Server verification gate rejected generated code.' };
+  }
+
+  const parsedArtifacts = parseAndValidateCodeArtifacts(solution.code_content);
+  if (!parsedArtifacts.syntax_verified) {
+    return {
+      verified: false,
+      error: parsedArtifacts.errors.join('; ') || 'Generated code failed syntax validation.',
+      parsedArtifacts,
+    };
+  }
+
+  const canExportNoFault = Boolean(
+    report &&
+    parameter &&
+    !(report.crawl_blocked || report.crawl_status === 'blocked' || report.crawl_insufficient || report.crawl_status === 'insufficient_data') &&
+    parameter.measured !== false &&
+    parameter.score !== null &&
+    parameter.score !== undefined
+  );
+
+  let spec = null;
+  if (canExportNoFault) {
+    try {
+      spec = buildAiWebBuilderSpec({ report, url, parameter, solution });
+    } catch (err) {
+      return {
+        verified: false,
+        error: err?.message || 'Could not validate No-Fault AI Web Builder specification.',
+        parsedArtifacts,
+      };
+    }
+  }
+
+  const checks = [
+    ...(Array.isArray(solution.verification?.checks) && solution.verification.checks.length > 0
+      ? solution.verification.checks
+      : [
+          'Code & markup syntax verified',
+          ...(parsedArtifacts.validated_json_ld_objects.length > 0
+            ? [`${parsedArtifacts.validated_json_ld_objects.length} JSON-LD schema block(s) validated`]
+            : []),
+        ]),
+    ...(canExportNoFault ? ['No-Fault AI Web Builder package ready'] : ['Syntax verified (requires measured live telemetry for AI Builder export)']),
+  ];
+
+  return {
+    verified: true,
+    canExportNoFault,
+    parsedArtifacts,
+    spec,
+    checks,
   };
 }
 
