@@ -1258,6 +1258,7 @@ ${pillarExamples.slice(0, 3).map((p, i) => `    {
       parameterName: relabelStaticHtmlParamName(param.fullName || param.name, { cwvMeasuredByPsi }),
       score: param.score ?? null,
       verified_signals: param.verified_signals || '',
+      scoring_insight: param.scoring_insight || null,
       explanation: sanitizeCausalLanguage(param.explanation || param.reason || ''),
       strategy_context: sanitizeCausalLanguage(sol?.description || ''),
       recommendation: sanitizeCausalLanguage(param.recommendation || ''),
@@ -1285,6 +1286,7 @@ ${pillarExamples.slice(0, 3).map((p, i) => `    {
         parameterName: paramLabel,
         score: item.score ?? null,
         verified_signals: item.verified_signals || '',
+        scoring_insight: item.scoring_insight || null,
         explanation: sanitizeCausalLanguage(item.explanation || ''),
         strategy_context: sanitizeCausalLanguage(sol?.description || ''),
         recommendation: sanitizeCausalLanguage(item.recommendation || item.action || ''),
@@ -1393,6 +1395,65 @@ ${pillarExamples.slice(0, 3).map((p, i) => `    {
       ],
     });
 
+    if (selectedParamRemedy) {
+      const sp = selectedParamRemedy;
+      const si = sp.scoring_insight || null;
+      const spBlocks = [
+        ...(sp.verified_signals ? [{
+          text: `Verified Signals: ${sp.verified_signals}`,
+          style: 'bold',
+          size: 8.3,
+          lineHeight: 11.8,
+          color: [22, 101, 52],
+          gapBottom: 4,
+        }] : []),
+        ...(sp.explanation ? [{
+          text: `Verified Live DOM Diagnosis: ${sanitizeCausalLanguage(sp.explanation)}`,
+          size: 8.6,
+          lineHeight: 12.2,
+          color: [15, 23, 42],
+          gapBottom: 4,
+        }] : []),
+        ...(si ? [
+          {
+            text: `What ${sp.score != null ? `${sp.score}/10` : 'This Score'} Means: ${si.meaning}`,
+            size: 8.4,
+            lineHeight: 12.0,
+            color: [15, 23, 42],
+            gapBottom: 3,
+          },
+          {
+            text: `How It Was Calculated: ${si.calculation}`,
+            size: 8.4,
+            lineHeight: 12.0,
+            color: [30, 41, 59],
+            gapBottom: 3,
+          },
+          {
+            text: `Verification & Trustworthiness (${si.trustBadge}): ${si.validity}`,
+            size: 8.4,
+            lineHeight: 12.0,
+            color: [22, 101, 52],
+            gapBottom: 4,
+          },
+        ] : []),
+        ...(sp.recommendation ? [{
+          text: `Recommended Action: ${sanitizeCausalLanguage(sp.recommendation)}`,
+          style: 'bold',
+          size: 8.5,
+          lineHeight: 12.0,
+          color: [15, 23, 42],
+          gapBottom: 2,
+        }] : []),
+      ];
+      builder.drawCard({
+        headerLeft: `Selected Parameter Inspector: ${sp.fullName || sp.name}`,
+        badgeText: sp.score != null ? `SCORE: ${sp.score}/10` : 'INSPECTED',
+        badgeTone: 'brand',
+        blocks: spBlocks,
+      });
+    }
+
     if (Array.isArray(selectedDiagnosticItems) && selectedDiagnosticItems.length > 0) {
       builder.drawSectionHeader(
         'Selected Diagnostic Findings & Recommended Actions',
@@ -1490,6 +1551,16 @@ ${pillarExamples.slice(0, 3).map((p, i) => `    {
         text: `Why This Change Is Needed: ${rem.explanation}`,
         size: 8.6,
         lineHeight: 12.2,
+        gapBottom: 4,
+      });
+    }
+
+    if (rem.scoring_insight) {
+      blocks.push({
+        text: `Score Meaning (${rem.scoring_insight.trustBadge || 'Verified'}): ${rem.scoring_insight.meaning}\nHow Calculated: ${rem.scoring_insight.calculation}\nVerification & Trustworthiness: ${rem.scoring_insight.validity}`,
+        size: 8.3,
+        lineHeight: 11.8,
+        color: [30, 41, 59],
         gapBottom: 4,
       });
     }
