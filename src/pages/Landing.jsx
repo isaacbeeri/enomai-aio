@@ -97,6 +97,10 @@ export default function Landing() {
   const [oauthPopup, setOauthPopup] = useState(null); // { provider: 'google' | 'microsoft' }
 
   // Forgot / Reset Password States
+  const [inviteMode, setInviteMode] = useState(false);
+  const [inviteToken, setInviteToken] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [inviteNotice, setInviteNotice] = useState('');
   const [forgotMode, setForgotMode] = useState(/** @type {boolean | 'request' | 'reset'} */ (false));
   const [resetEmail, setResetEmail] = useState('');
   const [resetCode, setResetCode] = useState('');
@@ -124,6 +128,12 @@ export default function Landing() {
 
   const openAuthModal = (mode = 'login') => {
     setIsLogin(mode === 'login');
+    setInviteMode(mode === 'invite');
+    if (mode !== 'invite') {
+      setInviteToken('');
+      setConfirmPassword('');
+      setInviteNotice('');
+    }
     setForgotMode(false);
     setMfaStep(null);
     setMfaOtpAuthUrl('');
@@ -210,11 +220,31 @@ export default function Landing() {
       const mode = (params.get('mode') || '').toLowerCase();
       const paramEmail = params.get('email');
       const paramCode = params.get('code');
+      const paramToken = params.get('token');
 
-      if (mode === 'reset') {
+      if (mode === 'invite') {
+        if (paramEmail) {
+          setEmail(paramEmail.trim());
+          setUsernameOrEmail(paramEmail.trim());
+        }
+        if (paramToken) setInviteToken(paramToken.trim());
+        setInviteMode(true);
+        setIsLogin(false);
+        setForgotMode(false);
+        setMfaStep(null);
+        setPassword('');
+        setConfirmPassword('');
+        setAgreeTc(true);
+        setInviteNotice('Your Enomai AIO account has been pre-provisioned with 5 free audit credits. Set your password below, then optionally configure 2FA to sign in.');
+        setError('');
+        setResetSuccessMessage('');
+        setAuthModalOpen(true);
+        window.history.replaceState({}, '', window.location.pathname);
+      } else if (mode === 'reset') {
         if (paramEmail) setResetEmail(paramEmail);
         if (paramCode) setResetCode(paramCode.trim().toUpperCase());
         setIsLogin(true);
+        setInviteMode(false);
         setMfaStep(null);
         setForgotMode('reset');
         setError('');
@@ -223,6 +253,10 @@ export default function Landing() {
         window.history.replaceState({}, '', window.location.pathname);
       } else if (mode === 'login' || mode === 'register') {
         openAuthModal(mode);
+        if (paramEmail) {
+          setEmail(paramEmail.trim());
+          setUsernameOrEmail(paramEmail.trim());
+        }
         window.history.replaceState({}, '', window.location.pathname);
       }
     } catch {
@@ -251,27 +285,44 @@ export default function Landing() {
     setError('');
     setLoading(true);
 
-    if (!isLogin && !agreeTc) {
-      setError('You must accept the Terms & Conditions to register.');
+    if ((!isLogin || inviteMode) && !agreeTc) {
+      setError('You must accept the Terms & Conditions to continue.');
       setLoading(false);
       return;
     }
 
-    const isOauthCompletion = !isLogin && Boolean(pendingOauthCompletion);
-    const endpoint = isLogin
-      ? '/api/auth/login'
-      : (isOauthCompletion ? '/api/auth/oauth' : '/api/auth/register');
-    const body = isLogin
-      ? { usernameOrEmail, password }
-      : (isOauthCompletion
-          ? {
-              email: pendingOauthCompletion.email,
-              oauth_provider: pendingOauthCompletion.oauth_provider,
-              oauth_id: pendingOauthCompletion.oauth_id,
-              password,
-              agree_tc: agreeTc
-            }
-          : { email, password, agree_tc: agreeTc });
+    if (inviteMode) {
+      if (String(password).length < 6) {
+        setError('Password must be at least 6 characters long.');
+        setLoading(false);
+        return;
+      }
+      if (confirmPassword && password !== confirmPassword) {
+        setError('Passwords do not match. Please re-enter.');
+        setLoading(false);
+        return;
+      }
+    }
+
+    const isOauthCompletion = !isLogin && !inviteMode && Boolean(pendingOauthCompletion);
+    const endpoint = inviteMode
+      ? '/api/auth/accept-invite'
+      : isLogin
+        ? '/api/auth/login'
+        : (isOauthCompletion ? '/api/auth/oauth' : '/api/auth/register');
+    const body = inviteMode
+      ? { email: email || usernameOrEmail, password, agree_tc: agreeTc, token: inviteToken }
+      : isLogin
+        ? { usernameOrEmail, password }
+        : (isOauthCompletion
+            ? {
+                email: pendingOauthCompletion.email,
+                oauth_provider: pendingOauthCompletion.oauth_provider,
+                oauth_id: pendingOauthCompletion.oauth_id,
+                password,
+                agree_tc: agreeTc
+              }
+            : { email, password, agree_tc: agreeTc });
 
     try {
       const res = await fetch(endpoint, {
@@ -285,6 +336,26 @@ export default function Landing() {
         throw new Error(data.error || 'Authentication failed');
       }
       setPendingOauthCompletion(null);
+
+      if (data.invite_claim_required) {
+        const targetEmail = data.email || usernameOrEmail || email;
+        setEmail(targetEmail);
+        setUsernameOrEmail(targetEmail);
+        setInviteMode(true);
+        setIsLogin(false);
+        setPassword('');
+        setConfirmPassword('');
+        setAgreeTc(true);
+        setInviteNotice(data.message || 'Your account was pre-invited! Choose a password below to activate your account.');
+        setError('');
+        setLoading(false);
+        return;
+      }
+
+      setInviteMode(false);
+      setInviteToken('');
+      setConfirmPassword('');
+      setInviteNotice('');
 
       if (data.requires_registration_completion) {
         setPendingOauthCompletion({
@@ -2136,13 +2207,29 @@ export default function Landing() {
             ) : (
               <>
                 <div className="text-center mb-5">
+                  {inviteMode && (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F4ECFD] border border-[#E9DDFB] text-[#7C3AED] text-[11px] font-bold mb-2">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Pre-Invited Account • 5 Free Audit Credits</span>
+                    </span>
+                  )}
                   <h3 className="text-xl font-extrabold text-[#141026]">
-                    {isLogin ? 'Sign In to Dashboard' : 'Create Free Account'}
+                    {inviteMode
+                      ? 'Set Your Password'
+                      : (isLogin ? 'Sign In to Dashboard' : 'Create Free Account')}
                   </h3>
                   <p className="text-xs text-[#6E6585] mt-1">
-                    {isLogin ? 'Access your saved audits, Q&As, and PDF reports' : 'Start with 5 free live audit credits'}
+                    {inviteMode
+                      ? 'Step 1 of 2: Choose your password, then optionally set up 2FA and sign in'
+                      : (isLogin ? 'Access your saved audits, Q&As, and PDF reports' : 'Start with 5 free live audit credits')}
                   </p>
                 </div>
+
+                {inviteMode && inviteNotice && (
+                  <div className="mb-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 text-center font-medium">
+                    {inviteNotice}
+                  </div>
+                )}
 
                 {error && (
                   <div className="mb-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 text-center">
@@ -2206,20 +2293,21 @@ export default function Landing() {
 
                   <div>
                     <label className="block text-xs font-semibold text-[#524C66] mb-1.5 uppercase tracking-wide">
-                      Password
+                      {inviteMode ? 'Create Password (min. 6 characters)' : 'Password'}
                     </label>
                     <div className="relative">
                       <Lock className="absolute left-3 top-3 w-4 h-4 text-[#8B7FA8]" />
                       <input
                         type="password"
                         required
+                        minLength={inviteMode || !isLogin ? 6 : undefined}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        placeholder="••••••••"
+                        placeholder={inviteMode ? 'Choose a strong password' : '••••••••'}
                         className="w-full bg-[#FAF8FF] border border-[#E4DBF5] rounded-xl py-2.5 pl-10 pr-4 text-sm text-[#141026] placeholder-[#9B90B4] focus:outline-none focus:border-[#7C3AED]"
                       />
                     </div>
-                    {isLogin && (
+                    {isLogin && !inviteMode && (
                       <div className="text-right mt-1.5">
                         <button
                           type="button"
@@ -2235,6 +2323,26 @@ export default function Landing() {
                       </div>
                     )}
                   </div>
+
+                  {inviteMode && (
+                    <div>
+                      <label className="block text-xs font-semibold text-[#524C66] mb-1.5 uppercase tracking-wide">
+                        Confirm Password
+                      </label>
+                      <div className="relative">
+                        <Lock className="absolute left-3 top-3 w-4 h-4 text-[#8B7FA8]" />
+                        <input
+                          type="password"
+                          required
+                          minLength={6}
+                          value={confirmPassword}
+                          onChange={(e) => setConfirmPassword(e.target.value)}
+                          placeholder="Re-enter your password"
+                          className="w-full bg-[#FAF8FF] border border-[#E4DBF5] rounded-xl py-2.5 pl-10 pr-4 text-sm text-[#141026] placeholder-[#9B90B4] focus:outline-none focus:border-[#7C3AED]"
+                        />
+                      </div>
+                    </div>
+                  )}
 
                   {!isLogin && (
                     <>
@@ -2261,7 +2369,7 @@ export default function Landing() {
                     disabled={loading}
                     className="w-full bg-[#7C3AED] hover:bg-[#6D28D9] text-white font-semibold text-sm py-2.5 rounded-xl transition-all shadow-md shadow-[#7C3AED]/20 flex items-center justify-center gap-2 mt-2 cursor-pointer"
                   >
-                    <span>{loading ? 'Processing...' : (isLogin ? 'Sign In' : 'Register Account')}</span>
+                    <span>{loading ? 'Processing...' : (inviteMode ? 'Set Password & Continue to Optional 2FA' : (isLogin ? 'Sign In' : 'Register Account'))}</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 </form>

@@ -321,7 +321,49 @@ router.post('/auth/register', async (req, res) => {
 
     const existingEmail = await dbGet('SELECT * FROM users WHERE LOWER(email) = LOWER(?)', [cleanEmail]);
     if (existingEmail) {
-      return res.status(400).json({ error: 'An account with this email already exists. Please Sign In.' });
+      const isUnclaimedInvite = !existingEmail.password && (!existingEmail.oauth_provider || existingEmail.oauth_provider === 'local');
+      if (!isUnclaimedInvite) {
+        return res.status(400).json({ error: 'An account with this email already exists. Please Sign In.' });
+      }
+      if (getEffectiveApprovalStatus(existingEmail) === 'blocked') {
+        return res.status(403).json({ error: 'Your account has been blocked by an administrator.' });
+      }
+      const hashedInvitePw = await bcrypt.hash(password, 10);
+      const inviteMfaSecret = (existingEmail.mfa_secret && existingEmail.mfa_secret.length >= 16)
+        ? existingEmail.mfa_secret
+        : generateMfaSecret();
+      const inviteUsername = existingEmail.username || await generateUniqueUsername(cleanEmail);
+      const nowInvite = new Date();
+      const monthInvite = `${nowInvite.getFullYear()}-${String(nowInvite.getMonth() + 1).padStart(2, '0')}`;
+      await dbRun(
+        `UPDATE users
+         SET username = ?, password = ?, tokens_last_reset = COALESCE(tokens_last_reset, ?),
+             mfa_secret = ?, mfa_enabled = 0, mfa_enforced = 0, has_agreed_tc = 1,
+             approval_status = 'approved', reset_code_hash = NULL, reset_code_expires = NULL,
+             created_at = CURRENT_TIMESTAMP
+         WHERE id = ?`,
+        [inviteUsername, hashedInvitePw, monthInvite, inviteMfaSecret, existingEmail.id]
+      );
+      const claimedUser = await dbGet('SELECT * FROM users WHERE id = ?', [existingEmail.id]);
+      const claimedToken = signUserJwt(claimedUser);
+      const isClaimedAdmin = checkIsAdmin(claimedUser);
+      await logUserAction(claimedUser.id, cleanEmail, 'INVITE_ACCEPTED', { method: 'register_form', mfa_enabled: false });
+      return res.status(200).json({
+        token: claimedToken,
+        user: {
+          id: claimedUser.id,
+          username: claimedUser.username,
+          email: claimedUser.email,
+          tokens_remaining: isClaimedAdmin ? 999999 : (claimedUser.tokens_remaining ?? 5),
+          is_premium: isClaimedAdmin ? 1 : (claimedUser.is_premium ?? 0),
+          is_admin: isClaimedAdmin ? 1 : (claimedUser.is_admin ?? 0),
+          has_agreed_tc: 1,
+          mfa_enabled: 0,
+          approval_status: 'approved'
+        },
+        mfa_recommended: true,
+        mfa_setup: buildMfaSetupPayload(claimedUser.id, cleanEmail, inviteMfaSecret, claimedUser.username)
+      });
     }
 
     const cleanUsername = await generateUniqueUsername(cleanEmail);
@@ -367,6 +409,102 @@ router.post('/auth/register', async (req, res) => {
   }
 });
 
+
+// Auth: Accept Invitation — Set Password & Proceed to Optional 2FA Setup
+router.post('/auth/accept-invite', async (req, res) => {
+  const { email, password, agree_tc, token } = req.body || {};
+  if (!email || !String(email).trim() || !password) {
+    return res.status(400).json({ error: 'Email and password are required' });
+  }
+  if (agree_tc !== true) {
+    return res.status(400).json({ error: 'You must accept the Terms & Conditions to activate your account.' });
+  }
+  if (String(password).length < 6) {
+    return res.status(400).json({ error: 'Password must be at least 6 characters long' });
+  }
+
+  const cleanEmail = String(email).trim().toLowerCase();
+  const cleanToken = String(token || '').trim();
+
+  try {
+    const blockedDomain = await isEmailDomainBlocked(cleanEmail);
+    if (blockedDomain && cleanEmail !== 'isaac.beeri@gmail.com') {
+      return res.status(403).json({
+        error: `Access for domain @${blockedDomain} has been blocked by an administrator.`,
+        approval_status: 'blocked',
+        domain_blocked: blockedDomain
+      });
+    }
+
+    const user = await dbGet('SELECT * FROM users WHERE LOWER(email) = LOWER(?)', [cleanEmail]);
+    if (!user) {
+      return res.status(404).json({ error: 'No pending invitation found for this email. You can create a new account instead.' });
+    }
+    if (getEffectiveApprovalStatus(user) === 'blocked') {
+      return res.status(403).json({ error: 'Your account has been blocked by an administrator.' });
+    }
+
+    const hasValidInviteToken = Boolean(
+      cleanToken &&
+      user.reset_code_hash &&
+      user.reset_code_hash === hashResetCode(cleanToken) &&
+      (!user.reset_code_expires || Date.now() <= Number(user.reset_code_expires))
+    );
+
+    if (user.password && !hasValidInviteToken) {
+      return res.status(400).json({ error: 'This invitation has already been claimed and a password is set. Please Sign In.' });
+    }
+
+    if (!user.password && user.reset_code_hash && cleanToken && !hasValidInviteToken) {
+      return res.status(400).json({ error: 'This invitation link has expired or is invalid. Please ask your administrator to resend the invitation, or use Forgot Password.' });
+    }
+
+    const hashedPassword = await bcrypt.hash(password, 10);
+    const mfaSecret = (user.mfa_secret && user.mfa_secret.length >= 16) ? user.mfa_secret : generateMfaSecret();
+    const cleanUsername = user.username || await generateUniqueUsername(cleanEmail);
+    const now = new Date();
+    const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+
+    await dbRun(
+      `UPDATE users
+       SET username = ?, password = ?, tokens_last_reset = COALESCE(tokens_last_reset, ?),
+           mfa_secret = ?, mfa_enabled = 0, mfa_enforced = 0, has_agreed_tc = 1,
+           approval_status = 'approved', reset_code_hash = NULL, reset_code_expires = NULL,
+           created_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+      [cleanUsername, hashedPassword, currentMonthStr, mfaSecret, user.id]
+    );
+
+    const updatedUser = await dbGet('SELECT * FROM users WHERE id = ?', [user.id]);
+    const jwtToken = signUserJwt(updatedUser);
+    const isAdmin = checkIsAdmin(updatedUser);
+
+    await logUserAction(updatedUser.id, cleanEmail, 'INVITE_ACCEPTED', {
+      method: hasValidInviteToken ? 'invite_token_link' : 'unclaimed_account_claim',
+      mfa_enabled: false
+    });
+
+    res.status(200).json({
+      token: jwtToken,
+      user: {
+        id: updatedUser.id,
+        username: updatedUser.username,
+        email: updatedUser.email,
+        tokens_remaining: isAdmin ? 999999 : (updatedUser.tokens_remaining ?? 5),
+        is_premium: isAdmin ? 1 : (updatedUser.is_premium ?? 0),
+        is_admin: isAdmin ? 1 : (updatedUser.is_admin ?? 0),
+        has_agreed_tc: 1,
+        mfa_enabled: 0,
+        approval_status: 'approved'
+      },
+      mfa_recommended: true,
+      mfa_setup: buildMfaSetupPayload(updatedUser.id, cleanEmail, mfaSecret, updatedUser.username)
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Auth: Login
 router.post('/auth/login', async (req, res) => {
   const { usernameOrEmail, password } = req.body;
@@ -384,6 +522,14 @@ router.post('/auth/login', async (req, res) => {
 
     if (!user) {
       return res.status(400).json({ error: 'No account found with this email or username. Click "Sign Up" to register.' });
+    }
+
+    if (!user.password && (!user.oauth_provider || user.oauth_provider === 'local')) {
+      return res.status(200).json({
+        invite_claim_required: true,
+        email: user.email,
+        message: 'Your account was pre-invited! Please choose a password below to activate your account.'
+      });
     }
 
     if (!user.password && user.oauth_provider && user.oauth_provider !== 'local') {
@@ -706,6 +852,49 @@ router.post('/auth/oauth', async (req, res) => {
 
     let user = await dbGet('SELECT * FROM users WHERE LOWER(email) = LOWER(?)', [cleanOauthEmail]);
     if (user) {
+      const isUnclaimedInvitedUser = !user.password && Number(user.has_agreed_tc || 0) === 0;
+      if (isUnclaimedInvitedUser && (!password || String(password).length < 6 || !agreeTc)) {
+        return res.json({
+          requires_registration_completion: true,
+          email: cleanOauthEmail,
+          oauth_provider: oauthProvider,
+          oauth_id: oauthId
+        });
+      }
+      if (isUnclaimedInvitedUser && password && String(password).length >= 6 && agreeTc) {
+        const hashedOauthInvitePw = await bcrypt.hash(password, 10);
+        const inviteMfaSecret = (user.mfa_secret && user.mfa_secret.length >= 16) ? user.mfa_secret : generateMfaSecret();
+        const usernamePrefix = user.username || await generateUniqueUsername(cleanOauthEmail);
+        await dbRun(
+          `UPDATE users
+           SET username = ?, password = ?, oauth_provider = ?, oauth_id = ?,
+               mfa_secret = ?, mfa_enabled = 0, mfa_enforced = 0, has_agreed_tc = 1,
+               approval_status = 'approved', reset_code_hash = NULL, reset_code_expires = NULL,
+               created_at = CURRENT_TIMESTAMP
+           WHERE id = ?`,
+          [usernamePrefix, hashedOauthInvitePw, oauthProvider, oauthId, inviteMfaSecret, user.id]
+        );
+        const claimedOauthUser = await dbGet('SELECT * FROM users WHERE id = ?', [user.id]);
+        const token = signUserJwt(claimedOauthUser);
+        const isAdmin = checkIsAdmin(claimedOauthUser);
+        await logUserAction(claimedOauthUser.id, cleanOauthEmail, 'INVITE_ACCEPTED', { method: oauthProvider, mfa_enabled: false });
+        return res.json({
+          token,
+          user: {
+            id: claimedOauthUser.id,
+            username: claimedOauthUser.username,
+            email: claimedOauthUser.email,
+            tokens_remaining: isAdmin ? 999999 : (claimedOauthUser.tokens_remaining ?? 5),
+            is_premium: isAdmin ? 1 : (claimedOauthUser.is_premium ?? 0),
+            is_admin: isAdmin ? 1 : (claimedOauthUser.is_admin ?? 0),
+            has_agreed_tc: 1,
+            mfa_enabled: 0,
+            approval_status: 'approved'
+          },
+          mfa_recommended: true,
+          mfa_setup: buildMfaSetupPayload(claimedOauthUser.id, cleanOauthEmail, inviteMfaSecret, claimedOauthUser.username)
+        });
+      }
       if (user.oauth_provider !== oauthProvider || !user.oauth_id) {
         await dbRun('UPDATE users SET oauth_provider = ?, oauth_id = ? WHERE id = ?', [oauthProvider, oauthId, user.id]);
         user.oauth_provider = oauthProvider;
@@ -3998,37 +4187,69 @@ router.get('/admin/users', authenticateUser, verifyAdmin, async (req, res) => {
   }
 });
 
-// Admin: Invite User by Email
+// Admin: Invite User by Email (or Resend Invite to Unclaimed User)
 router.post('/admin/users/invite', authenticateUser, verifyAdmin, async (req, res) => {
-  const { email } = req.body;
-  if (!email) return res.status(400).json({ error: 'Email is required' });
+  const rawEmail = req.body?.email;
+  if (!rawEmail || !String(rawEmail).trim()) return res.status(400).json({ error: 'Email is required' });
+  const cleanEmail = String(rawEmail).trim().toLowerCase();
 
   try {
-    const existing = await dbGet('SELECT * FROM users WHERE email = ?', [email]);
-    if (existing) return res.status(400).json({ error: 'User with this email already exists' });
+    const inviteToken = crypto.randomBytes(24).toString('hex');
+    const tokenHash = hashResetCode(inviteToken);
+    const tokenExpires = Date.now() + 7 * 24 * 60 * 60 * 1000; // 7 days
+    const inviteLink = `https://enomai.com/?mode=invite&email=${encodeURIComponent(cleanEmail)}&token=${inviteToken}`;
 
-    const usernamePrefix = email.split('@')[0] + '_' + Math.floor(Math.random() * 1000);
+    const existing = await dbGet('SELECT * FROM users WHERE LOWER(email) = LOWER(?)', [cleanEmail]);
+    if (existing) {
+      const isAlreadyClaimed = Boolean(existing.password) || (existing.oauth_provider && existing.oauth_provider !== 'local');
+      if (isAlreadyClaimed) {
+        return res.status(400).json({ error: 'An active account with this email has already been set up.' });
+      }
+      const mfaSecret = (existing.mfa_secret && existing.mfa_secret.length >= 16) ? existing.mfa_secret : generateMfaSecret();
+      await dbRun(
+        `UPDATE users
+         SET mfa_secret = ?, mfa_enabled = 0, mfa_enforced = 0, approval_status = 'approved',
+             reset_code_hash = ?, reset_code_expires = ?, created_at = CURRENT_TIMESTAMP
+         WHERE id = ?`,
+        [mfaSecret, tokenHash, tokenExpires, existing.id]
+      );
+      await sendInvitationEmail(cleanEmail, inviteLink);
+      await logUserAction(req.user.id, req.user.email, 'ADMIN_USER_INVITE_RESEND', {
+        invited_user_id: existing.id,
+        invited_user_email: cleanEmail
+      });
+      return res.json({
+        success: true,
+        resent: true,
+        invite_link: inviteLink,
+        message: `Fresh invitation & password setup link re-sent to ${cleanEmail}!`
+      });
+    }
+
+    const usernamePrefix = await generateUniqueUsername(cleanEmail);
     const mfaSecret = generateMfaSecret();
     const now = new Date();
     const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
     
-    // Insert new user
+    // Insert pre-provisioned invited user with optional 2FA (mfa_enforced = 0) and 7-day invite token hash
     const result = await dbRun(
-      `INSERT INTO users (username, email, tokens_remaining, is_premium, tokens_last_reset, mfa_secret, mfa_enabled, mfa_enforced, has_agreed_tc, approval_status)
-       VALUES (?, ?, 5, 0, ?, ?, 0, 1, 0, 'approved')`,
-      [usernamePrefix, email, currentMonthStr, mfaSecret]
+      `INSERT INTO users (username, email, tokens_remaining, is_premium, tokens_last_reset, mfa_secret, mfa_enabled, mfa_enforced, has_agreed_tc, approval_status, reset_code_hash, reset_code_expires)
+       VALUES (?, ?, 5, 0, ?, ?, 0, 0, 0, 'approved', ?, ?)`,
+      [usernamePrefix, cleanEmail, currentMonthStr, mfaSecret, tokenHash, tokenExpires]
     );
 
-    // Send casual invitation email note
-    await sendInvitationEmail(email);
-
+    await sendInvitationEmail(cleanEmail, inviteLink);
 
     await logUserAction(req.user.id, req.user.email, 'ADMIN_USER_INVITE', {
       invited_user_id: result.lastID,
-      invited_user_email: email
+      invited_user_email: cleanEmail
     });
 
-    res.json({ success: true, message: `Invitation successfully sent to ${email}!` });
+    res.json({
+      success: true,
+      invite_link: inviteLink,
+      message: `Invitation successfully sent to ${cleanEmail}!`
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
