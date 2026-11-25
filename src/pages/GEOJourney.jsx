@@ -40,7 +40,7 @@ import {
 import { jsPDF } from 'jspdf';
 import CompanyLogo, { OrbitalAnalysisLogo, extractCleanDomain } from '../components/CompanyLogo';
 import { generateGeoJourneyPdf } from '../utils/geoJourneyPdf';
-import { buildPsiDiagnosticItems, buildEntityDiagnosticItems, cleanInternalLinkSamples, deriveBrandKnowsAbout } from '../utils/diagnosticInsights';
+import { buildPsiDiagnosticItems, buildEntityDiagnosticItems, cleanInternalLinkSamples, deriveBrandKnowsAbout, buildParameterScoringInsight } from '../utils/diagnosticInsights';
 import { appendDownloadTimestamp, shouldGatePdfForHebrew } from '../utils/pdfEngine';
 import { triggerBlobDownload, downloadEvidenceTrailJson, downloadLlmsTxt } from '../utils/downloadHelper';
 
@@ -1241,6 +1241,17 @@ ${JSON.stringify(unifiedGraph, null, 2)}
 
       const blueprint = buildVerifiedBlueprint(def.id, matched?.explanation, matched?.recommendation);
       const hasPsiTelemetry = Boolean(result?.meta?.live_signals?.psi_telemetry);
+      const cleanHost = extractCleanDomain(url || result?.meta?.canonical_url || 'website.com');
+      const scoring_insight = buildParameterScoringInsight({
+        paramId: def.id,
+        paramName: def.fullName || def.name,
+        score,
+        measured: !isUnmeasuredCwv,
+        engineScores: engScores,
+        result,
+        domain: cleanHost,
+        companyName: result?.company_name || result?.meta?.company_name || activeBrand?.name || cleanHost,
+      });
 
       return {
         id: def.id,
@@ -1249,6 +1260,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
         score,
         measured: !isUnmeasuredCwv,
         engine_scores: engScores,
+        scoring_insight,
         explanation: hasPsiTelemetry && matched?.explanation ? matched.explanation : blueprint.explanation,
         recommendation: blueprint.recommendation,
         remedy_title: matched?.remedy_title || def.defaultRemedy,
@@ -1261,7 +1273,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
         reference_links: blueprint.reference_links || matched?.reference_links || []
       };
     });
-  }, [result, buildVerifiedBlueprint]);
+  }, [result, url, activeBrand?.name, buildVerifiedBlueprint]);
 
   // Consolidate Verified AI Visibility & Citability Action Items
   const actionItems = React.useMemo(() => {
@@ -1297,6 +1309,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
           score: score,
           title: `${pName}: ${param.remedy_title || 'Verified Implementation Guide'}`,
           verified_signals: param.verified_signals,
+          scoring_insight: param.scoring_insight,
           explanation: param.explanation,
           recommendation: param.recommendation,
           implementation_steps: param.implementation_steps || [],
@@ -1378,9 +1391,10 @@ ${JSON.stringify(unifiedGraph, null, 2)}
           isAioRemedy: false,
           category: 'Verified Technical GEO Remedy',
           parameterName: mappedLabel,
-          score: null,
+          score: matchedBar?.score ?? null,
           title: cleanTitle,
           verified_signals: (hasPsi && matchedBar?.verified_signals) ? matchedBar.verified_signals : blueprint.verified_signals,
+          scoring_insight: matchedBar?.scoring_insight || null,
           explanation: (hasPsi && matchedBar?.explanation) ? matchedBar.explanation : blueprint.explanation,
           recommendation: itemText,
           implementation_steps: blueprint.implementation_steps,
@@ -1406,6 +1420,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
           score: param.score,
           title: `${pName}: ${param.remedy_title}`,
           verified_signals: param.verified_signals,
+          scoring_insight: param.scoring_insight,
           explanation: param.explanation,
           recommendation: param.recommendation,
           implementation_steps: param.implementation_steps || [],
@@ -2510,9 +2525,44 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                 )}
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  <div className="p-3.5 bg-white dark:bg-slate-900/90 rounded-xl border border-slate-200 dark:border-white/10 space-y-1.5">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Verified Live DOM Diagnosis</div>
-                    <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">{selectedParamRemedy.explanation}</p>
+                  <div className="p-3.5 bg-white dark:bg-slate-900/90 rounded-xl border border-slate-200 dark:border-white/10 space-y-2.5 flex flex-col justify-between">
+                    <div className="space-y-1.5">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Verified Live DOM Diagnosis</div>
+                      <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">{selectedParamRemedy.explanation}</p>
+                    </div>
+                    {selectedParamRemedy.scoring_insight && (
+                      <div className="pt-2.5 border-t border-slate-200/80 dark:border-white/10 space-y-2">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-primary flex items-center gap-1">
+                            <ShieldCheck className="w-3.5 h-3.5 text-primary shrink-0" />
+                            <span>Score Meaning, Calculation &amp; Validity</span>
+                          </span>
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                            selectedParamRemedy.scoring_insight.trustTone === 'high'
+                              ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25'
+                              : selectedParamRemedy.scoring_insight.trustTone === 'scoped'
+                                ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/25'
+                                : 'bg-slate-500/10 text-slate-600 dark:text-slate-300 border-slate-500/25'
+                          }`}>
+                            {selectedParamRemedy.scoring_insight.trustBadge}
+                          </span>
+                        </div>
+                        <div className="space-y-1.5 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                          <p>
+                            <strong className="text-slate-900 dark:text-white">What {selectedParamRemedy.score != null ? `${selectedParamRemedy.score}/10` : 'This Score'} Means: </strong>
+                            {selectedParamRemedy.scoring_insight.meaning}
+                          </p>
+                          <p>
+                            <strong className="text-slate-900 dark:text-white">How It Was Calculated: </strong>
+                            {selectedParamRemedy.scoring_insight.calculation}
+                          </p>
+                          <p>
+                            <strong className="text-emerald-700 dark:text-emerald-400">Verification &amp; Trustworthiness: </strong>
+                            {selectedParamRemedy.scoring_insight.validity}
+                          </p>
+                        </div>
+                      </div>
+                    )}
                   </div>
                   <div className="p-3.5 bg-white dark:bg-slate-900/90 rounded-xl border border-primary/30 space-y-2">
                     <div className="text-[10px] font-bold uppercase tracking-wider text-primary">Exact Step-by-Step Instructions: {selectedParamRemedy.remedy_title}</div>
@@ -3142,6 +3192,26 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                             <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed font-normal">
                               {item.explanation}
                             </p>
+                            {item.scoring_insight && (
+                              <div className="pt-2 border-t border-slate-200/70 dark:border-white/10 space-y-1.5 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                                <div className="flex items-center justify-between gap-2 flex-wrap">
+                                  <span className="text-[10px] font-bold uppercase tracking-wider text-primary flex items-center gap-1">
+                                    <ShieldCheck className="w-3 h-3 text-primary shrink-0" />
+                                    <span>Score Calculation &amp; Validity</span>
+                                  </span>
+                                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                    item.scoring_insight.trustTone === 'high'
+                                      ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25'
+                                      : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/25'
+                                  }`}>
+                                    {item.scoring_insight.trustBadge}
+                                  </span>
+                                </div>
+                                <p><strong className="text-slate-900 dark:text-white">What {item.score != null ? `${item.score}/10` : 'Score'} Means: </strong>{item.scoring_insight.meaning}</p>
+                                <p><strong className="text-slate-900 dark:text-white">How Calculated: </strong>{item.scoring_insight.calculation}</p>
+                                <p><strong className="text-emerald-700 dark:text-emerald-400">Verification &amp; Trust: </strong>{item.scoring_insight.validity}</p>
+                              </div>
+                            )}
                           </div>
 
                           {Array.isArray(item.reference_links) && item.reference_links.length > 0 && (
@@ -3497,6 +3567,23 @@ ${pillarExamples.slice(0, 3).map((p, i) => `    {
                       <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
                         {internalArchData.explanation}
                       </p>
+                      {internalArchData.scoring_insight && (
+                        <div className="pt-2 border-t border-slate-200/70 dark:border-white/10 space-y-1.5 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Score Meaning, Calculation &amp; Validity</span>
+                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                              internalArchData.scoring_insight.trustTone === 'high'
+                                ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25'
+                                : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/25'
+                            }`}>
+                              {internalArchData.scoring_insight.trustBadge}
+                            </span>
+                          </div>
+                          <p><strong className="text-slate-900 dark:text-white">What {internalArchData.score != null ? `${internalArchData.score}/10` : 'Score'} Means: </strong>{internalArchData.scoring_insight.meaning}</p>
+                          <p><strong className="text-slate-900 dark:text-white">How Calculated: </strong>{internalArchData.scoring_insight.calculation}</p>
+                          <p><strong className="text-emerald-700 dark:text-emerald-400">Verification &amp; Trust: </strong>{internalArchData.scoring_insight.validity}</p>
+                        </div>
+                      )}
                     </div>
 
                     <div className="p-4 bg-indigo-500/5 dark:bg-indigo-500/10 rounded-xl border border-indigo-500/20 space-y-2.5">

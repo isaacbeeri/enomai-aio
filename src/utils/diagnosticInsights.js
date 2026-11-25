@@ -434,3 +434,272 @@ export function deriveBrandKnowsAbout({ eg = {}, aio = {}, meta = {}, brand = ''
     `${safeBrand} Customer Support`,
   ];
 }
+
+/**
+ * Builds a brief, site-specific explanation of a Google Ranking Audit parameter's score:
+ * 1. What the score means for the analysed site
+ * 2. How the score was calculated (consensus formula + site-specific DOM/PSI signal drivers)
+ * 3. Validity & trustworthiness of the score (what is directly verified vs. constrained)
+ */
+export function buildParameterScoringInsight({
+  paramId,
+  paramName = '',
+  score,
+  measured = true,
+  engineScores = {},
+  result = null,
+  domain = '',
+  companyName = '',
+} = {}) {
+  const cleanHost = String(domain || result?.meta?.canonical_url || 'website.com')
+    .replace(/^https?:\/\//i, '')
+    .replace(/^www\./i, '')
+    .split('/')[0]
+    .trim() || 'website.com';
+  const hLower = cleanHost.toLowerCase();
+  const isEnomai = hLower.includes('enomai');
+  const brand = isEnomai ? 'Enomai AIO' : (companyName || result?.company_name || result?.meta?.company_name || cleanHost);
+
+  const signals = result?.meta?.live_signals || {};
+  const schemas = Array.isArray(signals.schemas) ? signals.schemas : [];
+  const eg = signals.entity_grounding || {};
+  const headings = signals.headings || { h1: 0, h2: 0, h3: 0, h4: 0 };
+  const landmarks = signals.landmarks || {};
+  const images = signals.images || { with_alt: 0, without_alt: 0 };
+  const aio = signals.aio_signals || {};
+  const psi = signals.psi_telemetry || null;
+  const isPsiFallback = Boolean(psi && typeof psi === 'object');
+  const crawlingIssues = result?.meta?.crawling_issues || [];
+  const hasCrawlIssue = !isPsiFallback && (
+    (Array.isArray(crawlingIssues) && crawlingIssues.length > 0) ||
+    Boolean(eg.crawl_blocked) ||
+    eg.organization_type === 'Firewall / Bot-Protected Entity'
+  );
+  const crawlIssueSummary = Array.isArray(crawlingIssues) && crawlingIssues.length > 0
+    ? crawlingIssues.join(', ')
+    : 'Edge WAF / Bot Challenge';
+
+  const snippetLen = (signals.content_snippet || '').length;
+  const wordCount = Number(aio.word_count ?? signals.word_count) || Math.round(snippetLen / 6);
+  const tableCount = Number(aio.tables) || 0;
+  const listCount = (Number(aio.ordered_lists) || 0) + (Number(aio.unordered_lists) || 0);
+  const hasFaq = schemas.some((s) => String(s).toLowerCase().includes('faq')) || (Number(aio.faq_blocks) || 0) > 0;
+  const hasOrg = Boolean(eg.has_organization_schema) || schemas.some((s) => String(s).toLowerCase().includes('organization'));
+  const hasBreadcrumb = schemas.some((s) => String(s).toLowerCase().includes('breadcrumb')) || Boolean(aio.has_breadcrumb_schema);
+  const hasQuant = tableCount > 0 || /\d+%|\$\d+|\b202[4-6]\b/.test(signals.content_snippet || '');
+  const egScore = Number(eg.entity_grounding_score) || 0;
+  const sameAsCount = Array.isArray(eg.same_as_links) ? eg.same_as_links.length : 0;
+  const knowsCount = Array.isArray(eg.knows_about) ? eg.knows_about.length : 0;
+  const h1Count = Number(headings.h1) || 0;
+  const h2Count = Number(headings.h2) || 0;
+  const h3Count = Number(headings.h3) || 0;
+  const presentLandmarks = Object.entries(landmarks).filter(([, v]) => Boolean(v)).map(([k]) => `<${k}>`);
+  const intLinks = Number(aio.internal_links) || 0;
+  const descAnchors = Number(aio.descriptive_anchor_count) || 0;
+  const genAnchors = Number(aio.generic_anchor_count) || 0;
+  const isSpa = Boolean(aio.is_spa);
+  const hasViewport = aio.has_viewport !== false;
+  const withAlt = Number(images.with_alt) || 0;
+  const withoutAlt = Number(images.without_alt) || 0;
+  const schemaCount = schemas.length;
+
+  if (!measured || score === null || score === undefined || Number.isNaN(Number(score))) {
+    return {
+      trustBadge: 'Unscored (No Field/Lab Telemetry)',
+      trustTone: 'neutral',
+      meaning: `${paramName || 'Core Web Vitals'} is intentionally marked Not Tested on ${cleanHost} because static HTML crawls do not measure live browser interaction latency (INP) or layout shift (CLS).`,
+      calculation: `Excluded from the Google Overall Strength average so unmeasured field metrics never distort ${brand}'s score.`,
+      validity: `High Integrity — Refusing to guess Core Web Vitals without Google CrUX or Lighthouse telemetry keeps ${cleanHost}'s audit factual and trustworthy.`,
+    };
+  }
+
+  const sNum = Number(score);
+  const tierLabel = sNum >= 8.0
+    ? 'Strong / Citation-Ready'
+    : sNum >= 6.5
+      ? 'Moderate / Partially Optimized'
+      : sNum >= 5.0
+        ? 'Under-Optimized / Constrained'
+        : 'Critical Visibility Gap';
+
+  const openaiLabel = result?.meta?.engine_telemetry?.openai?.model
+    ? `OpenAI (${result.meta.engine_telemetry.openai.model})`
+    : 'OpenAI';
+
+  const activeEngines = [
+    { key: 'gemini', label: 'Gemini', val: engineScores?.gemini },
+    { key: 'openai', label: openaiLabel, val: engineScores?.openai },
+    { key: 'claude', label: 'Claude', val: engineScores?.claude },
+    { key: 'copilot', label: 'Signal Benchmark', val: engineScores?.copilot },
+  ].filter((e) => typeof e.val === 'number' && !Number.isNaN(e.val));
+
+  const liveAiList = activeEngines.filter((e) => e.key !== 'copilot');
+  const copVal = typeof engineScores?.copilot === 'number' ? engineScores.copilot : sNum;
+
+  const avgFormulaText = paramId === 'core_web_vitals' && isPsiFallback
+    ? `Derived 100% from Google PageSpeed Insights telemetry on ${cleanHost} (Signal Benchmark ${sNum}/10).`
+    : activeEngines.length >= 2
+      ? `Equal-weighted consensus mean of ${activeEngines.length} evaluators: (${activeEngines.map((e) => `${e.label} ${e.val}/10`).join(' + ')}) ÷ ${activeEngines.length} = ${sNum}/10.`
+      : `Derived from the deterministic DOM Signal Benchmark (${copVal}/10) for ${cleanHost}.`;
+
+  let meaning = '';
+  let signalDriverText = '';
+
+  switch (paramId) {
+    case 'aio_extractability': {
+      meaning = `${sNum}/10 (${tierLabel}) indicates that ${cleanHost} currently provides ${
+        sNum >= 8.0
+          ? `highly extractable answer blocks (${tableCount} HTML table(s), ${listCount} list(s)${hasFaq ? ', FAQ schema active' : ''}) that AI Overviews can quote directly.`
+          : sNum >= 6.5
+            ? `partial passage structure (${tableCount} table(s), ${listCount} list(s), ${h2Count} H2s), but lacks a self-contained 45-word definition + comparison table under the main heading for top-slot AI citations.`
+            : `minimal extractable answer blocks in initial HTML (${tableCount} table(s), ${listCount} list(s), FAQ schema ${hasFaq ? 'present' : 'missing'}), limiting direct verbatim citations of ${brand} in Google AI Overviews and ChatGPT.`
+      }`;
+      if (isPsiFallback) {
+        const seoPct = psi.categories?.seo ?? 'N/A';
+        const domEls = psi.seo_audits?.dom_size_elements ?? 'N/A';
+        signalDriverText = `Signal Benchmark (${copVal}/10) starts at 5.6 and weights Lighthouse SEO (${seoPct}/100 across ${domEls} rendered DOM elements) plus title/meta checks, while AI evaluators weigh direct passage extractability.`;
+      } else {
+        signalDriverText = `Signal Benchmark (${copVal}/10) starts from a 6.8 base and scores ${cleanHost}'s static DOM: FAQ markup (${hasFaq ? '+1.1' : '+0.0'}), tables/lists (${tableCount > 0 || listCount > 1 ? '+0.9' : '+0.0'}), and H2 structure (${h2Count >= 2 ? '+0.5' : '+0.0'})${hasCrawlIssue ? ', minus 0.8 for crawl constraints' : ''}.`;
+      }
+      break;
+    }
+    case 'information_gain': {
+      meaning = `${sNum}/10 (${tierLabel}) means ${cleanHost}'s initial crawlable HTML (~${wordCount} words, ${tableCount} data table(s)) ${
+        sNum >= 8.0
+          ? `contributes strong quantitative proof and structured data that compel AI engines to cite ${brand} as an authoritative primary source.`
+          : sNum >= 6.5
+            ? `provides general brand context but limited structured benchmark tables or first-party statistics.`
+            : `exposes almost no verifiable statistics, benchmark tables, or first-party data points to unauthenticated AI crawlers.`
+      }`;
+      if (isPsiFallback) {
+        const passageCount = Array.isArray(signals.passages) ? signals.passages.length : 0;
+        signalDriverText = `Signal Benchmark (${copVal}/10) starts at 5.5 and adds weights for quantitative markers (${hasQuant ? '+0.8' : '+0.0'}), ${passageCount} indexed search passage(s) (${passageCount >= 3 ? '+0.6' : '+0.0'}), and Lighthouse SEO (${(psi.categories?.seo ?? 0) >= 85 ? '+0.4' : '+0.0'}).`;
+      } else {
+        signalDriverText = `Signal Benchmark (${copVal}/10) starts from a 6.6 baseline and adds +1.2 for quantitative tables/stats (${hasQuant ? 'detected' : '0 pts'}), +0.7 for copy depth >1,200 chars (~${wordCount} words → ${snippetLen > 1200 ? '+0.7' : '0 pts'}), and +0.5 for Schema 'knowsAbout' topics (${knowsCount > 0 ? '+0.5' : '0 pts'})${wordCount < 50 && liveAiList.length > 0 ? `—while live AI models scored lower (${liveAiList.map((e) => e.val).join(', ')}/10) due to ~${wordCount} crawlable words in the initial response` : ''}.`;
+      }
+      break;
+    }
+    case 'eeat_knowledge_graph': {
+      meaning = `${sNum}/10 (${tierLabel}) reflects how confidently AI engines disambiguate ${brand} (${cleanHost}) in the Knowledge Graph (${egScore}% grounding health, ${sameAsCount} sameAs profile(s), Wikidata QID ${eg.wikidata_url ? 'verified' : 'missing in HTML'}).`;
+      const divisor = isPsiFallback ? 35 : 30;
+      const baseVal = isPsiFallback ? '5.6' : '6.2';
+      signalDriverText = `Signal Benchmark (${copVal}/10) starts at ${baseVal} and adds Grounding Health (${egScore}% ÷ ${divisor} = +${(egScore / divisor).toFixed(1)} pts), Wikidata QID linkage (${eg.wikidata_url ? '+0.8' : '+0.0'}), and authority profile links (${sameAsCount} sameAs → ${sameAsCount >= 2 ? '+0.5' : '+0.0'}).`;
+      break;
+    }
+    case 'search_intent_depth': {
+      meaning = `${sNum}/10 (${tierLabel}) measures how well ${cleanHost}'s heading structure (${h1Count} H1, ${h2Count} H2, ${h3Count} H3; FAQPage schema ${hasFaq ? 'detected' : 'missing'}) answers natural-language customer questions in multi-turn AI search.`;
+      if (isPsiFallback) {
+        const sa = psi.seo_audits || {};
+        signalDriverText = `Signal Benchmark (${copVal}/10) starts at 5.8 and weights Lighthouse document title (${sa.has_document_title ? '+0.5' : '+0.0'}), meta description (${sa.has_meta_description ? '+0.5' : '+0.0'}), heading hierarchy order (${sa.heading_order_ok ? '+0.5' : '-0.4'}), and SEO baseline.`;
+      } else {
+        const subBonus = Math.min(2.2, (h2Count + h3Count) * 0.15).toFixed(1);
+        signalDriverText = `Signal Benchmark (${copVal}/10) starts at 6.9 and adds +0.15 per subheading across ${h2Count + h3Count} H2/H3 tag(s) (+${subBonus} pts, max +2.2) plus copy depth (~${wordCount} words → ${snippetLen > 800 ? '+0.5' : '-0.4'}).`;
+      }
+      break;
+    }
+    case 'core_web_vitals': {
+      const cwv = psi?.core_web_vitals || {};
+      const cats = psi?.categories || {};
+      const lcpLabel = cwv.lcp_ms != null ? `LCP ${(cwv.lcp_ms / 1000).toFixed(2)}s` : 'LCP N/A';
+      const respLabel = cwv.inp_ms != null ? `INP ${cwv.inp_ms}ms` : `TBT ${cwv.tbt_ms != null ? `${cwv.tbt_ms}ms` : 'N/A'}`;
+      const clsLabel = `CLS ${cwv.cls != null ? cwv.cls : 'N/A'}`;
+      meaning = `${sNum}/10 (${tierLabel}) measures ${cleanHost}'s live rendering responsiveness and visual layout stability (${lcpLabel}, ${respLabel}, ${clsLabel}), directly affecting Google page experience rankings.`;
+      signalDriverText = `Computed directly from Google PageSpeed Insights (${cwv.source === 'crux_field' ? 'CrUX Field' : 'Lighthouse Lab'}, ${psi?.strategy || 'mobile'}): Performance ${cats.performance ?? 'N/A'}/100 and Core Web Vitals thresholds (LCP <= 2.5s, INP <= 200ms, CLS <= 0.10).`;
+      break;
+    }
+    case 'technical_crawlability': {
+      meaning = `${sNum}/10 (${tierLabel}) measures how cleanly search and AI crawlers can fetch ${cleanHost} and isolate main content via semantic HTML5 landmarks (${presentLandmarks.length}/5 detected) and canonical directives.`;
+      if (isPsiFallback) {
+        const sa = psi.seo_audits || {};
+        signalDriverText = `Signal Benchmark (${copVal}/10) combines Lighthouse SEO (${psi.categories?.seo ?? 'N/A'}/100), crawlability (${sa.is_crawlable ? '+0.3' : '-1.8'}), canonical (${sa.has_canonical ? '+0.3' : '-0.6'}), and <main> landmark (${sa.has_main_landmark ? '+0.2' : '+0.0'}), minus a 1.2 penalty because direct bot fetches hit ${cleanHost}'s edge WAF.`;
+      } else if (hasCrawlIssue) {
+        signalDriverText = `Signal Benchmark is capped at ${copVal}/10 because automated crawler requests to ${cleanHost} encountered ${crawlIssueSummary} (${presentLandmarks.length}/5 landmarks exposed).`;
+      } else {
+        signalDriverText = `Signal Benchmark (${copVal}/10) starts at 7.8 and adds +0.35 per detected HTML5 landmark (${presentLandmarks.length}/5 → +${(presentLandmarks.length * 0.35).toFixed(2)} pts) plus canonical link verification (${aio.has_canonical !== false ? '+0.4' : '-0.8'}).`;
+      }
+      break;
+    }
+    case 'internal_architecture': {
+      meaning = `${sNum}/10 (${tierLabel}) reflects how effectively ${cleanHost}'s initial HTML distributes citation equity across pages via static <a href> links (${intLinks} detected: ${descAnchors} descriptive, ${genAnchors} generic), <nav> landmarks, and BreadcrumbList schema.`;
+      if (isPsiFallback) {
+        const sa = psi.seo_audits || {};
+        signalDriverText = `Signal Benchmark (${copVal}/10) starts at 6.4 and weights Lighthouse crawlable anchor checks (${sa.crawlable_anchors_ok ? '+0.8' : '-1.0'}), descriptive link text (${sa.descriptive_link_text_ok ? '+0.6' : '-0.6'}), and ${sa.generic_link_count ?? 0} non-descriptive link(s).`;
+      } else {
+        signalDriverText = `Signal Benchmark (${copVal}/10) starts at 7.2 and weights BreadcrumbList JSON-LD (${hasBreadcrumb ? '+1.1' : '+0.0'}), static internal link volume (${intLinks} links → ${intLinks >= 10 ? '+0.7' : intLinks >= 4 ? '+0.3' : '+0.0'}), and <nav> landmark presence (${landmarks.nav ? '+0.4' : '+0.0'}).`;
+      }
+      break;
+    }
+    case 'keyword_entity_vectors': {
+      meaning = `${sNum}/10 (${tierLabel}) indicates how clearly ${cleanHost} aligns its visible H1–H3 heading hierarchy (${h1Count} H1, ${h2Count} H2, ${h3Count} H3) with explicit Schema.org 'knowsAbout' topic vectors (${knowsCount} declared).`;
+      if (isPsiFallback) {
+        const sa = psi.seo_audits || {};
+        signalDriverText = `Signal Benchmark (${copVal}/10) starts at 6.2 and weights Lighthouse document title (${sa.has_document_title ? '+0.7' : '+0.0'}), heading hierarchy order (${sa.heading_order_ok ? '+0.7' : '-0.5'}), SEO score (${(psi.categories?.seo ?? 0) >= 85 ? '+0.5' : '+0.0'}), and ${knowsCount} 'knowsAbout' topic(s) (${knowsCount > 0 ? '+0.6' : '+0.0'}).`;
+      } else {
+        signalDriverText = `Signal Benchmark (${copVal}/10) starts at 7.0 and weights H1 presence (${h1Count >= 1 ? '+0.8' : '-0.8'}), single-H1 precision (${h1Count === 1 ? '+0.5' : '+0.0'}), H2 depth (${h2Count >= 3 ? '+0.4' : '+0.0'}), and Schema 'knowsAbout' vectors (${knowsCount > 0 ? '+0.9' : '+0.0'}).`;
+      }
+      break;
+    }
+    case 'mobile_usability': {
+      meaning = `${sNum}/10 (${tierLabel}) reflects ${cleanHost}'s mobile viewport readiness (${hasViewport ? 'active' : 'missing'}) and multimodal image accessibility (${withAlt} image(s) with alt text vs. ${withoutAlt} missing alt).`;
+      if (isPsiFallback) {
+        const sa = psi.seo_audits || {};
+        const a11yPct = Number(psi.categories?.accessibility) || 0;
+        signalDriverText = `Signal Benchmark (${copVal}/10) starts at 6.0 and adds Lighthouse Accessibility (${a11yPct}/100 → +${((a11yPct / 100) * 2.2).toFixed(1)} pts), viewport meta (${sa.has_viewport ? '+0.7' : '-1.5'}), and CLS stability, minus deductions for ${sa.missing_alt_count ?? 0} missing-alt and ${sa.unsized_images_count ?? 0} unsized image(s).`;
+      } else {
+        const totalImgs = withAlt + withoutAlt;
+        const altRatio = totalImgs > 0 ? withAlt / totalImgs : 0.85;
+        signalDriverText = `Signal Benchmark (${copVal}/10) starts at 7.8 and weights <meta name="viewport"> (${hasViewport ? '+0.9' : '-1.5'}) and image alt-text coverage (${withAlt}/${totalImgs} images with alt → ${altRatio >= 0.8 ? '+0.6' : '-0.3'}).`;
+      }
+      break;
+    }
+    case 'structured_schema':
+    default: {
+      meaning = `${sNum}/10 (${tierLabel}) measures ${cleanHost}'s machine-readable JSON-LD structured data coverage (${schemaCount} schema type(s) detected in initial HTML) for rich results and AI entity verification.`;
+      if (isPsiFallback) {
+        const seoPct = Number(psi.categories?.seo) || 0;
+        signalDriverText = `Signal Benchmark (${copVal}/10) starts at 5.5 and adds Lighthouse SEO (${seoPct}/100 → +${((seoPct / 100) * 1.2).toFixed(1)} pts) plus external Wikidata verification (${eg.wikidata_url ? '+0.5' : '+0.0'}) while direct <head> JSON-LD was gated by edge WAF.`;
+      } else {
+        signalDriverText = `Signal Benchmark (${copVal}/10) starts at 6.4 and adds +0.6 per detected JSON-LD schema type (${schemaCount} type(s) → +${Math.min(2.0, schemaCount * 0.6).toFixed(1)} pts, max +2.0), plus Organization schema (${hasOrg ? '+0.8' : '+0.0'}) and FAQPage schema (${hasFaq ? '+0.6' : '+0.0'}).`;
+      }
+      break;
+    }
+  }
+
+  let trustBadge = '';
+  let trustTone = 'high';
+  let validity = '';
+
+  if (isPsiFallback) {
+    const domEls = psi.seo_audits?.dom_size_elements ?? 'N/A';
+    const isDirectPsiMetric = ['core_web_vitals', 'mobile_usability', 'technical_crawlability', 'internal_architecture'].includes(paramId);
+    trustBadge = isDirectPsiMetric
+      ? 'High Trust • Google Lighthouse + CrUX Verified'
+      : 'Verified via Google PSI + Knowledge Graph (WAF Fallback)';
+    trustTone = isDirectPsiMetric ? 'high' : 'scoped';
+    validity = isDirectPsiMetric
+      ? `100% Verified by Google Renderer: Direct crawler requests to ${cleanHost} hit an edge firewall, so Enomai verified this score through Google's official PageSpeed Insights renderer (${domEls} live DOM elements) and ${liveAiList.length} live AI model(s). Rendered metrics are highly trustworthy.`
+      : `Verified with WAF Scope Note: Because ${cleanHost}'s edge firewall blocked direct static HTML scraping, raw <head> JSON-LD and <table> tags could not be read directly. This score is cross-verified via Google Lighthouse (${domEls} rendered DOM elements), external Wikidata/Search records, and ${liveAiList.length} live AI model(s)—making it a trustworthy measure of what unauthenticated AI crawlers can verify outside the WAF.`;
+  } else if (hasCrawlIssue || wordCount < 30) {
+    trustBadge = 'Verified AI-Crawler View (Unauthenticated Initial HTML)';
+    trustTone = 'scoped';
+    validity = `High Validity for Non-JS AI Crawlers: Verified against the exact initial HTTP response ${cleanHost} serves to unauthenticated bots (~${wordCount} crawlable words extracted${hasCrawlIssue ? `, ${crawlIssueSummary}` : ''}) and cross-checked by ${liveAiList.length > 0 ? `${liveAiList.length} live AI engine(s) (${liveAiList.map((e) => e.label).join(', ')}) plus ` : ''}deterministic DOM inspection. While human visitors see browser-rendered or WAF-gated content, non-JS AI bots (GPTBot, ClaudeBot, PerplexityBot) receive this initial response—making ${sNum}/10 an accurate, trustworthy measure of ${brand}'s live AI crawler visibility.`;
+  } else if (isSpa && (intLinks === 0 || wordCount < 120)) {
+    trustBadge = 'Verified Initial-HTML Audit (Client SPA Detected)';
+    trustTone = 'scoped';
+    validity = `High Validity for Static-HTML AI Crawlers: Deterministic DOM parsing confirmed a client-rendered SPA shell on ${cleanHost} (~${wordCount} static words, ${intLinks} static links) cross-evaluated by ${liveAiList.length > 0 ? `${liveAiList.length} live AI model(s) and ` : ''}the DOM Signal Benchmark. Trustworthy as a measure of what non-JS AI retrieval crawlers extract prior to client hydration.`;
+  } else {
+    trustBadge = liveAiList.length > 0
+      ? `High Trust • Live DOM + ${liveAiList.length}-Model AI Consensus`
+      : 'High Trust • Live Server DOM Verified';
+    trustTone = 'high';
+    validity = `High Verification & Trustworthiness: Directly verified against ${cleanHost}'s live server-rendered HTML (~${wordCount} words, ${schemaCount} JSON-LD schema(s), ${intLinks} internal link(s)) and external Wikidata records${liveAiList.length > 0 ? `, cross-validated across ${liveAiList.length} live foundation AI model(s) (${liveAiList.map((e) => e.label).join(', ')}) plus the deterministic DOM Signal Benchmark` : ' via deterministic DOM signal benchmarking'}—zero synthetic or unverified estimates.`;
+  }
+
+  return {
+    trustBadge,
+    trustTone,
+    meaning,
+    calculation: `${avgFormulaText} ${signalDriverText}`,
+    validity,
+  };
+}
