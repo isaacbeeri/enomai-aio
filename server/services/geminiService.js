@@ -1455,12 +1455,17 @@ TARGET BRAND PROFILE:
 MANDATORY ACCURACY & DEPLOYABILITY RULES:
 1. CANONICAL DOMAIN INTEGRITY:
    - Always use the exact canonical domain (${canonicalUrl}). Never arbitrarily insert 'www.' if the site is non-www, or vice-versa.
+   - If Brand Name looks like a long page title/tagline (e.g. contains ":" or "|" and exceeds ~35 chars), extract and use the concise brand name (e.g. the short token before ":" or "|") instead of repeating the full title tagline in headings or table cells.
 
-2. ZERO DUMMY PLACEHOLDERS (CRITICAL):
+2. ZERO DUMMY PLACEHOLDERS & ZERO UNVERIFIED CLAIMS (CRITICAL):
    - You MUST NEVER output placeholders like "YOUR_LOGO_PATH.png", "YOUR_HERO_IMAGE.jpg", "YOUR_PHONE", "YOUR_NAME", or "YOUR_CITY".
    - If a logo is needed, use the verified logo URL: "${logoUrl}". If none is provided, OMIT the logo property entirely from the code.
-   - If an optional field (like phone, address, or social link) is not known or verified, OMIT IT cleanly from the code instead of inventing fake dummy placeholders.
+   - If an optional field (like phone, headquarters/address, market claims, or social link) is NOT explicitly present in Existing Entity Grounding Signals or Detected Schema Snippets, OMIT IT cleanly from the code instead of inventing facts or outputting plain-text labels like "Wikidata" or "Contact Points" without a real URL.
    - The generated code must be directly copy-pasteable into production without breaking rich results or introducing 404 image errors.
+
+3. CLEAN FORMATTING & HOST-SAFE STYLING:
+   - Format HTML and JSON-LD with clean multi-line indentation (NEVER output a single minified line of HTML).
+   - Prefer clean semantic HTML5 tags and lightweight semantic classes (e.g., class="aio-direct-answer") without hardcoded inline style="..." attributes for colors/borders so the website's own stylesheet applies cleanly.
 
 3. NON-DESTRUCTIVE ADDITIVE ENRICHMENT:
    - If the action item relates to schema markup and an existing schema was detected (e.g., Organization, NGO, LocalBusiness):
