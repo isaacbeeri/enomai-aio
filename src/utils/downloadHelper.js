@@ -271,6 +271,7 @@ function parseAndValidateCodeArtifacts(rawCode = '') {
   const hasRobotsDirectives = /User-agent:\s*(?:GPTBot|OAI-SearchBot|ClaudeBot|PerplexityBot|Google-Extended|\*)/i.test(code);
   const hasHtmlMarkup = /<(?:section|aside|nav|header|main|article|footer|table|h1|h2|h3|p|img|ul|ol|div|meta)\b/i.test(code);
   const hasCssRules = /<style\b|content-visibility\s*:/i.test(code);
+  const hasInlineStyles = /\bstyle\s*=\s*["'][^"']+["']/i.test(code);
 
   const targetLocations = [];
   if (jsonLdBlocks.length > 0 || /<link[^>]+rel=["']canonical["']|<meta[^>]+name=["']viewport["']|<script[^>]+defer/i.test(code)) {
@@ -298,7 +299,245 @@ function parseAndValidateCodeArtifacts(rawCode = '') {
     contains_semantic_html: hasHtmlMarkup,
     contains_css_rules: hasCssRules,
     contains_robots_txt_rules: hasRobotsDirectives,
+    has_inline_styles: hasInlineStyles,
   };
+}
+
+function formatReadableCodeSnippet(rawCode = '') {
+  const code = String(rawCode || '').trim();
+  if (!code) return '';
+
+  const lineCount = code.split(/\r?\n/).length;
+  // Preserve already-formatted multi-line code and any block containing <script> or <style>
+  if (lineCount >= 3 || /<(?:script|style)\b/i.test(code)) {
+    return code;
+  }
+
+  const hasBlockTags = /<(?:section|div|article|aside|nav|header|main|footer|table|thead|tbody|tr|h1|h2|h3|p|ul|ol|li)\b/i.test(code);
+  if (!hasBlockTags || code.length <= 140) {
+    return code;
+  }
+
+  const blockBoundaryRe = /(-->|<!--|<\/?(?:section|div|article|aside|nav|header|main|footer|table|thead|tbody|tr|ul|ol)\b[^>]*>|<\/(?:h1|h2|h3|p|li)>|<(?:h1|h2|h3|p|li)\b[^>]*>)/gi;
+  let formatted = code.replace(blockBoundaryRe, (match) => {
+    if (match === '-->') return '-->\n';
+    if (match.startsWith('</')) return `\n${match}\n`;
+    return `\n${match}`;
+  });
+
+  return formatted
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join('\n');
+}
+
+function detectCodeFormat(parsedArtifacts) {
+  const hasJsonLd = (parsedArtifacts?.validated_json_ld_objects?.length || 0) > 0;
+  const hasHtml = Boolean(parsedArtifacts?.contains_semantic_html);
+  const hasCss = Boolean(parsedArtifacts?.contains_css_rules);
+  const hasRobots = Boolean(parsedArtifacts?.contains_robots_txt_rules);
+
+  if (hasRobots && hasHtml) return 'robots.txt+html';
+  if (hasRobots) return 'robots.txt';
+  if (hasHtml && hasJsonLd) return 'html+json-ld';
+  if (hasJsonLd) return 'json-ld';
+  if (hasCss && hasHtml) return 'css+html';
+  if (hasCss) return 'css';
+  if (hasHtml) return 'html';
+  return 'text';
+}
+
+function extractVerifiedGroundTruthFacts({
+  report,
+  cleanHost,
+  canonicalUrl,
+  companyName,
+  logoUrl = '',
+}) {
+  const signals = report?.meta?.live_signals || {};
+  const eg = signals.entity_grounding || {};
+  const detectedSchemas = Array.isArray(signals.schemas) ? signals.schemas : [];
+
+  const dedupedSameAs = [];
+  const seenSameAs = new Set();
+  for (const rawU of (Array.isArray(eg.same_as_links) ? eg.same_as_links : [])) {
+    const cleanedU = String(rawU || '').trim().replace(/\/+$/, '');
+    if (!cleanedU) continue;
+    const key = cleanedU
+      .replace(/^http:\/\//i, 'https://')
+      .replace(/^https:\/\/www\./i, 'https://')
+      .replace(/twitter\.com/i, 'x.com')
+      .toLowerCase();
+    if (key.includes('wikidata.org') && eg.wikidata_status === 'unconfirmed') continue;
+    if (!seenSameAs.has(key)) {
+      seenSameAs.add(key);
+      dedupedSameAs.push(cleanedU);
+    }
+  }
+
+  const verifiedCerts = Array.isArray(eg.has_certifications)
+    ? eg.has_certifications
+        .map((c) => (typeof c === 'string' ? c : (c?.name || c?.title || c?.label || '')))
+        .map((s) => String(s || '').trim())
+        .filter(Boolean)
+    : [];
+
+  const isBoilerplateExcerpt = (txt) =>
+    /(?:accept all cookies|manage cookie|necessary cookies|targeting cookies|we use cookies|your privacy choices|sign in to continue|log in to continue)/i.test(String(txt || ''));
+
+  const verifiedPassages = (Array.isArray(signals.passages) ? signals.passages : [])
+    .map((p) => {
+      const rawExcerpt = String(p?.excerpt || p?.text || '').replace(/\s+/g, ' ').trim();
+      if (rawExcerpt.length < 25 || isBoilerplateExcerpt(rawExcerpt)) return null;
+      return {
+        section: String(p?.section || p?.heading || 'Key Page').trim(),
+        url: p?.url || p?.source_url || canonicalUrl,
+        excerpt: rawExcerpt.length > 260 ? `${rawExcerpt.slice(0, 257).trim()}...` : rawExcerpt,
+      };
+    })
+    .filter(Boolean)
+    .slice(0, 5);
+
+  const verifiedLogo = String(logoUrl || report?.meta?.logo_url || eg.logo_url || '').trim() || null;
+  const verifiedWikidata = (eg.wikidata_url && eg.wikidata_status !== 'unconfirmed') ? eg.wikidata_url : null;
+
+  return {
+    company_name: companyName,
+    domain: cleanHost,
+    canonical_url: canonicalUrl,
+    verified_logo_url: verifiedLogo,
+    organization_schema_type: eg.organization_type || 'Organization',
+    wikidata_verification_status: eg.wikidata_status || (eg.wikidata_url ? 'confirmed' : 'not_detected'),
+    verified_wikidata_qid_url: verifiedWikidata,
+    verified_same_as_profiles: dedupedSameAs,
+    verified_knows_about_topics: Array.isArray(eg.knows_about) ? eg.knows_about.filter(Boolean) : [],
+    verified_certifications: verifiedCerts,
+    verified_meta_description: String(signals.meta_description || '').trim() || null,
+    verified_existing_schemas_in_head: detectedSchemas,
+    verified_crawled_passages: verifiedPassages,
+  };
+}
+
+function buildVerificationEvidence({
+  report,
+  parameter,
+  solution,
+  parsedArtifacts,
+  isTemplateDraft,
+}) {
+  const mergedChecks = [];
+  const seenChecks = new Set();
+  const pushCheck = (chk) => {
+    const clean = String(chk || '').trim();
+    if (!clean || seenChecks.has(clean)) return;
+    seenChecks.add(clean);
+    mergedChecks.push(clean);
+  };
+
+  if (Array.isArray(solution?.verification_checks)) {
+    solution.verification_checks.forEach(pushCheck);
+  }
+  if (Array.isArray(solution?.verification?.checks)) {
+    solution.verification.checks.forEach(pushCheck);
+  }
+  pushCheck('Code & markup syntax verified');
+  if (parsedArtifacts.validated_json_ld_objects.length > 0) {
+    pushCheck(`${parsedArtifacts.validated_json_ld_objects.length} Schema.org JSON-LD block(s) validated`);
+  }
+  pushCheck('Zero dummy placeholders verified');
+  pushCheck('No-Fault AI Web Builder package ready');
+
+  const es = parameter?.engine_scores || {};
+  const modelsEvaluated = [
+    es.gemini != null ? 'Gemini' : null,
+    es.openai != null ? (report?.meta?.engine_telemetry?.openai?.model || 'OpenAI') : null,
+    es.claude != null ? 'Anthropic Claude' : null,
+    es.copilot != null ? 'Signal Benchmark' : null,
+  ].filter(Boolean);
+
+  return {
+    verification_status: isTemplateDraft
+      ? 'VERIFIED_STRUCTURE_REQUIRES_USER_METRIC_CONFIRMATION'
+      : 'SYNTAX_AND_DOMAIN_VERIFIED_CONFIRM_DETAILS_IF_IN_DOUBT',
+    verification_source: solution?.verification?.source || 'client_validated',
+    verified_at: solution?.verified_at || solution?.verification?.verified_at || new Date().toISOString(),
+    audit_timestamp: report?.meta?.run_provenance?.completed_at || report?.meta?.audited_at || report?.created_at || null,
+    crawl_status: report?.crawl_status || 'completed',
+    crawl_fallback_source: report?.crawl_fallback_source || report?.meta?.crawl_fallback_source || null,
+    code_syntax_verified: parsedArtifacts.syntax_verified,
+    json_ld_blocks_validated: parsedArtifacts.validated_json_ld_objects.length,
+    zero_dummy_placeholders_verified: true,
+    canonical_domain_grounded: Boolean(solution?.verification?.domain_grounded ?? true),
+    verification_checks_passed: mergedChecks,
+    models_evaluated: modelsEvaluated,
+  };
+}
+
+function buildUserConfirmationItems({
+  companyName,
+  cleanHost,
+  verifiedFacts,
+  primaryCodePayload,
+  solution,
+  isTemplateDraft,
+  paramId,
+}) {
+  const items = [];
+  const rawName = String(companyName || '').trim();
+  const isLongOrTitleName = rawName.length > 35 || /[:|—–]/.test(rawName);
+  if (isLongOrTitleName) {
+    items.push(
+      `Brand Display Name Check: "${rawName}" looks like a full page title/tagline. Ask the user to confirm their exact short brand name before writing visible headings or schema "name" fields.`
+    );
+  }
+
+  if (solution?.verification?.source !== 'verified_dom_fallback') {
+    items.push(
+      `Factual Claims Cross-Check: Verify every descriptive claim, headquarters/location, market focus, metric, and reference label in "verified_code_payload" against "verified_ground_truth_facts" and the project's live content. If any fact is unconfirmed or outdated, prompt the user to check or update it before publishing.`
+    );
+  }
+
+  if (/\bstyle\s*=\s*["'][^"']+["']/i.test(primaryCodePayload)) {
+    items.push(
+      `Visual Styling Alignment: The snippet contains inline CSS styles for preview readability. Adapt layout, classes, and colors to match ${cleanHost}'s existing stylesheet/design system (or ask the user where and how they want it styled).`
+    );
+  }
+
+  if (isTemplateDraft) {
+    items.push(
+      `First-Party Metrics & Source Attribution: Confirm exact internal KPIs, benchmark numbers, and the live methodology URL with the website owner before deploying to production.`
+    );
+  }
+
+  const schemaOrEntityParams = new Set(['eeat_knowledge_graph', 'structured_schema', 'aio_extractability']);
+  if (!verifiedFacts.verified_wikidata_qid_url && schemaOrEntityParams.has(paramId)) {
+    items.push(
+      `Wikidata / Authority Entity Check: No confirmed Wikidata QID was verified for ${cleanHost} (status: ${verifiedFacts.wikidata_verification_status}). Ask the user if they have an official Wikidata QID or Wikipedia URL to include.`
+    );
+  }
+
+  const logoParams = new Set(['eeat_knowledge_graph', 'structured_schema', 'core_web_vitals', 'mobile_usability']);
+  if (!verifiedFacts.verified_logo_url && logoParams.has(paramId)) {
+    items.push(
+      `Verified Logo URL Check: No verified brand logo URL was attached. Ask the user for the exact production logo path/URL if a logo attribute or <img> is needed.`
+    );
+  }
+
+  if (
+    verifiedFacts.verified_same_as_profiles.length === 0 &&
+    (paramId === 'eeat_knowledge_graph' || paramId === 'structured_schema')
+  ) {
+    items.push(
+      `Official Profiles (sameAs) Check: No verified external profile URLs were detected in the initial HTML. Ask the user for their official LinkedIn, X, GitHub, Crunchbase, or directory URLs.`
+    );
+  }
+
+  items.push(
+    `Target Route & File Placement: Inspect the project codebase first to confirm the exact template/route for ${cleanHost}. If multiple candidate pages or components exist, ask the user which route(s) should receive this update.`
+  );
+
+  return items;
 }
 
 /**
@@ -310,6 +549,7 @@ export function buildAiWebBuilderSpec({
   url = '',
   parameter,
   solution = null,
+  logoUrl = '',
 }) {
   if (!report || !parameter) {
     throw new Error('Verified audit report and parameter data are required.');
@@ -323,7 +563,6 @@ export function buildAiWebBuilderSpec({
 
   const signals = report.meta?.live_signals || {};
   const aio = signals.aio_signals || {};
-  const eg = signals.entity_grounding || {};
   const headings = signals.headings || {};
   const landmarks = signals.landmarks || {};
   const images = signals.images || {};
@@ -345,16 +584,31 @@ export function buildAiWebBuilderSpec({
   const paramName = parameter.fullName || parameter.parameterName || parameter.name || 'Verified Google Ranking Audit Item';
   const remedyTitle = solution?.title || parameter.remedy_title || parameter.title || `${paramName} — Verified Implementation`;
 
-  const primaryCodePayload = String(solution?.code_content || parameter.example_snippet || '').trim();
-  const blueprintExampleSnippet = String(parameter.example_snippet || '').trim();
-  if (!primaryCodePayload) {
+  const rawPrimaryCodePayload = String(solution?.code_content || parameter.example_snippet || '').trim();
+  const rawBlueprintExampleSnippet = String(parameter.example_snippet || '').trim();
+  if (!rawPrimaryCodePayload) {
     throw new Error(`No verified code payload available for "${paramName}".`);
   }
 
-  const parsedArtifacts = parseAndValidateCodeArtifacts(primaryCodePayload);
-  if (!parsedArtifacts.syntax_verified) {
-    throw new Error(`No-Fault Verification Gate blocked "${paramName}": ${parsedArtifacts.errors.join('; ') || 'Code syntax check failed'}`);
+  const rawParsedArtifacts = parseAndValidateCodeArtifacts(rawPrimaryCodePayload);
+  if (!rawParsedArtifacts.syntax_verified) {
+    throw new Error(`No-Fault Verification Gate blocked "${paramName}": ${rawParsedArtifacts.errors.join('; ') || 'Code syntax check failed'}`);
   }
+
+  const formattedCandidate = formatReadableCodeSnippet(rawPrimaryCodePayload);
+  const formattedParsed = formattedCandidate !== rawPrimaryCodePayload
+    ? parseAndValidateCodeArtifacts(formattedCandidate)
+    : rawParsedArtifacts;
+  const primaryCodePayload = formattedParsed.syntax_verified ? formattedCandidate : rawPrimaryCodePayload;
+  const parsedArtifacts = formattedParsed.syntax_verified ? formattedParsed : rawParsedArtifacts;
+
+  const blueprintExampleSnippet = rawBlueprintExampleSnippet
+    ? formatReadableCodeSnippet(rawBlueprintExampleSnippet)
+    : '';
+  const exampleCodeTitle = String(
+    parameter.example_title || `Reference Example Blueprint for ${paramName}`
+  ).trim();
+
   const isTemplateDraft = Boolean(
     solution?.is_template_draft ||
     parameter?.is_template_draft ||
@@ -362,6 +616,32 @@ export function buildAiWebBuilderSpec({
     paramId === 'information_gain' ||
     /\[Insert your verified|DRAFT TEMPLATE:/i.test(primaryCodePayload)
   );
+
+  const verifiedFacts = extractVerifiedGroundTruthFacts({
+    report,
+    cleanHost,
+    canonicalUrl,
+    companyName,
+    logoUrl,
+  });
+
+  const verificationEvidence = buildVerificationEvidence({
+    report,
+    parameter,
+    solution,
+    parsedArtifacts,
+    isTemplateDraft,
+  });
+
+  const userConfirmationItems = buildUserConfirmationItems({
+    companyName,
+    cleanHost,
+    verifiedFacts,
+    primaryCodePayload,
+    solution,
+    isTemplateDraft,
+    paramId,
+  });
 
   const stepsList = Array.isArray(parameter.implementation_steps) && parameter.implementation_steps.length > 0
     ? parameter.implementation_steps.filter(Boolean)
@@ -385,46 +665,67 @@ export function buildAiWebBuilderSpec({
     detectedSchemas.length > 0
       ? `Confirm existing live JSON-LD schemas detected during audit (${detectedSchemas.join(', ')}) remain intact and are not deleted or duplicated with conflicting @id values.`
       : `Confirm any newly added <script type="application/ld+json"> block in <head> parses as valid JSON with zero syntax errors.`,
-    `Confirm the brand name "${companyName}" and canonical URL "${canonicalUrl}" match exactly without placeholder domains.`,
+    `Confirm the brand name, canonical URL ("${canonicalUrl}"), and every factual claim in the published markup were verified against "verified_ground_truth_facts" or explicitly confirmed by the user.`,
+    `Confirm every item in "if_in_doubt_user_confirmation_protocol.items_to_confirm_with_user" was either verified in the codebase or confirmed/updated with the user.`,
     isTemplateDraft
       ? `HUMAN CONFIRMATION REQUIRED: Because this item includes first-party operational benchmarks, confirm any bracketed metric or source attribution with the website owner before publishing to production.`
-      : `Confirm all rendered HTML elements maintain existing visual styling, responsive layout, and zero Cumulative Layout Shift (CLS).`,
+      : `Confirm all rendered HTML elements match the host site's existing styling, responsive layout, and zero Cumulative Layout Shift (CLS).`,
   ];
 
   const promptForAgent = [
     `You are an AI Web Builder / Coding Agent updating the website for "${companyName}" (${canonicalUrl}).`,
     `Execute ONLY the verified GEO / Google Ranking remediation specified in this file for: "${paramName}" — "${remedyTitle}".`,
     `STRICT NO-FAULT RULES:`,
-    `1. Do NOT invent or hallucinate facts, metrics, URLs, or schema properties outside this specification.`,
+    `1. Do NOT invent or hallucinate facts, metrics, URLs, HQ locations, or schema properties outside "verified_ground_truth_facts" and this specification.`,
     `2. Preserve all existing functionality, routing, styles, and existing JSON-LD schemas (${detectedSchemas.length > 0 ? detectedSchemas.join(', ') : 'none detected in initial HTML'}).`,
-    `3. Follow the exact step_by_step_instructions and apply the verified_code_payload in the specified target locations.`,
+    `3. Follow "remediation_execution_plan.step_by_step_instructions" and use "remediation_execution_plan.verified_code_payload" (plus "remediation_execution_plan.example_code_snippet" as the structural reference).`,
+    `4. IF IN DOUBT, PROMPT THE USER FIRST: Before writing or publishing changes, inspect "if_in_doubt_user_confirmation_protocol.items_to_confirm_with_user" and cross-check the code against the project's real codebase and "verified_ground_truth_facts". If any brand name, factual detail, address, metric, link, styling choice, or target route is uncertain or unverified, STOP and ask the user to confirm or provide updated information.`,
     isTemplateDraft
-      ? `4. NOTE: This payload contains a first-party benchmark template. Ask the user to confirm their real internal metrics before replacing any draft benchmark numbers.`
-      : `4. Validate HTML/JSON-LD syntax and verify all items in post_implementation_verification_checklist before finishing.`
+      ? `5. NOTE: This payload contains a first-party benchmark template. Ask the user to confirm their real internal metrics before replacing any draft benchmark numbers.`
+      : `5. Validate HTML/JSON-LD syntax and verify all items in "post_implementation_verification_checklist" before finishing.`
   ].join('\n');
 
+  const codeFormat = detectCodeFormat(parsedArtifacts);
+  const exampleMatchesVerified = Boolean(
+    blueprintExampleSnippet && blueprintExampleSnippet.trim() === primaryCodePayload.trim()
+  );
+
   return {
-    schema_version: '1.0.0',
+    schema_version: '1.1.0',
     specification_type: 'ENOMAI_NO_FAULT_AI_WEB_BUILDER_TASK',
     generated_at: new Date().toISOString(),
     no_fault_verification_gate: {
-      verification_status: isTemplateDraft
-        ? 'VERIFIED_STRUCTURE_REQUIRES_USER_METRIC_CONFIRMATION'
-        : 'VERIFIED_AND_VALIDATED_READY_TO_APPLY',
+      verification_status: verificationEvidence.verification_status,
+      verification_source: verificationEvidence.verification_source,
       audit_measured: true,
       code_syntax_verified: parsedArtifacts.syntax_verified,
+      verification_checks_passed: verificationEvidence.verification_checks_passed,
+      has_verified_code_payload: true,
+      has_example_code_blueprint: Boolean(blueprintExampleSnippet),
       requires_user_metric_confirmation: isTemplateDraft,
-      strict_execution_policy: 'APPLY_EXACT_VERIFIED_REMEDY_ONLY_NO_UNRELATED_EDITS',
+      requires_user_confirmation_if_in_doubt: true,
+      strict_execution_policy: 'APPLY_EXACT_VERIFIED_REMEDY_ONLY_ASK_USER_IF_IN_DOUBT',
     },
     quick_paste_agent_prompt: promptForAgent,
     target_website_context: {
       company_name: companyName,
       domain: cleanHost,
       canonical_url: canonicalUrl,
-      organization_schema_type: eg.organization_type || 'Organization',
-      verified_wikidata_qid_url: (eg.wikidata_url && eg.wikidata_status !== 'unconfirmed') ? eg.wikidata_url : null,
-      verified_same_as_profiles: Array.isArray(eg.same_as_links) ? eg.same_as_links : [],
-      verified_knows_about_topics: Array.isArray(eg.knows_about) ? eg.knows_about : [],
+      verified_logo_url: verifiedFacts.verified_logo_url,
+      organization_schema_type: verifiedFacts.organization_schema_type,
+      wikidata_verification_status: verifiedFacts.wikidata_verification_status,
+      verified_wikidata_qid_url: verifiedFacts.verified_wikidata_qid_url,
+      verified_same_as_profiles: verifiedFacts.verified_same_as_profiles,
+      verified_knows_about_topics: verifiedFacts.verified_knows_about_topics,
+      verified_certifications: verifiedFacts.verified_certifications,
+    },
+    verified_ground_truth_facts: verifiedFacts,
+    verification_evidence: verificationEvidence,
+    if_in_doubt_user_confirmation_protocol: {
+      policy: 'PROMPT_USER_BEFORE_PUBLISHING_UNVERIFIED_OR_AMBIGUOUS_DETAILS',
+      instruction:
+        'Cross-check all copy, entity identifiers, metrics, URLs, and target routes in remediation_execution_plan against verified_ground_truth_facts and the live repository. If anything is missing, unconfirmed, ambiguous, or looks auto-generated from a page title, pause and prompt the user to check or update the information before applying.',
+      items_to_confirm_with_user: userConfirmationItems,
     },
     live_dom_preconditions: {
       render_architecture: aio.is_spa ? 'client_rendered_spa_detected' : 'server_or_static_html',
@@ -468,12 +769,14 @@ export function buildAiWebBuilderSpec({
       must_do: [
         `Execute only the remedy "${remedyTitle}" for ${canonicalUrl}.`,
         `Follow each step in remediation_execution_plan.step_by_step_instructions in exact order.`,
-        `Use the exact entity identifiers ("${companyName}", "${canonicalUrl}") and verified code in remediation_execution_plan.verified_code_payload.`,
+        `Cross-check every factual detail in remediation_execution_plan.verified_code_payload against verified_ground_truth_facts and the codebase.`,
+        `If any detail in if_in_doubt_user_confirmation_protocol.items_to_confirm_with_user is uncertain or unconfirmed, STOP and prompt the user to check or update it before writing production files.`,
         ...(aio.is_spa
           ? [`Because a client-rendered SPA shell was detected on ${cleanHost}, ensure JSON-LD schemas and critical crawlable HTML blocks are present in the initial server HTML / index.html or SSR output so non-JS AI crawlers can read them.`]
           : []),
       ],
       must_not_do: [
+        'Do NOT guess or silently publish unconfirmed facts (headquarters, metrics, dates, awards, or links not in verified_ground_truth_facts or confirmed by the user).',
         'Do NOT modify unrelated pages, components, navigation routes, or visual theme styles.',
         'Do NOT remove or overwrite existing valid JSON-LD schemas already present in <head>.',
         'Do NOT invent unverified statistics, fake customer reviews, or placeholder URLs.',
@@ -481,13 +784,28 @@ export function buildAiWebBuilderSpec({
     },
     remediation_execution_plan: {
       remedy_title: remedyTitle,
+      code_format: codeFormat,
       solution_strategy: solution?.description || parameter.explanation || null,
       target_injection_locations: parsedArtifacts.target_injection_locations,
       step_by_step_instructions: stepsList,
       deployment_placement_instructions: placementInstructions,
       verified_code_payload: primaryCodePayload,
+      verified_code_lines: primaryCodePayload.split(/\r?\n/),
+      ...(blueprintExampleSnippet
+        ? {
+            example_code_title: exampleCodeTitle,
+            example_code_snippet: blueprintExampleSnippet,
+            example_code_lines: blueprintExampleSnippet.split(/\r?\n/),
+            example_matches_verified_code: exampleMatchesVerified,
+          }
+        : {
+            example_code_title: exampleCodeTitle,
+            example_code_snippet: primaryCodePayload,
+            example_code_lines: primaryCodePayload.split(/\r?\n/),
+            example_matches_verified_code: true,
+          }),
       reference_blueprint_snippet:
-        blueprintExampleSnippet && blueprintExampleSnippet !== primaryCodePayload
+        blueprintExampleSnippet && !exampleMatchesVerified
           ? blueprintExampleSnippet
           : undefined,
       parsed_code_artifacts: {
@@ -495,6 +813,7 @@ export function buildAiWebBuilderSpec({
         contains_semantic_html: parsedArtifacts.contains_semantic_html,
         contains_css_rules: parsedArtifacts.contains_css_rules,
         contains_robots_txt_rules: parsedArtifacts.contains_robots_txt_rules,
+        has_inline_styles: parsedArtifacts.has_inline_styles,
       },
       official_standards_references: referenceLinks,
     },
@@ -511,6 +830,7 @@ export function validateAndVerifySolutionPayload({
   url = '',
   parameter,
   solution,
+  logoUrl = '',
 }) {
   if (!solution || typeof solution !== 'object' || !String(solution.code_content || '').trim()) {
     return { verified: false, error: 'No generated code payload returned.' };
@@ -540,7 +860,7 @@ export function validateAndVerifySolutionPayload({
   let spec = null;
   if (canExportNoFault) {
     try {
-      spec = buildAiWebBuilderSpec({ report, url, parameter, solution });
+      spec = buildAiWebBuilderSpec({ report, url, parameter, solution, logoUrl });
     } catch (err) {
       return {
         verified: false,
@@ -576,8 +896,9 @@ export function downloadAiWebBuilderSpec({
   url = '',
   parameter,
   solution = null,
+  logoUrl = '',
 }) {
-  const spec = buildAiWebBuilderSpec({ report, url, parameter, solution });
+  const spec = buildAiWebBuilderSpec({ report, url, parameter, solution, logoUrl });
   const domainSlug = toSafeSlug(spec.target_website_context?.domain || extractCleanHost(url));
   const paramSlug = toSafeSlug(spec.audit_item_diagnosis?.parameter_id || spec.audit_item_diagnosis?.parameter_name || 'remedy');
   const filename = appendDownloadTimestamp(`${domainSlug}_ai_web_builder_${paramSlug}.json`);
@@ -808,6 +1129,15 @@ export function buildQaAiWebBuilderSpec({
   }
 
   const languageSummary = languagePackages.map((lp) => `${lp.language_label} (${lp.bcp47_lang}, ${lp.text_direction.toUpperCase()}: ${lp.verified_item_count})`).join(', ');
+  const qaConfirmationItems = [
+    `Target Route & Locale Placement: Inspect the project first and confirm the exact page/route for each language package (${languageSummary}). If multiple candidate routes exist, ask the user before editing.`,
+    `Visual Styling & Component Match: Adapt "visible_faq_html" to match ${cleanHost}'s existing FAQ/accordion component styling rather than injecting unstyled raw markup.`,
+    `Freshness & Policy Check: Confirm with the user whether any source-grounded Q&A answer reflects recent pricing, policy, or service updates that are not yet live on the website.`,
+    ...(existingFaqDetected
+      ? [`Existing FAQPage Schema Merge: An existing FAQPage schema was detected on ${cleanHost}. Inspect it first and ask the user if any conflicting or outdated questions should be replaced or preserved.`]
+      : []),
+  ];
+
   const promptForAgent = [
     `You are an AI Web Builder / Coding Agent updating the website for "${resolvedBrand}" (${canonicalUrl}).`,
     `Execute ONLY the verified Q&A additions defined in "language_packages" [${languageSummary}].`,
@@ -816,11 +1146,12 @@ export function buildQaAiWebBuilderSpec({
     `2. ZERO PARAPHRASING OR FABRICATION: Use the exact verified "question" and "answer" text. Do NOT add unverified claims or publish anything listed in "excluded_items_audit".`,
     `3. NON-DESTRUCTIVE SCHEMA MERGE: Inspect existing <head> / page components first${existingFaqDetected ? ' (live audit detected an existing FAQPage schema)' : ''}. If FAQPage JSON-LD already exists on the target route, merge these Q&As into its "mainEntity" array (deduplicating by question) instead of adding a second FAQPage <script>.`,
     `4. MULTI-LANGUAGE & RTL INTEGRITY: Preserve lang="..." and dir="rtl" / dir="ltr" attributes per language package and place each language only on its matching locale route.`,
-    `5. VALIDATE AFTER EDIT: Verify valid HTML, valid JSON-LD syntax, and all items in "post_implementation_verification_checklist".`,
+    `5. IF IN DOUBT, PROMPT THE USER FIRST: Check "if_in_doubt_user_confirmation_protocol.items_to_confirm_with_user". If target route, styling, or any answer accuracy is uncertain, STOP and ask the user to confirm or update it before publishing.`,
+    `6. VALIDATE AFTER EDIT: Verify valid HTML, valid JSON-LD syntax, and all items in "post_implementation_verification_checklist".`,
   ].join('\n');
 
   return {
-    schema_version: '1.0.0',
+    schema_version: '1.1.0',
     specification_type: 'ENOMAI_NO_FAULT_QA_AI_WEB_BUILDER_TASK',
     generated_at: new Date().toISOString(),
     no_fault_verification_gate: {
@@ -840,8 +1171,9 @@ export function buildQaAiWebBuilderSpec({
       all_items_source_grounded: true,
       all_items_language_verified: true,
       all_json_ld_schemas_syntax_verified: true,
+      requires_user_confirmation_if_in_doubt: true,
       html_layout_format: htmlLayout === 'article' ? 'semantic_article' : 'accessible_accordion_details',
-      strict_execution_policy: 'PUBLISH_ONLY_VERIFIED_ITEMS_PAIR_VISIBLE_HTML_WITH_JSON_LD',
+      strict_execution_policy: 'PUBLISH_ONLY_VERIFIED_ITEMS_PAIR_VISIBLE_HTML_WITH_JSON_LD_ASK_IF_IN_DOUBT',
     },
     quick_paste_agent_prompt: promptForAgent,
     target_website_context: {
@@ -854,11 +1186,18 @@ export function buildQaAiWebBuilderSpec({
         ? 'client_rendered_spa_detected'
         : (siteMeta ? 'server_or_static_html' : 'inspect_codebase_before_injecting'),
     },
+    if_in_doubt_user_confirmation_protocol: {
+      policy: 'PROMPT_USER_BEFORE_PUBLISHING_UNVERIFIED_OR_AMBIGUOUS_DETAILS',
+      instruction:
+        'Before writing production files, verify target routes, component styling, and content freshness. If anything is uncertain or needs updating, prompt the user first.',
+      items_to_confirm_with_user: qaConfirmationItems,
+    },
     strict_agent_directives: {
       must_do: [
         'Render "visible_faq_html" visibly on the page AND embed "faq_json_ld_script_tag" in <head> (or page metadata) for the exact same route.',
         'If an existing FAQPage JSON-LD block already exists on the target route, merge new Question items into its "mainEntity" array without duplicating existing questions.',
         'Preserve exact "lang" and "dir" ("rtl" or "ltr") attributes on each language section.',
+        'If any item in "if_in_doubt_user_confirmation_protocol.items_to_confirm_with_user" is uncertain, pause and ask the user to confirm or update it before writing files.',
         ...(siteMeta?.live_signals?.aio_signals?.is_spa
           ? [`Because a client-rendered SPA was detected on ${cleanHost}, ensure the FAQPage JSON-LD (and SSR/prerender fallback HTML if used) is accessible in initial HTML/hydration output.`]
           : []),

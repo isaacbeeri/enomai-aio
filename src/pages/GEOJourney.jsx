@@ -535,6 +535,7 @@ export default function GEOJourney() {
       implementation_steps: (Array.isArray(paramOrItem?.implementation_steps) && paramOrItem.implementation_steps.length > 0)
         ? paramOrItem.implementation_steps
         : (canonicalParam.implementation_steps || []),
+      example_title: paramOrItem?.example_title || canonicalParam.example_title || '',
       example_snippet: paramOrItem?.example_snippet || canonicalParam.example_snippet || verifiedSolution?.code_content || '',
       reference_links: (Array.isArray(paramOrItem?.reference_links) && paramOrItem.reference_links.length > 0)
         ? paramOrItem.reference_links
@@ -584,11 +585,13 @@ export default function GEOJourney() {
     if (!res.ok) throw new Error(data.error || 'Failed to generate solution');
 
     const mergedParam = buildMergedAuditParam(item, cleanParamId, data);
+    const resolvedLogoUrl = logoUrl || result?.meta?.logo_url || activeBrand?.logo_url || '';
     const verificationResult = validateAndVerifySolutionPayload({
       report: result,
       url,
       parameter: mergedParam,
       solution: data,
+      logoUrl: resolvedLogoUrl,
     });
     if (!verificationResult.verified) {
       throw new Error(verificationResult.error || 'Generated code failed syntax & No-Fault verification.');
@@ -653,11 +656,13 @@ export default function GEOJourney() {
     setPreparingAiBuilderId(builderKey);
     try {
       const mergedParam = buildMergedAuditParam(paramOrItem, cleanParamId, verifiedSolution);
+      const resolvedLogoUrl = logoUrl || result?.meta?.logo_url || activeBrand?.logo_url || '';
       const { spec, filename } = downloadAiWebBuilderSpec({
         report: result,
         url,
         parameter: mergedParam,
         solution: verifiedSolution,
+        logoUrl: resolvedLogoUrl,
       });
 
       setAiBuilderSpecs(prev => ({
@@ -2791,7 +2796,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                             </div>
                           </div>
                           <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-                            <strong>How to use with your AI Web Builder:</strong> Upload <code className="px-1.5 py-0.5 rounded bg-white/80 dark:bg-slate-900 font-mono text-[11px]">{preparedSpec.filename}</code> directly into your AI coding agent or web builder (Cursor, Lovable, Bolt, Replit, Claude Code, Antigravity), or click <strong>Copy JSON for AI Agent Chat</strong> and paste it into your agent. Includes live DOM preconditions, your validated &amp; verified generated code payload, and strict no-fault guardrails so your agent executes <em>only</em> this verified update.
+                            <strong>How to use with your AI Web Builder:</strong> Upload <code className="px-1.5 py-0.5 rounded bg-white/80 dark:bg-slate-900 font-mono text-[11px]">{preparedSpec.filename}</code> directly into your AI coding agent or web builder (Cursor, Lovable, Bolt, Replit, Claude Code, Antigravity), or click <strong>Copy JSON for AI Agent Chat</strong> and paste it into your agent. Includes live DOM preconditions, both your validated deployable code and reference example code, all verified audit &amp; entity facts, and strict no-fault guardrails instructing your agent to prompt you to confirm or update any uncertain details before publishing.
                           </p>
                         </div>
                       )}
@@ -3401,7 +3406,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                               </span>
                             </div>
                             <p className="text-[11px] text-slate-600 dark:text-slate-300">
-                              Upload this downloaded JSON file into your AI web builder agent, or copy the JSON payload directly into your agent chat.
+                              Upload this downloaded JSON file into your AI web builder agent, or copy the JSON payload directly into your agent chat. Includes verified deployable &amp; example code, live audit facts, and a prompt-user-if-in-doubt guardrail.
                             </p>
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
