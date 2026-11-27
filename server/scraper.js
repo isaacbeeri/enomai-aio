@@ -9,7 +9,65 @@ import { renderSpaHtml } from './services/spaRenderer.js';
 
 const MAX_SCRAPE_BYTES = 4 * 1024 * 1024;
 
-function safeHttpGet(targetUrl, headers = {}, timeoutMs = 7000, redirectsLeft = 8, deadlineAt = Date.now() + timeoutMs) {
+const MULTI_PART_TLDS = new Set([
+  'co.il', 'org.il', 'net.il', 'ac.il', 'gov.il', 'muni.il', 'idf.il',
+  'co.uk', 'org.uk', 'ac.uk', 'gov.uk', 'com.au', 'net.au', 'org.au',
+  'co.jp', 'co.nz', 'co.za', 'com.br', 'com.mx', 'com.sg', 'co.in',
+]);
+
+function getRegistrableDomain(hostname = '') {
+  const parts = String(hostname || '').toLowerCase().replace(/^www\./, '').split('.').filter(Boolean);
+  if (parts.length <= 2) return parts.join('.');
+  const lastTwo = `${parts[parts.length - 2]}.${parts[parts.length - 1]}`;
+  if (MULTI_PART_TLDS.has(lastTwo) && parts.length >= 3) {
+    return `${parts[parts.length - 3]}.${lastTwo}`;
+  }
+  return lastTwo;
+}
+
+function storeSetCookiesInJar(cookieJar, setCookieHeader, regDomain) {
+  if (!cookieJar || !setCookieHeader || !regDomain) return;
+  const list = Array.isArray(setCookieHeader) ? setCookieHeader : [setCookieHeader];
+  for (const rawCookie of list) {
+    const firstPart = String(rawCookie || '').split(';')[0].trim();
+    const eqIdx = firstPart.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const name = firstPart.slice(0, eqIdx).trim();
+    const value = firstPart.slice(eqIdx + 1).trim();
+    if (!name) continue;
+    cookieJar.set(`${regDomain}::${name}`, `${name}=${value}`);
+  }
+}
+
+function buildCookieHeaderFromJar(cookieJar, regDomain, callerCookie = '') {
+  const pairs = [];
+  const seenNames = new Set();
+  if (callerCookie) {
+    for (const part of String(callerCookie).split(';')) {
+      const trimmed = part.trim();
+      const eqIdx = trimmed.indexOf('=');
+      if (eqIdx > 0) {
+        const name = trimmed.slice(0, eqIdx).trim();
+        seenNames.add(name);
+        pairs.push(trimmed);
+      }
+    }
+  }
+  if (cookieJar && regDomain) {
+    const prefix = `${regDomain}::`;
+    for (const [k, v] of cookieJar.entries()) {
+      if (!k.startsWith(prefix)) continue;
+      const name = k.slice(prefix.length);
+      if (!seenNames.has(name)) {
+        seenNames.add(name);
+        pairs.push(v);
+      }
+    }
+  }
+  return pairs.join('; ');
+}
+
+function safeHttpGet(targetUrl, headers = {}, timeoutMs = 7000, redirectsLeft = 8, deadlineAt = Date.now() + timeoutMs, cookieJar = new Map()) {
   return new Promise((resolve, reject) => {
     const remainingMs = deadlineAt - Date.now();
     if (remainingMs <= 0) {
@@ -21,6 +79,7 @@ function safeHttpGet(targetUrl, headers = {}, timeoutMs = 7000, redirectsLeft = 
     } catch (err) {
       return reject(err);
     }
+    const regDomain = getRegistrableDomain(parsed.hostname);
     let settled = false;
     let req = null;
     const overallTimer = setTimeout(() => {
@@ -43,24 +102,27 @@ function safeHttpGet(targetUrl, headers = {}, timeoutMs = 7000, redirectsLeft = 
       reject(err);
     };
 
+    const cookieHeader = buildCookieHeaderFromJar(cookieJar, regDomain, headers?.Cookie || headers?.cookie || '');
     const lib = parsed.protocol === 'https:' ? https : http;
     req = lib.get(
       targetUrl,
       {
         headers: {
           ...headers,
+          ...(cookieHeader ? { Cookie: cookieHeader } : {}),
           'Accept-Encoding': 'gzip, deflate, br',
         },
       },
       (res) => {
         const status = res.statusCode || 0;
+        storeSetCookiesInJar(cookieJar, res.headers['set-cookie'], regDomain);
         if (status >= 300 && status < 400 && res.headers.location && redirectsLeft > 0) {
           res.resume();
           clearTimeout(overallTimer);
           settled = true;
           try {
             const nextUrl = new URL(res.headers.location, targetUrl).href;
-            return resolve(safeHttpGet(nextUrl, headers, timeoutMs, redirectsLeft - 1, deadlineAt));
+            return resolve(safeHttpGet(nextUrl, headers, timeoutMs, redirectsLeft - 1, deadlineAt, cookieJar));
           } catch (err) {
             return reject(err);
           }
@@ -252,6 +314,24 @@ const PARKING_REDIRECT_DOMAINS = [
 const ERROR_PAGE_TITLE_REGEX = /^(404|500|502|503|504|page not found|site not found|not found|404 not found|error 404|404 error|bad gateway|service unavailable|domain not found|website not found|account suspended|default web site page)$/i;
 
 function detectWafOrBotProtection(status, htmlText = '', resHeaders = null) {
+  const lower = (htmlText || '').toLowerCase();
+  const xIinfo = String(resHeaders?.get?.('x-iinfo') || '').toLowerCase();
+  const setCookie = String(resHeaders?.get?.('set-cookie') || '').toLowerCase();
+  const hasIncapsulaSignals = Boolean(
+    xIinfo ||
+    setCookie.includes('incap_ses_') ||
+    setCookie.includes('visid_incap_') ||
+    lower.includes('incapsula') ||
+    lower.includes('imperva')
+  );
+
+  if (status >= 300 && status < 400) {
+    const reason = hasIncapsulaSignals
+      ? `Imperva Incapsula WAF / Cookie-Redirect Shield (HTTP ${status})`
+      : `HTTP ${status} Redirect Loop / Anti-Bot Cookie Gate`;
+    return { isBotProtected: true, reason, status };
+  }
+
   const WAF_STATUS_CODES = new Set([401, 403, 406, 409, 412, 418, 421, 423, 429, 444, 451, 503, 520, 521, 522, 523, 524, 525, 526]);
   if (WAF_STATUS_CODES.has(status)) {
     let name = `WAF Edge Firewall (HTTP ${status})`;
@@ -284,8 +364,9 @@ function detectWafOrBotProtection(status, htmlText = '', resHeaders = null) {
     return { isBotProtected: true, reason: name, status };
   }
 
-  const lower = (htmlText || '').toLowerCase();
   if (
+    (lower.includes('_incapsula_resource') && !/<(?:h1|h2|main|article)\b/i.test(lower) && lower.length < 4000) ||
+    lower.includes('incapsula incident id') ||
     lower.includes('sec-if-cpt-container') ||
     lower.includes('scf-akamai-logo') ||
     lower.includes('errors.edgesuite.net') ||
@@ -1397,7 +1478,7 @@ export async function scrapeWebsiteMeta(url, options = {}) {
   const onProgress = typeof options?.onProgress === 'function' ? options.onProgress : null;
   const deadlineMs = Number(options?.deadlineMs) > 0 ? Number(options.deadlineMs) : (previewOnly ? 12000 : 28000);
   const deadlineAt = Date.now() + deadlineMs;
-  const res = await _scrapeWebsiteMetaCore(url, { previewOnly, deadlineAt, enablePsiFallback, psiTimeoutMs, onProgress });
+  let res = await _scrapeWebsiteMetaCore(url, { previewOnly, deadlineAt, enablePsiFallback, psiTimeoutMs, onProgress });
   if (!res || typeof res !== 'object') return res;
 
   if (res.verified_psi_extracted && res.crawl_status === 'psi_fallback') {
@@ -1460,13 +1541,38 @@ export async function scrapeWebsiteMeta(url, options = {}) {
     return res;
   }
 
-  if (!previewOnly && res.crawl_insufficient && !res._loginWallReason && !res.verified_psi_extracted) {
-    let normUrlForSpa = String(url || '').trim();
+  const computeInitialSufficiency = (candidate) => {
+    const wc = Number(candidate?.live_signals?.aio_signals?.word_count || 0);
+    const pCount = Array.isArray(candidate?._homePassages) ? candidate._homePassages.length : 0;
+    const hCount = Number(candidate?.live_signals?.headings?.h1 || 0) + Number(candidate?.live_signals?.headings?.h2 || 0);
+    const sCount = Array.isArray(candidate?.live_signals?.schemas) ? candidate.live_signals.schemas.length : 0;
+    const gHealth = Number(candidate?.live_signals?.entity_grounding?.entity_grounding_score || 0);
+    return evaluateCrawlSufficiency({
+      loginWallReason: candidate?._loginWallReason || null,
+      homeWordCount: wc,
+      totalWords: wc,
+      passagesCount: pCount,
+      pagesAudited: 1,
+      headingsCount: hCount,
+      schemasFound: sCount,
+      groundingHealth: gHealth,
+      httpStatus: candidate?.http_status || 200,
+    });
+  };
+
+  let initialSufficiency = computeInitialSufficiency(res);
+  if (initialSufficiency.insufficient) {
+    res.crawl_insufficient = true;
+    res.crawl_insufficient_reason = initialSufficiency.reason;
+  }
+
+  if (!previewOnly && initialSufficiency.insufficient && !res._loginWallReason && !res.verified_psi_extracted) {
+    let normUrlForSpa = String(res.canonical_url || url || '').trim();
     if (normUrlForSpa && !/^https?:\/\//i.test(normUrlForSpa)) normUrlForSpa = 'https://' + normUrlForSpa;
     normUrlForSpa = normUrlForSpa.replace(/^http:\/\//i, 'https://');
     onProgress?.('Static HTML was empty/client-rendered — rendering live SPA via headless Chromium...', 'Headless Browser');
     const spaRes = await renderSpaHtml(normUrlForSpa, { timeoutMs: 14000 });
-    if (spaRes.ok && spaRes.html && spaRes.textLength >= 150) {
+    if (spaRes.ok && spaRes.html && spaRes.textLength >= 150 && !detectWafOrBotProtection(200, spaRes.html).isBotProtected) {
       const spaParsed = await _scrapeWebsiteMetaCore(url, {
         previewOnly,
         deadlineAt: Date.now() + 22000,
@@ -1475,24 +1581,24 @@ export async function scrapeWebsiteMeta(url, options = {}) {
         overrideHtml: spaRes.html,
         overrideFinalUrl: spaRes.finalUrl || normUrlForSpa,
       });
-      if (spaParsed && !spaParsed.crawl_insufficient && !spaParsed.is_unreachable && !spaParsed.is_bot_protected) {
-        spaParsed.crawl_blocked = false;
-        spaParsed.crawl_status = 'ok';
-        spaParsed.crawl_fallback_used = true;
-        spaParsed.crawl_fallback_source = 'headless_chromium_spa';
-        spaParsed.verified_dom_extracted = true;
-        delete spaParsed._homePassages;
-        delete spaParsed._subpageCandidates;
-        delete spaParsed._htmlLang;
-        delete spaParsed._htmlDir;
-        delete spaParsed._ogLocale;
-        delete spaParsed._loginWallReason;
-        return spaParsed;
+      if (spaParsed && !spaParsed.is_unreachable && !spaParsed.is_bot_protected) {
+        const spaSufficiency = computeInitialSufficiency(spaParsed);
+        if (!spaSufficiency.insufficient) {
+          res = spaParsed;
+          res.crawl_blocked = false;
+          res.crawl_insufficient = false;
+          res.crawl_insufficient_reason = null;
+          res.crawl_status = 'ok';
+          res.crawl_fallback_used = true;
+          res.crawl_fallback_source = 'headless_chromium_spa';
+          res.verified_dom_extracted = true;
+          initialSufficiency = spaSufficiency;
+        }
       }
     }
   }
 
-  if (!previewOnly && enablePsiFallback && res.crawl_insufficient && !res._loginWallReason && !res.verified_psi_extracted) {
+  if (!previewOnly && enablePsiFallback && initialSufficiency.insufficient && !res._loginWallReason && !res.verified_psi_extracted) {
     let normUrl = String(url || '').trim();
     if (normUrl && !/^https?:\/\//i.test(normUrl)) normUrl = 'https://' + normUrl;
     normUrl = normUrl.replace(/^http:\/\//i, 'https://');
@@ -1514,7 +1620,7 @@ export async function scrapeWebsiteMeta(url, options = {}) {
       destinationHost: destHost,
       formattedBrand: fmtBrand,
       candidateHosts: candHosts,
-      botReason: res.crawl_insufficient_reason || 'Empty or client-rendered static HTML shell',
+      botReason: res.crawl_insufficient_reason || initialSufficiency.reason || 'Empty or client-rendered static HTML shell',
       enablePsiFallback,
       psiTimeoutMs,
       onProgress,
@@ -1534,8 +1640,6 @@ export async function scrapeWebsiteMeta(url, options = {}) {
       res.crawling_issues.push(`Google PageSpeed Insights fallback also failed (${thinOutcome.psiRes.error}).`);
     }
   }
-
-  delete res._loginWallReason;
   res.crawl_blocked = false;
   res.crawl_status = res.crawl_insufficient ? 'insufficient_data' : 'ok';
   res.verified_dom_extracted = !res.crawl_insufficient;
@@ -1721,6 +1825,7 @@ export async function scrapeWebsiteMeta(url, options = {}) {
   delete res._htmlLang;
   delete res._htmlDir;
   delete res._ogLocale;
+  delete res._loginWallReason;
   return res;
 }
 
@@ -1850,6 +1955,10 @@ async function _scrapeWebsiteMetaCore(url, { previewOnly = false, deadlineAt = D
       rendered_spa: true,
     };
   }
+  const defaultAcceptLang = /\.il$/i.test(hostname)
+    ? 'he-IL,he;q=0.9,en-US;q=0.8,en;q=0.7'
+    : 'en-US,en;q=0.9';
+
   for (const targetUrl of (html ? [] : tryUrls)) {
     if (Date.now() >= deadlineAt) break;
     for (const userAgent of USER_AGENTS) {
@@ -1862,7 +1971,7 @@ async function _scrapeWebsiteMetaCore(url, { previewOnly = false, deadlineAt = D
           {
             'User-Agent': userAgent,
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-            'Accept-Language': 'en-US,en;q=0.9',
+            'Accept-Language': defaultAcceptLang,
             'Sec-Fetch-Dest': 'document',
             'Sec-Fetch-Mode': 'navigate',
             'Sec-Fetch-Site': 'none',
@@ -1988,9 +2097,10 @@ async function _scrapeWebsiteMetaCore(url, { previewOnly = false, deadlineAt = D
   }
 
   // 3. Bot Protection / WAF Challenge / Scraper Block Handling
-  // Active websites protected by Akamai, Cloudflare, PerimeterX, AWS WAF, Imunify360, etc.
+  // Active websites protected by Akamai, Cloudflare, PerimeterX, AWS WAF, Imperva Incapsula, Imunify360, etc.
   const isBotBlocked =
     Boolean(wafDetected?.isBotProtected) ||
+    Boolean(response && response.status >= 300 && response.status < 400) ||
     Boolean(response && [401, 403, 406, 409, 412, 418, 421, 423, 429, 444, 451, 503, 520, 521, 522, 523, 524, 525, 526].includes(response.status)) ||
     (Boolean(response) && (!html || !html.trim()));
 
@@ -2007,6 +2117,39 @@ async function _scrapeWebsiteMetaCore(url, { previewOnly = false, deadlineAt = D
     if (previewOnly) {
       result.logo_url = `https://www.google.com/s2/favicons?domain=${bareHost}&sz=128`;
       return result;
+    }
+
+    const shouldTryChromiumChallenge =
+      isBotBlocked &&
+      !overrideHtml &&
+      (
+        (response && response.status >= 300 && response.status < 400) ||
+        /challenge|cookie|redirect|incapsula/i.test(botReason)
+      );
+
+    if (shouldTryChromiumChallenge) {
+      const spaCandidateUrl = result.canonical_url || normalizedUrl;
+      onProgress?.('Cookie/redirect challenge detected — verifying via headless Chromium...', 'Headless Browser');
+      const spaRes = await renderSpaHtml(spaCandidateUrl, {
+        timeoutMs: 14000,
+        acceptLanguage: defaultAcceptLang,
+      });
+      if (spaRes.ok && spaRes.html && spaRes.textLength >= 150 && !detectWafOrBotProtection(200, spaRes.html).isBotProtected) {
+        const spaParsed = await _scrapeWebsiteMetaCore(url, {
+          previewOnly,
+          deadlineAt: Date.now() + 22000,
+          enablePsiFallback: false,
+          onProgress,
+          overrideHtml: spaRes.html,
+          overrideFinalUrl: spaRes.finalUrl || spaCandidateUrl,
+        });
+        if (spaParsed && !spaParsed.is_unreachable && !spaParsed.is_bot_protected) {
+          spaParsed.crawl_blocked = false;
+          spaParsed.crawl_fallback_used = true;
+          spaParsed.crawl_fallback_source = 'headless_chromium_spa';
+          return spaParsed;
+        }
+      }
     }
 
     const fallbackOutcome = await runPsiFallbackEnrichment({

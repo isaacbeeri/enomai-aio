@@ -1463,9 +1463,10 @@ MANDATORY ACCURACY & DEPLOYABILITY RULES:
    - If an optional field (like phone, headquarters/address, market claims, or social link) is NOT explicitly present in Existing Entity Grounding Signals or Detected Schema Snippets, OMIT IT cleanly from the code instead of inventing facts or outputting plain-text labels like "Wikidata" or "Contact Points" without a real URL.
    - The generated code must be directly copy-pasteable into production without breaking rich results or introducing 404 image errors.
 
-3. CLEAN FORMATTING & HOST-SAFE STYLING:
+3. CLEAN FORMATTING, PUBLIC COPY & HOST-SAFE STYLING:
    - Format HTML and JSON-LD with clean multi-line indentation (NEVER output a single minified line of HTML).
    - Prefer clean semantic HTML5 tags and lightweight semantic classes (e.g., class="aio-direct-answer") without hardcoded inline style="..." attributes for colors/borders so the website's own stylesheet applies cleanly.
+   - Keep all visible customer-facing copy natural and authoritative—NEVER write internal meta-phrases like "as stated in official schema", "verified in JSON-LD", or "per GEO audit" inside visible page text.
 
 3. NON-DESTRUCTIVE ADDITIVE ENRICHMENT:
    - If the action item relates to schema markup and an existing schema was detected (e.g., Organization, NGO, LocalBusiness):

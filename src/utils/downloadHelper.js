@@ -364,6 +364,7 @@ function extractVerifiedGroundTruthFacts({
   for (const rawU of (Array.isArray(eg.same_as_links) ? eg.same_as_links : [])) {
     const cleanedU = String(rawU || '').trim().replace(/\/+$/, '');
     if (!cleanedU) continue;
+    if (/^https?:\/\/(?:www\.)?facebook\.com\/profile\.php\/?$/i.test(cleanedU)) continue;
     const key = cleanedU
       .replace(/^http:\/\//i, 'https://')
       .replace(/^https:\/\/www\./i, 'https://')
@@ -462,7 +463,7 @@ function buildVerificationEvidence({
       : 'SYNTAX_AND_DOMAIN_VERIFIED_CONFIRM_DETAILS_IF_IN_DOUBT',
     verification_source: solution?.verification?.source || 'client_validated',
     verified_at: solution?.verified_at || solution?.verification?.verified_at || new Date().toISOString(),
-    audit_timestamp: report?.meta?.run_provenance?.completed_at || report?.meta?.audited_at || report?.created_at || null,
+    audit_timestamp: report?.meta?.run_provenance?.captured_at || report?.meta?.run_provenance?.completed_at || report?.meta?.audited_at || report?.created_at || null,
     crawl_status: report?.crawl_status || 'completed',
     crawl_fallback_source: report?.crawl_fallback_source || report?.meta?.crawl_fallback_source || null,
     code_syntax_verified: parsedArtifacts.syntax_verified,
@@ -785,6 +786,7 @@ export function buildAiWebBuilderSpec({
     remediation_execution_plan: {
       remedy_title: remedyTitle,
       code_format: codeFormat,
+      code_precedence: 'Use verified_code_payload as the primary code to deploy; use example_code_snippet as structural reference (e.g., if a table layout fits the page better).',
       solution_strategy: solution?.description || parameter.explanation || null,
       target_injection_locations: parsedArtifacts.target_injection_locations,
       step_by_step_instructions: stepsList,
@@ -804,10 +806,6 @@ export function buildAiWebBuilderSpec({
             example_code_lines: primaryCodePayload.split(/\r?\n/),
             example_matches_verified_code: true,
           }),
-      reference_blueprint_snippet:
-        blueprintExampleSnippet && !exampleMatchesVerified
-          ? blueprintExampleSnippet
-          : undefined,
       parsed_code_artifacts: {
         validated_json_ld_objects: parsedArtifacts.validated_json_ld_objects,
         contains_semantic_html: parsedArtifacts.contains_semantic_html,
