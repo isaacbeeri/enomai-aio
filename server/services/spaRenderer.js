@@ -23,7 +23,7 @@ function findChromiumExecutable() {
  * returns an empty / client-rendered SPA shell (HTTP 200 without a login wall).
  * Never throws; always closes the browser in finally.
  */
-export async function renderSpaHtml(targetUrl, { timeoutMs = 14000 } = {}) {
+export async function renderSpaHtml(targetUrl, { timeoutMs = 14000, acceptLanguage = null } = {}) {
   const executablePath = findChromiumExecutable();
   if (!executablePath) {
     return { ok: false, html: null, error: 'Headless Chromium binary not found in runtime environment' };
@@ -55,6 +55,10 @@ export async function renderSpaHtml(targetUrl, { timeoutMs = 14000 } = {}) {
     });
 
     const page = await browser.newPage();
+    let isIlHost = false;
+    try { isIlHost = /\.il$/i.test(new URL(targetUrl).hostname); } catch {}
+    const resolvedAcceptLang = acceptLanguage || (isIlHost ? 'he-IL,he;q=0.9,en-US;q=0.8,en;q=0.7' : 'en-US,en;q=0.9');
+    await page.setExtraHTTPHeaders({ 'Accept-Language': resolvedAcceptLang });
     await page.setUserAgent(
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
     );
