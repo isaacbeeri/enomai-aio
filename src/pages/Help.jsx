@@ -40,7 +40,7 @@ const TRANSLATIONS = {
   english: {
     dir: 'ltr',
     title: "Help & Documentation Center",
-    subtitle: "Master the art of Generative Engine Optimization (GEO). Complete guides, technical architecture, and best practices for dominating AI search engines.",
+    subtitle: "Master Generative Engine Optimization (GEO). Complete guides for multi-model audits, fact-checked Q&As, and automatic AI Web Builder implementation files.",
     searchPlaceholder: "Search documentation, features, schemas, or FAQs...",
     languageLabel: "Page Language",
     tocTitle: "Table of Contents",
@@ -55,7 +55,7 @@ const TRANSLATIONS = {
       },
       journey: {
         title: "3. GEO Journey Audit Guide",
-        desc: "End-to-end walkthrough for conducting multi-model audits, knowledge graph grounding, and executive PDF reporting."
+        desc: "End-to-end walkthrough for model-memory & HTML audits, Draft Templates, AI Web Builder JSON files, and 10-page Executive Brief PDFs."
       },
       brandSafety: {
         title: "4. Brand Safety Scanner & Hallucination Defense",
@@ -63,22 +63,26 @@ const TRANSLATIONS = {
       },
       qaWorkspace: {
         title: "5. Fact-Checked Q&A Workspace",
-        desc: "Mining high-intent semantic inquiries, 9-language localization, citation locking, and Schema.org FAQPage generation."
+        desc: "Intent-aware subpage crawling, 9-language RTL/LTR localization, absence-claim gating, FAQPage JSON-LD, and AI Web Builder Q&A exports."
+      },
+      webBuilder: {
+        title: "6. Automatic AI Web Builder Implementation Files",
+        desc: "Downloading No-Fault JSON handoff packages ready to send directly to Lovable, Cursor, Bolt, v0, Replit, or your web developer."
       },
       competitive: {
-        title: "6. Competitive Track & Share of Voice",
-        desc: "Monitoring citation probabilities and displacing competitor references across generative answer engines."
+        title: "7. Competitive Track & Share of Voice",
+        desc: "Methodology overview for citation comparisons across generative engines (advanced/upcoming module)."
       },
       reports: {
-        title: "7. Executive PDF Reports & Audit History",
-        desc: "Audit ledger, historical radar tracking, and multi-page UTF-8 executive deliverables."
+        title: "8. Executive PDF Reports, Code Exports & Audit History",
+        desc: "10-page Executive Brief PDFs, Evidence JSON, /llms.txt, AI Web Builder JSON files, and audit history ledger."
       },
       accountSecurity: {
-        title: "8. Account Security, MFA & Token Credits",
-        desc: "5 starter tokens, +1 monthly accumulation, 0-token WAF protection, mandatory 2FA/MFA, and SSO."
+        title: "9. Account Security, MFA & Token Credits",
+        desc: "5 starter tokens, +1 monthly accumulation, 0-token WAF protection, rate-limited password login, and mandatory TOTP 2FA/MFA."
       },
       faq: {
-        title: "9. Frequently Asked Questions (FAQ)",
+        title: "10. Frequently Asked Questions (FAQ)",
         desc: "Practical answers to common technical, scoring, and implementation questions."
       }
     }
@@ -101,7 +105,7 @@ const TRANSLATIONS = {
       },
       journey: {
         title: "3. Guía de Auditoría GEO Journey",
-        desc: "Guía completa para auditorías multimodelo, anclaje de grafos de conocimiento e informes PDF ejecutivos."
+        desc: "Guía completa para auditorías multimodelo, plantillas borrador, archivos de implementación e informes PDF de 10 páginas."
       },
       brandSafety: {
         title: "4. Brand Safety Scanner y Defensa contra Alucinaciones",
@@ -109,22 +113,26 @@ const TRANSLATIONS = {
       },
       qaWorkspace: {
         title: "5. Espacio de Trabajo Q&A Verificado",
-        desc: "Generación de consultas semánticas, localización en 9 idiomas y generación de esquemas FAQPage."
+        desc: "Rastreo de subpáginas clave, localización en 9 idiomas RTL/LTR, control de afirmaciones y esquemas FAQPage."
+      },
+      webBuilder: {
+        title: "6. Archivos Automáticos para AI Web Builders",
+        desc: "Paquetes JSON No-Fault listos para enviar directamente a Lovable, Cursor, Bolt, v0, Replit o su desarrollador web."
       },
       competitive: {
-        title: "6. Seguimiento Competitivo y Cuota de Voz",
+        title: "7. Seguimiento Competitivo y Cuota de Voz",
         desc: "Monitoreo de probabilidades de citación frente a competidores en motores de respuesta generativa."
       },
       reports: {
-        title: "7. Informes PDF Ejecutivos e Historial",
-        desc: "Registro de auditorías, seguimiento histórico y entregables en PDF con codificación UTF-8."
+        title: "8. Informes PDF Ejecutivos, Exportaciones e Historial",
+        desc: "PDFs ejecutivos de 10 páginas, Evidence JSON, /llms.txt, archivos AI Web Builder e historial de auditorías."
       },
       accountSecurity: {
-        title: "8. Seguridad de Cuenta, MFA y Créditos de Tokens",
-        desc: "5 tokens iniciales, +1 mensual acumulado, protección WAF sin costo, 2FA/MFA obligatorio y SSO."
+        title: "9. Seguridad de Cuenta, MFA y Créditos de Tokens",
+        desc: "5 tokens iniciales, +1 mensual acumulado, protección WAF sin costo, inicio con contraseña y 2FA/MFA obligatorio."
       },
       faq: {
-        title: "9. Preguntas Frecuentes (FAQ)",
+        title: "10. Preguntas Frecuentes (FAQ)",
         desc: "Respuestas prácticas sobre puntuaciones, esquemas y buenas prácticas."
       }
     }
@@ -147,7 +155,7 @@ const TRANSLATIONS = {
       },
       journey: {
         title: "3. Guide d'Audit GEO Journey",
-        desc: "Guide complet pour l'audit multi-moteurs, le graphe de connaissances et les rapports PDF."
+        desc: "Guide complet pour l'audit multi-moteurs, les modèles brouillons, les fichiers Web Builder et les rapports PDF."
       },
       brandSafety: {
         title: "4. Brand Safety Scanner & Défense Anti-Hallucinations",
@@ -155,22 +163,26 @@ const TRANSLATIONS = {
       },
       qaWorkspace: {
         title: "5. Espace de travail Q&A vérifié",
-        desc: "Questions-réponses sémantiques, localisation en 9 langues et génération de schémas FAQPage."
+        desc: "Exploration des sous-pages clés, localisation 9 langues RTL/LTR, contrôle d'absence et schémas FAQPage."
+      },
+      webBuilder: {
+        title: "6. Fichiers Automatiques pour AI Web Builders",
+        desc: "Paquets JSON No-Fault prêts à envoyer directement à Lovable, Cursor, Bolt, v0, Replit ou votre développeur web."
       },
       competitive: {
-        title: "6. Suivi Concurrentiel & Part de Voix",
+        title: "7. Suivi Concurrentiel & Part de Voix",
         desc: "Surveiller les probabilités de citation et devancer les concurrents dans les réponses IA."
       },
       reports: {
-        title: "7. Rapports PDF Exécutifs & Historique",
-        desc: "Registre d'audits, radar comparatif et documents PDF haute précision."
+        title: "8. Rapports PDF Exécutifs, Exports & Historique",
+        desc: "PDF exécutifs de 10 pages, Evidence JSON, /llms.txt, fichiers AI Web Builder et registre d'audits."
       },
       accountSecurity: {
-        title: "8. Sécurité du Compte, MFA & Crédits de Jetons",
-        desc: "5 jetons de départ, +1 par mois, protection WAF 0 jeton, 2FA/MFA obligatoire et SSO."
+        title: "9. Sécurité du Compte, MFA & Crédits de Jetons",
+        desc: "5 jetons de départ, +1 par mois, protection WAF 0 jeton, connexion par mot de passe et 2FA/MFA obligatoire."
       },
       faq: {
-        title: "9. Foire Aux Questions (FAQ)",
+        title: "10. Foire Aux Questions (FAQ)",
         desc: "Réponses aux questions courantes sur l'optimisation pour l'IA."
       }
     }
@@ -193,7 +205,7 @@ const TRANSLATIONS = {
       },
       journey: {
         title: "3. GEO Journey Audit Leitfaden",
-        desc: "Multi-Modell-Audits, Knowledge-Graph-Verankerung und Executive PDF-Berichte."
+        desc: "Multi-Modell-Audits, Draft-Vorlagen, AI-Web-Builder-Dateien und 10-seitige Executive PDF-Berichte."
       },
       brandSafety: {
         title: "4. Brand Safety Scanner & Halluzinationsabwehr",
@@ -201,22 +213,26 @@ const TRANSLATIONS = {
       },
       qaWorkspace: {
         title: "5. Faktengeprüfter Q&A-Arbeitsbereich",
-        desc: "Semantische Fragen und Antworten in 9 Sprachen mit Schema.org FAQ-Export."
+        desc: "Intent-basiertes Subpage-Crawling, 9 Sprachen (RTL/LTR), Abwesenheits-Schutz und FAQPage-Export."
+      },
+      webBuilder: {
+        title: "6. Automatische AI-Web-Builder-Dateien",
+        desc: "No-Fault JSON-Implementierungspakete zum direkten Versand an Lovable, Cursor, Bolt, v0, Replit oder Entwickler."
       },
       competitive: {
-        title: "6. Wettbewerbs-Tracking & Share of Voice",
+        title: "7. Wettbewerbs-Tracking & Share of Voice",
         desc: "Zitierwahrscheinlichkeiten im Vergleich zu Mitbewerbern überwachen."
       },
       reports: {
-        title: "7. Executive PDF-Berichte & Audit-Historie",
-        desc: "Vollständiges Audit-Journal und mehrseitige PDF-Exporte."
+        title: "8. Executive PDF-Berichte, Exporte & Audit-Historie",
+        desc: "10-seitige PDF-Berichte, Evidence JSON, /llms.txt, Web-Builder-JSON und Audit-Journal."
       },
       accountSecurity: {
-        title: "8. Kontosicherheit, MFA & Token-Guthaben",
-        desc: "5 Start-Tokens, +1 monatlich, 0-Token-WAF-Schutz, verpflichtendes 2FA/MFA und SSO."
+        title: "9. Kontosicherheit, MFA & Token-Guthaben",
+        desc: "5 Start-Tokens, +1 monatlich, 0-Token-WAF-Schutz, Passwort-Anmeldung und verpflichtendes TOTP 2FA/MFA."
       },
       faq: {
-        title: "9. Häufig gestellte Fragen (FAQ)",
+        title: "10. Häufig gestellte Fragen (FAQ)",
         desc: "Antworten zu technischer Umsetzung, Schemata und Scoring."
       }
     }
@@ -239,7 +255,7 @@ const TRANSLATIONS = {
       },
       journey: {
         title: "3. GEO Journey Audit Handleiding",
-        desc: "Multi-model audits, knowledge graph grounding en PDF rapportages."
+        desc: "Multi-model audits, Draft Templates, AI Web Builder bestanden en PDF rapportages van 10 pagina's."
       },
       brandSafety: {
         title: "4. Brand Safety Scanner & Hallucinatie Defensie",
@@ -247,22 +263,26 @@ const TRANSLATIONS = {
       },
       qaWorkspace: {
         title: "5. Fact-Checked Q&A Werkruimte",
-        desc: "Semantische vraag-antwoordparen in 9 talen met FAQPage schema's."
+        desc: "Subpagina-crawling, 9 talen RTL/LTR, beveiliging tegen ontbrekende claims en FAQPage schema's."
+      },
+      webBuilder: {
+        title: "6. Automatische AI Web Builder Bestanden",
+        desc: "No-Fault JSON-implementatiepakketten klaar voor Lovable, Cursor, Bolt, v0, Replit of uw webontwikkelaar."
       },
       competitive: {
-        title: "6. Concurrentiemonitoring & Share of Voice",
+        title: "7. Concurrentiemonitoring & Share of Voice",
         desc: "Citatiekansen vergelijken met branchegenoten in generatieve antwoorden."
       },
       reports: {
-        title: "7. Executive PDF Rapporten & Geschiedenis",
-        desc: "Auditregister, historische radar grafieken en complete PDF exports."
+        title: "8. Executive PDF Rapporten, Exports & Geschiedenis",
+        desc: "PDF-rapporten van 10 pagina's, Evidence JSON, /llms.txt, Web Builder JSON en auditregister."
       },
       accountSecurity: {
-        title: "8. Accountbeveiliging, MFA & Token-tegoed",
-        desc: "5 starttokens, +1 maandelijkse aanvulling, 0-token WAF-bescherming, verplichte 2FA/MFA en SSO."
+        title: "9. Accountbeveiliging, MFA & Token-tegoed",
+        desc: "5 starttokens, +1 maandelijkse aanvulling, 0-token WAF-bescherming, wachtwoordlogin en verplichte TOTP 2FA/MFA."
       },
       faq: {
-        title: "9. Veelgestelde Vragen (FAQ)",
+        title: "10. Veelgestelde Vragen (FAQ)",
         desc: "Antwoorden op vragen over ranking, schema's en audits."
       }
     }
@@ -285,7 +305,7 @@ const TRANSLATIONS = {
       },
       journey: {
         title: "3. GEOジャーニー監査ガイド",
-        desc: "マルチモデル監査、ナレッジグラフ接地、およびエグゼクティブPDFレポート。"
+        desc: "マルチモデル監査、ドラフトテンプレート、AI Webビルダー用JSON、および10ページPDFレポート。"
       },
       brandSafety: {
         title: "4. ブランドセーフティ＆ハルシネーション防御",
@@ -293,22 +313,26 @@ const TRANSLATIONS = {
       },
       qaWorkspace: {
         title: "5. ファクトチェック済みQ&Aワークスペース",
-        desc: "9言語対応、引用ロック、およびSchema.org FAQPage自動生成。"
+        desc: "主要サブページ巡回、9言語RTL/LTR対応、根拠検証、およびSchema.org FAQPage生成。"
+      },
+      webBuilder: {
+        title: "6. AI Webビルダー向け自動実装ファイル",
+        desc: "Lovable、Cursor、Bolt、v0、Replitや開発者へそのまま送信できるNo-Fault JSON実装パッケージ。"
       },
       competitive: {
-        title: "6. 競合トラッキングとシェア・オブ・ボイス",
+        title: "7. 競合トラッキングとシェア・オブ・ボイス",
         desc: "AI検索回答における引用獲得確率を競合他社と比較・監視。"
       },
       reports: {
-        title: "7. エグゼクティブPDFレポートと監査履歴",
-        desc: "監査元帳、過去レーダーチャート、およびUTF-8多言語PDF。"
+        title: "8. エグゼクティブPDFレポート、実装ファイル、監査履歴",
+        desc: "10ページPDF、Evidence JSON、/llms.txt、AI Webビルダー用JSONおよび監査元帳。"
       },
       accountSecurity: {
-        title: "8. アカウントセキュリティ、MFA、トークンクレジット",
-        desc: "初回5トークン、毎月+1トークン付与、WAFブロック時0トークン消費、2FA/MFAおよびSSO対応。"
+        title: "9. アカウントセキュリティ、MFA、トークンクレジット",
+        desc: "初回5トークン、毎月+1トークン付与、WAFブロック時0トークン消費、必須TOTP 2FA/MFA対応。"
       },
       faq: {
-        title: "9. よくある質問 (FAQ)",
+        title: "10. よくある質問 (FAQ)",
         desc: "スコアリング、スキーマ配置、および実装に関する回答。"
       }
     }
@@ -331,7 +355,7 @@ const TRANSLATIONS = {
       },
       journey: {
         title: "3. GEO 旅程审计全流程指南",
-        desc: "多模型交叉验证、知识图谱实体消歧及高管级 PDF 报告。"
+        desc: "多模型交叉评估、草案模板、AI 建站实施文件及 10 页高管级 PDF 报告。"
       },
       brandSafety: {
         title: "4. 品牌安全扫描仪与 AI 幻觉防御",
@@ -339,22 +363,26 @@ const TRANSLATIONS = {
       },
       qaWorkspace: {
         title: "5. 事实校验问答空间 (Q&A Workspace)",
-        desc: "9国语言本地化、引用锁定及 Schema.org FAQPage 自动生成。"
+        desc: "意图子页面抓取、9 国语言 RTL/LTR 本地化、事实门槛保护及 Schema.org FAQPage 生成。"
+      },
+      webBuilder: {
+        title: "6. AI 建站工具自动实施文件",
+        desc: "下载可直接发送给 Lovable、Cursor、Bolt、v0、Replit 或网页开发者的 No-Fault JSON 实施包。"
       },
       competitive: {
-        title: "6. 竞争追踪与 AI 声音份额 (Share of Voice)",
-        desc: "实时监控高意图搜索词下与竞品的 AI 引用率对比与替代策略。"
+        title: "7. 竞争追踪与 AI 声音份额 (Share of Voice)",
+        desc: "监控高意图搜索词下与竞品的 AI 引用率对比与替代策略。"
       },
       reports: {
-        title: "7. 高管级 PDF 报告系统与历史台账",
-        desc: "历史雷达图对比、多页 UTF-8 导出及标准命名机制。"
+        title: "8. 高管级 PDF 报告、代码导出与历史台账",
+        desc: "10 页 PDF 简报、Evidence JSON、/llms.txt、AI 建站 JSON 文件及审计历史记录。"
       },
       accountSecurity: {
-        title: "8. 账户安全、MFA 多因素认证与积分制度",
-        desc: "注册赠送 5 个初始积分、每月自动累积 +1 积分、WAF 拦截免扣积分、强制 2FA/MFA 与 SSO 登录。"
+        title: "9. 账户安全、MFA 多因素认证与积分制度",
+        desc: "注册赠送 5 个初始积分、每月自动累积 +1 积分、WAF 拦截免扣积分、强制 TOTP 2FA/MFA。"
       },
       faq: {
-        title: "9. 常见问题解答 (FAQ)",
+        title: "10. 常见问题解答 (FAQ)",
         desc: "关于评分标准、结构化数据落地与最佳实践的技术解答。"
       }
     }
@@ -362,7 +390,7 @@ const TRANSLATIONS = {
   hebrew: {
     dir: 'rtl',
     title: "מרכז תמיכה ותיעוד",
-    subtitle: "למדו את אומנות האופטימיזציה למנועי בינה מלאכותית (GEO). מדריכים מקיפים, ארכיטקטורה טכנולוגית ושיטות עבודה מומלצות.",
+    subtitle: "למדו את אומנות האופטימיזציה למנועי בינה מלאכותית (GEO). מדריכים מקיפים, ארכיטקטורה טכנולוגית וקובצי הטמעה מוכנים לבונה האתרים.",
     searchPlaceholder: "חפש בתיעוד, תכונות או שאלות נפוצות...",
     languageLabel: "שפת הדף",
     tocTitle: "תוכן העניינים",
@@ -377,7 +405,7 @@ const TRANSLATIONS = {
       },
       journey: {
         title: "3. מדריך ביקורת GEO Journey",
-        desc: "ביקורת רב-מנועית, עיגון בגרף הידע והפקת דוחות PDF מנהליים."
+        desc: "ביקורת רב-מנועית וניתוח DOM, תבניות טיוטה לנתונים פנימיים, קבצים לבונה אתרים ודוח PDF בן 10 עמודים."
       },
       brandSafety: {
         title: "4. סורק בטיחות מותג והגנה מפני הזיות AI",
@@ -385,30 +413,34 @@ const TRANSLATIONS = {
       },
       qaWorkspace: {
         title: "5. סביבת עבודה לשאלות ותשובות מאומתות עובדתית",
-        desc: "כריית שאילתות סמנטיות ב-9 שפות, נעילת ציטוטים והפקת FAQPage Schema."
+        desc: "סריקת דפי משנה (/pricing, /faq, /docs), תמיכה ב-9 שפות RTL/LTR, סינון טענות שגויות והפקת FAQPage Schema."
+      },
+      webBuilder: {
+        title: "6. קובצי הטמעה אוטומטיים לבוני אתרים מבוססי AI",
+        desc: "הורדת חבילות No-Fault JSON מוכנות לשליחה ישירה אל Lovable, Cursor, Bolt, v0, Replit או למפתח האתר שלכם."
       },
       competitive: {
-        title: "6. מעקב תחרותי ונתח קול ב-AI",
+        title: "7. מעקב תחרותי ונתח קול ב-AI",
         desc: "ניטור הסתברויות ציטוט ודחיקת מתחרים בתוצאות חיפוש מבוססות AI."
       },
       reports: {
-        title: "7. דוחות PDF מנהליים והיסטוריית פעילות",
-        desc: "ספר ביקורות, מעקב רדאר היסטורי ודוחות מרובי עמודים עם תמיכת UTF-8."
+        title: "8. דוחות PDF מנהליים, קובצי ייצוא והיסטוריית פעילות",
+        desc: "דוחות PDF בני 10 עמודים, Evidence JSON, קובץ /llms.txt, קובצי AI Web Builder והיסטוריית ביקורות."
       },
       accountSecurity: {
-        title: "8. אבטחת חשבון, אימות דו-שלבי (MFA) וקרדיטים",
-        desc: "5 טוקנים להתחלה, +1 צבירה חודשית, הגנת WAF ללא חיוב טוקנים, 2FA/MFA והתחברות SSO."
+        title: "9. אבטחת חשבון, אימות דו-שלבי (MFA) וקרדיטים",
+        desc: "5 טוקנים להתחלה, +1 צבירה חודשית, הגנת WAF ללא חיוב טוקנים ואימות דו-שלבי TOTP 2FA/MFA חובה."
       },
       faq: {
-        title: "9. שאלות נפוצות (FAQ)",
-        desc: "תשובות מעשיות לגבי ציונים, סכמות ושיטות הטמעה."
+        title: "10. שאלות נפוצות (FAQ)",
+        desc: "תשובות מעשיות לגבי ציונים, סכמות, קובצי הטמעה ושיטות עבודה."
       }
     }
   },
   arabic: {
     dir: 'rtl',
     title: "مركز الدعم والتوثيق",
-    subtitle: "أتقن فن تحسين محركات البحث التوليدية (GEO). أدلة شاملة، هندسة فنية، وأفضل الممارسات لتصدر نتائج الذكاء الاصطناعي.",
+    subtitle: "أتقن فن تحسين محركات البحث التوليدية (GEO). أدلة شاملة وملفات تنفيذ تلقائية جاهزة للإرسال مباشرة إلى منشئ المواقع الخاص بك.",
     searchPlaceholder: "ابحث في المستندات، الميزات، أو الأسئلة الشائعة...",
     languageLabel: "لغة الصفحة",
     tocTitle: "جدول المحتويات",
@@ -423,7 +455,7 @@ const TRANSLATIONS = {
       },
       journey: {
         title: "3. دليل تدقيق رحلة GEO (GEO Journey)",
-        desc: "تدقيق متعدد النماذج، ربط الرسم البياني المعرفي، وتقارير PDF التنفيذية."
+        desc: "تدقيق متعدد النماذج وتحليل HTML، قوالب مسودة، ملفات منشئ المواقع، وتقارير PDF من 10 صفحات."
       },
       brandSafety: {
         title: "4. ماسح أمان العلامة التجارية والدفاع ضد الهلوسة",
@@ -431,23 +463,27 @@ const TRANSLATIONS = {
       },
       qaWorkspace: {
         title: "5. مساحة عمل الأسئلة والأجوبة المحققة",
-        desc: "استخراج الاستفسارات الدلالية، الدعم بـ 9 لغات، وتوليد مخططات FAQPage."
+        desc: "زحف الصفحات الفرعية، الدعم بـ 9 لغات RTL/LTR، تصفية الادعاءات غير المؤكدة، وتوليد مخططات FAQPage."
+      },
+      webBuilder: {
+        title: "6. ملفات التنفيذ التلقائية لمنشئي المواقع بالذكاء الاصطناعي",
+        desc: "حزم No-Fault JSON جاهزة للإرسال مباشرة إلى Lovable أو Cursor أو Bolt أو v0 أو Replit أو مطور الويب."
       },
       competitive: {
-        title: "6. التتبع التنافسي وحصة الصوت",
+        title: "7. التتبع التنافسي وحصة الصوت",
         desc: "مراقبة احتمالات الاقتباس واستبدال المنافسين في إجابات الذكاء الاصطناعي."
       },
       reports: {
-        title: "7. تقارير PDF التنفيذية وسجل التدقيق",
-        desc: "سجل كامل للعمليات، مخططات الرادار التاريخية، وتقارير PDF عالية الدقة."
+        title: "8. تقارير PDF التنفيذية وملفات التصدير وسجل التدقيق",
+        desc: "تقارير PDF من 10 صفحات، وملفات Evidence JSON و/llms.txt وحزم منشئ المواقع وسجل العمليات."
       },
       accountSecurity: {
-        title: "8. أمان الحساب، المصادقة الثنائية (MFA) ورصيد الرموز",
-        desc: "5 رموز بداية، +1 رمز شهري متراكم، حماية WAF بدون خصم رموز، مصادقة 2FA/MFA إلزامية وSSO."
+        title: "9. أمان الحساب، المصادقة الثنائية (MFA) ورصيد الرموز",
+        desc: "5 رموز بداية، +1 رمز شهري متراكم، حماية WAF بدون خصم رموز، ومصادقة TOTP 2FA/MFA إلزامية."
       },
       faq: {
-        title: "9. الأسئلة الشائعة (FAQ)",
-        desc: "إجابات عملية حول الدرجات والمخططات الهيكلية وأفضل ممارسات التنفيذ."
+        title: "10. الأسئلة الشائعة (FAQ)",
+        desc: "إجابات عملية حول الدرجات والمخططات الهيكلية وملفات التنفيذ."
       }
     }
   }
@@ -486,8 +522,18 @@ const DETAILED_FAQS = [
   },
   {
     category: "Technical Implementation",
+    q: "How do Automatic AI Web Builder Implementation Files work?",
+    a: "Whenever you run a GEO Journey audit or generate a Q&A batch, Enomai automatically prepares structured No-Fault JSON implementation files (*_ai_web_builder_*.json for GEO Journey action items and *_ai_web_builder_qa_*.json for the Q&A Export Hub). Each file packages a ready-to-paste agent prompt, syntax-checked HTML and Schema.org JSON-LD, existing <head> schema merge rules, RTL/LTR language tags, an excluded_items_audit list of unverified items, and an if_in_doubt_user_confirmation_protocol so you can upload or send the file straight to Lovable, Cursor, Bolt, v0, Replit, Windsurf, or your web developer."
+  },
+  {
+    category: "Technical Implementation",
+    q: "Why do some Information Gain code fixes include [ADD YOUR ...] Draft Template placeholders?",
+    a: "To guarantee zero fabricated statistics, Enomai marks proprietary KPI and benchmark additions in Information Gain recommendations as explicit Draft Templates with [ADD YOUR ...] placeholders and draft badges. When you hand the AI Web Builder file to an agent or developer, it instructs them to pause and confirm your real internal metrics before publishing."
+  },
+  {
+    category: "Technical Implementation",
     q: "How do I embed the generated Schema.org JSON-LD code?",
-    a: "Copy the JSON-LD script block generated by the GEO Journey, Brand Safety Scanner, or Q&A Workspace, and paste it inside the <head>...</head> or near the closing </body> tag of your website HTML. Validate the deployment using Google's public Rich Results Test Tool (search.google.com/test/rich-results)."
+    a: "Copy the JSON-LD script block generated by the GEO Journey, Brand Safety Scanner, or Q&A Workspace (or download the Ready for AI Web Builder JSON package), and merge it inside the <head>...</head> of the matching page template alongside matching visible FAQ HTML. Validate the deployment using Google's public Rich Results Test Tool (search.google.com/test/rich-results)."
   },
   {
     category: "Technical Implementation",
@@ -501,8 +547,8 @@ const DETAILED_FAQS = [
   },
   {
     category: "Reports & Auditing",
-    q: "How often should I run audits, and what is included in the PDF reports?",
-    a: "We recommend running GEO Journey audits weekly and immediately after major site releases or PR campaigns. The downloadable PDF reports are English-standardized, executive-ready multi-page documents rendered with 100% UTF-8 Unicode support, featuring dual Enomai (top-left) and Client Brand (top-right) logos, honest KPI scorecards, 4-metric live Google Search (Serper) + Gemini probe telemetry (with any simulated fallback clearly marked), Brand/Legal readiness gates, and validated Schema.org JSON-LD."
+    q: "How often should I run audits, and what is included in the PDF reports and exports?",
+    a: "We recommend running GEO Journey audits weekly and immediately after major site releases or PR campaigns. Enomai produces a 10-page Executive Brief PDF (with optional Technical Playbook), score formula breakdowns, SHA provenance hashes, transparent 'Not Tested' disclosures for unavailable models, and UTF-8 Unicode support—plus downloadable AI Answer Readiness PDFs, Evidence JSON (*_evidence_trail.json), /llms.txt, and Automatic AI Web Builder JSON implementation packages."
   },
   {
     category: "Account & Tokens",
@@ -511,8 +557,8 @@ const DETAILED_FAQS = [
   },
   {
     category: "Account & Tokens",
-    q: "How does Two-Factor Authentication (MFA) and SSO work?",
-    a: "Enomai AIO supports Google and Microsoft SSO as well as email/username login. To protect brand audit ledgers, TOTP Two-Factor Authentication (compatible with Google Authenticator and Microsoft Authenticator via scannable QR code) is optional during your first 24 hours and mandatory thereafter."
+    q: "How does Account Security and Two-Factor Authentication (MFA) work?",
+    a: "Sign in with your verified email or username and password protected by rate-limited authentication and signed MFA challenge tokens. To protect brand audit ledgers, TOTP Two-Factor Authentication (compatible with Google Authenticator and Microsoft Authenticator via scannable QR code) is optional during your first 24 hours and mandatory thereafter."
   },
   {
     category: "Technical Implementation",
@@ -659,6 +705,7 @@ export default function HelpPage() {
                 { id: 'section-journey', label: t.sections.journey.title, icon: Cpu },
                 { id: 'section-brand-safety', label: t.sections.brandSafety.title, icon: ShieldAlert },
                 { id: 'section-qa', label: t.sections.qaWorkspace.title, icon: BrainCircuit },
+                { id: 'section-web-builder', label: t.sections.webBuilder.title, icon: FileCode },
                 { id: 'section-competitive', label: t.sections.competitive.title, icon: Layers },
                 { id: 'section-reports', label: t.sections.reports.title, icon: FileText },
                 { id: 'section-account', label: t.sections.accountSecurity.title, icon: ShieldCheck },
@@ -844,7 +891,7 @@ export default function HelpPage() {
                 {t.sections.journey.title}
               </h2>
               <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                The GEO Journey is the flagship analysis engine. It inspects static HTML & schema signals, runs model-memory AI probes, checks Wikidata knowledge graph grounding, and generates draft code & schema remedies.
+                The GEO Journey is the flagship analysis engine. It inspects static HTML &amp; schema signals (including H1 counts and existing JSON-LD blocks), runs model-memory AI probes, checks Wikidata knowledge graph grounding, and prepares downloadable AI Web Builder implementation files, draft code &amp; schema remedies, and 10-page Executive Brief PDFs.
               </p>
             </div>
 
@@ -863,9 +910,9 @@ export default function HelpPage() {
               <div className="flex items-start gap-3.5 p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5">
                 <div className="w-7 h-7 rounded-lg bg-primary text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-md">2</div>
                 <div className="space-y-1">
-                  <h4 className="font-bold text-sm text-slate-900 dark:text-white">4-Column Cross-Validation (Gemini, OpenAI, Claude &amp; Microsoft Copilot)</h4>
+                  <h4 className="font-bold text-sm text-slate-900 dark:text-white">Multi-Model Cross-Validation (Gemini, OpenAI, Claude) &amp; DOM Signal Benchmark</h4>
                   <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                    Evaluates citation likelihood, semantic proximity, and competitor dominance across Google Gemini, OpenAI, Anthropic Claude, and Microsoft Copilot, with engine telemetry clearly indicating live vs. simulated fallback checks.
+                    Runs model-memory API probes across Google Gemini, OpenAI, and Anthropic Claude alongside a deterministic Signal Benchmark of live HTML &amp; schema signals. If any external model API fails or hits quota, Enomai reports <code>Engine unavailable this run</code> and excludes it cleanly from weighted averages.
                   </p>
                 </div>
               </div>
@@ -883,9 +930,9 @@ export default function HelpPage() {
               <div className="flex items-start gap-3.5 p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5">
                 <div className="w-7 h-7 rounded-lg bg-primary text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-md">4</div>
                 <div className="space-y-1">
-                  <h4 className="font-bold text-sm text-slate-900 dark:text-white">Verified Action-Item Solutions, Evidence JSON &amp; llms.txt</h4>
+                  <h4 className="font-bold text-sm text-slate-900 dark:text-white">Generate Code &amp; Schema Fixes, Draft Templates &amp; Ready for AI Web Builder Files</h4>
                   <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                    Click <strong>View Verified Solution</strong> on any priority action item to generate brand-tailored JSON-LD markup, WCAG/technical fixes, or ready-to-publish <code>/llms.txt</code> and Evidence JSON exports with <em>zero placeholder text</em>.
+                    Click <strong>Generate Code &amp; Schema Fix</strong> on any priority action item to inspect H1-count-aware HTML remedies, Schema.org JSON-LD blocks, or honest <strong>Draft Templates</strong> (marking first-party Information Gain metrics with explicit <code>[ADD YOUR ...]</code> fields). Then click <strong>Ready for AI Web Builder</strong> to download a complete No-Fault JSON implementation file, alongside Evidence JSON and <code>/llms.txt</code>.
                   </p>
                 </div>
               </div>
@@ -893,9 +940,9 @@ export default function HelpPage() {
               <div className="flex items-start gap-3.5 p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5">
                 <div className="w-7 h-7 rounded-lg bg-primary text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-md">5</div>
                 <div className="space-y-1">
-                  <h4 className="font-bold text-sm text-slate-900 dark:text-white">Download Executive Multi-Page PDF Report</h4>
+                  <h4 className="font-bold text-sm text-slate-900 dark:text-white">Download 10-Page Executive Brief PDF &amp; Technical Playbook</h4>
                   <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                    Click <strong>Download Report (PDF)</strong> to instantly render a 3-page executive deliverable with exact A4 pagination, radar graphics, and complete UTF-8 Unicode support.
+                    Click <strong>Download Executive Brief (PDF)</strong> to render a comprehensive 10-page deliverable (or the Technical Playbook) featuring weighted score math, provenance hashes, transparent &quot;Not Tested&quot; disclosures for skipped engines, radar graphics, and UTF-8 Unicode support.
                   </p>
                 </div>
               </div>
@@ -978,19 +1025,19 @@ export default function HelpPage() {
             <div className="grid sm:grid-cols-2 gap-4 text-xs">
               <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
                 <h4 className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-2">
-                  <Globe className="w-4 h-4 text-primary" /> 9-Language Localization &amp; Premium Scale
+                  <Globe className="w-4 h-4 text-primary" /> 9-Language RTL/LTR Localization &amp; Intent Subpage Crawling
                 </h4>
                 <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Distribute Q&amp;A pairs evenly across English, Spanish, French, German, Dutch, Japanese, Mandarin, Hebrew, and Arabic (up to 10 pairs on standard accounts and up to 50 pairs for Premium), with timestamped <code>.json</code> and <code>.txt</code> exports.
+                  Automatically discovers and crawls high-intent subpages (<code>/pricing</code>, <code>/plans</code>, <code>/faq</code>, <code>/docs</code>, <code>/about</code>) and generates grounded Q&amp;A pairs across English, Spanish, French, German, Dutch, Japanese, Mandarin, Hebrew (<code>dir=&quot;rtl&quot;</code>), and Arabic (<code>dir=&quot;rtl&quot;</code>) — up to <strong>30 pairs on standard accounts</strong> and up to <strong>50 pairs on Premium</strong>.
                 </p>
               </div>
 
               <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
                 <h4 className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-emerald-500" /> Live Search-Grounded Probes & Brand/Legal Gates
+                  <ShieldCheck className="w-4 h-4 text-emerald-500" /> Absence-Claim Gating &amp; AI Web Builder Export Hub
                 </h4>
                 <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Each Q&A is checked via live <strong>Google Search (Serper) + Gemini</strong> probes measuring four separate signals (<strong>Correct Company</strong>, <strong>Useful Answer</strong>, <strong>Brand Named</strong>, <strong>Domain Cited</strong>) with 3-way alerts (Competitor Alert, Wrong-Company Collision, Information Gap) — any fallback without live search is explicitly labeled <code>SIMULATED</code>. Cross-lingual condition checks, promo claim verification, and duplicate-intent detection gate which items enter <code>Schema.org FAQPage</code> JSON-LD.
+                  Every Q&amp;A is verified against retrieved passages and protected by strict absence-claim gating: items flagged as <code>not_found_in_crawl</code> or claiming a site &quot;does not publish&quot; details never enter publish-ready <code>FAQPage</code> JSON-LD. Export verified sets directly through the <strong>AI Web Builder Export Hub</strong> (all verified languages, single language, or single Q&amp;A item), <code>.json</code>, <code>.txt</code>, or PDF.
                 </p>
               </div>
             </div>
@@ -1031,19 +1078,89 @@ export default function HelpPage() {
           </section>
 
           {/* --------------------------------------------------------------------- */}
-          {/* SECTION 6: COMPETITIVE TRACK & SHARE OF VOICE */}
+          {/* SECTION 6: AUTOMATIC AI WEB BUILDER IMPLEMENTATION FILES */}
+          {/* --------------------------------------------------------------------- */}
+          <section id="section-web-builder" className="glass-panel rounded-3xl p-6 sm:p-8 space-y-6 scroll-mt-6 border border-slate-200 dark:border-white/10">
+            <div className="space-y-2">
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-primary uppercase tracking-widest">
+                <FileCode className="w-3.5 h-3.5" />
+                Zero-Translation Site Deployment
+              </div>
+              <h2 className="text-2xl font-black text-slate-900 dark:text-white">
+                {t.sections.webBuilder.title}
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                {t.sections.webBuilder.desc} Every exported JSON file enforces Enomai&apos;s No-Fault verification gate so coding agents and developers only apply syntax-checked, domain-grounded changes.
+              </p>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-4 text-xs">
+              <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
+                <h4 className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-2">
+                  <Cpu className="w-4 h-4 text-primary" /> GEO Journey Package (<code>*_ai_web_builder_*.json</code>)
+                </h4>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Generated from any measured action item after clicking <strong>Generate Code &amp; Schema Fix</strong> → <strong>Ready for AI Web Builder</strong> (<code>ENOMAI_NO_FAULT_AI_WEB_BUILDER_TASK</code>). Packs <code>quick_paste_agent_prompt</code>, <code>verified_ground_truth_facts</code>, <code>live_dom_preconditions</code> (SPA detection, H1 counts, existing schemas), <code>remediation_execution_plan</code>, and <code>post_implementation_verification_checklist</code>.
+                </p>
+              </div>
+
+              <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
+                <h4 className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-2">
+                  <BrainCircuit className="w-4 h-4 text-emerald-500" /> Q&amp;A Export Hub Package (<code>*_ai_web_builder_qa_*.json</code>)
+                </h4>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Export all verified languages, a single language, or a single Q&amp;A item (<code>ENOMAI_NO_FAULT_QA_AI_WEB_BUILDER_TASK</code>). Groups pairs by language with matching <code>visible_faq_html</code> (accessible accordion or semantic article), <code>lang</code> &amp; <code>dir=&quot;rtl|ltr&quot;</code> attributes, <code>faq_json_ld_script_tag</code>, <code>llms_txt_faq_section</code>, and <code>excluded_items_audit</code>.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-1.5">
+                <h4 className="font-bold text-slate-900 dark:text-white">Non-Destructive Schema Merge</h4>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Instructs your builder to merge new Question items into existing <code>mainEntity</code> arrays instead of creating duplicate <code>FAQPage</code> blocks.
+                </p>
+              </div>
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-1.5">
+                <h4 className="font-bold text-slate-900 dark:text-white">Visible-Content Parity</h4>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Requires matching visible FAQ HTML wherever <code>FAQPage</code> JSON-LD is embedded to satisfy Google Rich Results parity rules.
+                </p>
+              </div>
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-1.5">
+                <h4 className="font-bold text-slate-900 dark:text-white">&quot;If-in-Doubt&quot; Confirmation Protocol</h4>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Prompts the agent to pause and ask you before replacing <code>[ADD YOUR ...]</code> Draft Template metrics or guessing target routes.
+                </p>
+              </div>
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-1.5">
+                <h4 className="font-bold text-slate-900 dark:text-white">Excluded-Items Audit</h4>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Explicitly lists any <code>not_found_in_crawl</code>, absence-claim, or flagged items inside <code>excluded_items_audit</code> so agents never publish them.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-primary/5 border border-primary/20 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+              <strong className="text-slate-900 dark:text-white block mb-1">3-Step Handoff Workflow:</strong>
+              1. Download the <code>*_ai_web_builder_*.json</code> file from GEO Journey or the Q&amp;A Export Hub. → 2. Upload or paste it (or copy its <code>quick_paste_agent_prompt</code>) into Lovable, Cursor, Bolt, v0, Replit, Windsurf, or email it to your developer. → 3. Answer any confirmation questions from <code>if_in_doubt_user_confirmation_protocol</code> and validate live markup with Google Rich Results Test.
+            </div>
+          </section>
+
+          {/* --------------------------------------------------------------------- */}
+          {/* SECTION 7: COMPETITIVE TRACK & SHARE OF VOICE */}
           {/* --------------------------------------------------------------------- */}
           <section id="section-competitive" className="glass-panel rounded-3xl p-6 sm:p-8 space-y-6 scroll-mt-6 border border-slate-200 dark:border-white/10">
             <div className="space-y-2">
               <div className="inline-flex items-center gap-1.5 text-xs font-bold text-primary uppercase tracking-widest">
                 <Layers className="w-3.5 h-3.5" />
-                Benchmark & Neutrality Tracking
+                Benchmark Methodology (Advanced / Upcoming Module)
               </div>
               <h2 className="text-2xl font-black text-slate-900 dark:text-white">
                 {t.sections.competitive.title}
               </h2>
               <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                Monitor your brand&apos;s citation probability percentages side-by-side with industry rivals across Gemini, ChatGPT, Microsoft Copilot, and Grok (1 token per brand evaluated). Includes sentiment polarity tags (Positive, Neutral, Negative, Omitted), raw simulated engine output inspection, and engine-specific optimization recommendations.
+                This module (currently omitted from the default sidebar navigation as billing tiers roll out) evaluates your brand&apos;s citation frequency and sentiment side-by-side with competitors across configured AI engines.
               </p>
             </div>
 
@@ -1051,7 +1168,7 @@ export default function HelpPage() {
               <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-1.5">
                 <h4 className="font-bold text-slate-900 dark:text-white text-sm">Citation Share of Voice</h4>
                 <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Reveals what percentage of simulated AI answers name your brand versus competitors when consumers request recommendations.
+                  Reveals how often AI answers name your brand versus competitors when buyers ask category-level comparison prompts.
                 </p>
               </div>
 
@@ -1072,30 +1189,30 @@ export default function HelpPage() {
           </section>
 
           {/* --------------------------------------------------------------------- */}
-          {/* SECTION 7: EXECUTIVE PDF REPORTS & AUDIT HISTORY */}
+          {/* SECTION 8: EXECUTIVE PDF REPORTS, CODE EXPORTS & AUDIT HISTORY */}
           {/* --------------------------------------------------------------------- */}
           <section id="section-reports" className="glass-panel rounded-3xl p-6 sm:p-8 space-y-6 scroll-mt-6 border border-slate-200 dark:border-white/10">
             <div className="space-y-2">
               <div className="inline-flex items-center gap-1.5 text-xs font-bold text-primary uppercase tracking-widest">
                 <FileText className="w-3.5 h-3.5" />
-                Client-Ready Deliverables
+                Client-Ready &amp; Builder-Ready Deliverables
               </div>
               <h2 className="text-2xl font-black text-slate-900 dark:text-white">
                 {t.sections.reports.title}
               </h2>
               <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                Every audit conducted on Enomai AIO can be exported as an executive multi-page PDF report. All reports feature pixel-perfect A4 pagination, client logos, timestamped filenames, and complete UTF-8 Unicode support.
+                Every audit conducted on Enomai AIO can be exported as an executive PDF report or a structured implementation file. All PDFs feature pixel-perfect A4 pagination, dual logos, timestamped filenames, transparent &quot;Not Tested&quot; disclosures, and complete UTF-8 Unicode support.
               </p>
             </div>
 
-            <div className="grid sm:grid-cols-3 gap-4 text-xs">
+            <div className="grid sm:grid-cols-2 gap-4 text-xs">
               <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
                 <div className="flex items-center gap-2 text-primary font-bold">
                   <Download className="w-4 h-4" />
-                  <span>GEO Journey PDF</span>
+                  <span>GEO Journey 10-Page Executive Brief PDF</span>
                 </div>
                 <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                  3-page executive audit covering 5 core traits, 10 Google parameters, Knowledge Graph grounding, crawler architecture, and deployable code fixes.
+                  10-page executive audit (plus Technical Playbook option) covering 5 core traits, 10 Google parameters, weighted score math, provenance hashes, &quot;Not Tested&quot; disclosures, Knowledge Graph grounding, and deployable code fixes.
                 </p>
                 <div className="font-mono text-[10px] text-slate-500 pt-1">
                   <code>[domain]_geo_journey_audit_[date].pdf</code>
@@ -1108,7 +1225,7 @@ export default function HelpPage() {
                   <span>Brand Safety PDF</span>
                 </div>
                 <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Multi-page security audit containing ground truth baselines, multi-model probe evaluations, risk assessments, and /llms.txt roadmap.
+                  Multi-page security audit containing ground truth baselines, multi-model probe evaluations, hallucination risk assessments, and /llms.txt remediation roadmap.
                 </p>
                 <div className="font-mono text-[10px] text-slate-500 pt-1">
                   <code>[domain]_brand_safety_audit_[date].pdf</code>
@@ -1121,10 +1238,25 @@ export default function HelpPage() {
                   <span>AI Answer Readiness PDF</span>
                 </div>
                 <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                  English-standardized CMO/Brand/Legal audit with dual Enomai + Brand logos, Requested-vs-Delivered 9-language coverage, 4-metric Serper+Gemini probe tables with timestamps &amp; source links, and gated FAQPage JSON-LD.
+                  English-standardized CMO/Brand/Legal audit with dual Enomai + Brand logos, 9-language RTL/LTR coverage, source-grounded Q&amp;A verification status, absence-claim filtering, and gated <code>FAQPage</code> JSON-LD.
                 </p>
                 <div className="font-mono text-[10px] text-slate-500 pt-1">
                   <code>Enomai_AI_Answer_Readiness_[domain].pdf</code>
+                </div>
+              </div>
+
+              <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
+                <div className="flex items-center gap-2 text-emerald-600 font-bold">
+                  <FileCode className="w-4 h-4" />
+                  <span>AI Web Builder JSON, Evidence JSON &amp; /llms.txt</span>
+                </div>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Machine-readable No-Fault JSON handoff packages ready to send directly to Lovable, Cursor, Bolt, v0, Replit, or your web developer, alongside raw Evidence JSON trails and root <code>/llms.txt</code> files.
+                </p>
+                <div className="font-mono text-[10px] text-slate-500 pt-1 space-y-0.5">
+                  <div><code>[domain]_ai_web_builder_[item].json</code></div>
+                  <div><code>[domain]_ai_web_builder_qa_[scope].json</code></div>
+                  <div><code>[domain]_evidence_trail.json</code> / <code>[domain]-llms.txt</code></div>
                 </div>
               </div>
             </div>
@@ -1135,7 +1267,7 @@ export default function HelpPage() {
                 <div>
                   <h4 className="font-bold text-slate-900 dark:text-white">Audit History Ledger</h4>
                   <p className="text-slate-500 dark:text-slate-400 text-[11px]">
-                    Every audit is saved in your account ledger. Review past radar charts and download PDFs anytime from the <strong>History</strong> tab.
+                    Every audit is saved in your account ledger. Review past radar charts and download PDFs or implementation exports anytime from the <strong>History</strong> tab.
                   </p>
                 </div>
               </div>
@@ -1143,7 +1275,7 @@ export default function HelpPage() {
           </section>
 
           {/* --------------------------------------------------------------------- */}
-          {/* SECTION 8: ACCOUNT SECURITY, MFA & TOKEN CREDITS */}
+          {/* SECTION 9: ACCOUNT SECURITY, MFA & TOKEN CREDITS */}
           {/* --------------------------------------------------------------------- */}
           <section id="section-account" className="glass-panel rounded-3xl p-6 sm:p-8 space-y-6 scroll-mt-6 border border-slate-200 dark:border-white/10">
             <div className="space-y-2">
@@ -1165,7 +1297,7 @@ export default function HelpPage() {
                   <Zap className="w-4 h-4 text-primary" /> 5 Starter Credits &amp; +1 Monthly Accumulation
                 </h4>
                 <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Every new account starts with <strong>5 free tokens</strong>, plus <strong>+1 token automatically added on the 1st of each month</strong>. GEO Journey audits and Q&amp;A generations cost 1 token each; Competitive Monitoring costs 1 token per brand evaluated.
+                  Every new account starts with <strong>5 free tokens</strong>, plus <strong>+1 token automatically added on the 1st of each month</strong>. GEO Journey audits and Q&amp;A generations cost 1 token each, and exporting PDFs, Evidence JSON, <code>/llms.txt</code>, and AI Web Builder files is included.
                 </p>
               </div>
 
@@ -1180,10 +1312,10 @@ export default function HelpPage() {
 
               <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
                 <h4 className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-2">
-                  <KeyRound className="w-4 h-4 text-amber-500" /> Mandatory TOTP MFA &amp; Account Security
+                  <KeyRound className="w-4 h-4 text-amber-500" /> Hardened Auth, Signed MFA Challenges &amp; TOTP 2FA
                 </h4>
                 <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Sign in with your username/email and password. Optional TOTP Two-Factor Authentication (via Google or Microsoft Authenticator QR code) is available for your first 24 hours and required thereafter.
+                  Sign in with your username/email and password protected by rate-limited login and password-reset endpoints plus signed MFA challenge tokens. TOTP Two-Factor Authentication (via Google or Microsoft Authenticator QR code) is optional during your first 24 hours and mandatory thereafter.
                 </p>
               </div>
 
@@ -1199,7 +1331,7 @@ export default function HelpPage() {
           </section>
 
           {/* --------------------------------------------------------------------- */}
-          {/* SECTION 9: EXPANDED & CATEGORIZED FAQS */}
+          {/* SECTION 10: EXPANDED & CATEGORIZED FAQS */}
           {/* --------------------------------------------------------------------- */}
           <section id="section-faq" className="glass-panel rounded-3xl p-6 sm:p-8 space-y-6 scroll-mt-6 border border-slate-200 dark:border-white/10">
             <div className="space-y-2">
