@@ -3,9 +3,19 @@ import { dbGet, dbRun, dbAll } from '../db.js';
 
 const ALGORITHM = 'aes-256-gcm';
 
-// Retrieve encryption key derived from JWT_SECRET or fallback
+// Retrieve encryption key derived from JWT_SECRET (never use a hardcoded secret in production)
+let devEphemeralKeySecret = null;
 const getEncryptionKey = () => {
-  const secret = process.env.JWT_SECRET || 'REDACTED_LEGACY_JWT_SECRET';
+  let secret = process.env.JWT_SECRET;
+  if (!secret) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('FATAL: JWT_SECRET environment variable must be set in production.');
+    }
+    if (!devEphemeralKeySecret) {
+      devEphemeralKeySecret = crypto.randomBytes(32).toString('hex');
+    }
+    secret = devEphemeralKeySecret;
+  }
   return crypto.scryptSync(secret, 'salt', 32);
 };
 
