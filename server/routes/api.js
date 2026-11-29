@@ -1079,6 +1079,10 @@ router.post('/journey/preview', async (req, res) => {
     try {
       meta = await scrapeWebsiteMeta(url, { previewOnly: true, deadlineMs: 12000 });
     } catch (e) {
+      console.error('[/journey/preview] scrapeWebsiteMeta unexpected error:', e?.stack || e?.message || e);
+      if (e instanceof ReferenceError || e instanceof SyntaxError || e instanceof RangeError) {
+        throw e;
+      }
       meta = {
         is_unreachable: true,
         unreachable_reason: 'scrape_error',
@@ -1305,7 +1309,7 @@ export function filterBrandNewsItems(rawItems, { brandTerm = '', domainRoot = ''
 }
 
 // Helper to extract domain from website URL
-const extractDomain = (url) => {
+function extractDomain(url) {
   try {
     const cleanUrl = url.startsWith('http') ? url : `http://${url}`;
     const hostname = new URL(cleanUrl).hostname;
@@ -1313,7 +1317,7 @@ const extractDomain = (url) => {
   } catch (e) {
     return url;
   }
-};
+}
 
 // Public Audit endpoint for Landing Showcase
 const publicJourneyJobs = new Map();
@@ -1336,6 +1340,10 @@ async function executePublicJourneyAudit({ url, onProgress }) {
       reportProgress('Crawling site HTML & PageSpeed fallback...', 'Scraper');
       meta = await scrapeWebsiteMeta(url, { deadlineMs: 20000, psiTimeoutMs: 75000 });
     } catch (e) {
+      console.error('[executePublicJourneyAudit] scrapeWebsiteMeta unexpected error:', e?.stack || e?.message || e);
+      if (e instanceof ReferenceError || e instanceof SyntaxError || e instanceof RangeError) {
+        throw e;
+      }
       meta = {
         is_unreachable: true,
         unreachable_reason: 'scrape_error',
@@ -1761,6 +1769,10 @@ async function executeJourneyAuditJob({ user, url, forceRefresh = false, idempot
       try {
         meta = await scrapeWebsiteMeta(url, { deadlineMs: 28000, psiTimeoutMs: 75000, onProgress });
       } catch (e) {
+        console.error('[executeJourneyAudit] scrapeWebsiteMeta unexpected error:', e?.stack || e?.message || e);
+        if (e instanceof ReferenceError || e instanceof SyntaxError || e instanceof RangeError) {
+          throw e;
+        }
         meta = {
           is_unreachable: true,
           unreachable_reason: 'scrape_error',
@@ -3185,6 +3197,10 @@ async function executeQaGenerateJob({
         if ((userRow?.tokens_remaining ?? 0) < 1 && !user.is_premium) {
           return { statusCode: 402, tokensCharged: 0, payload: { error: 'Insufficient tokens (1 token required for Q&A generation). Please top up your balance.' } };
         }
+        const domain = extractDomain(url);
+        const normalizedTargetQuestions = (Array.isArray(target_questions) ? target_questions : [])
+          .map(t => String(t || '').trim())
+          .filter(Boolean);
         let meta;
         try {
           meta = await scrapeWebsiteMeta(url, {
@@ -3193,6 +3209,10 @@ async function executeQaGenerateJob({
             focusAreas: focus_areas
           });
         } catch (e) {
+          console.error('[executeQaGenerateJob] scrapeWebsiteMeta unexpected error:', e?.stack || e?.message || e);
+          if (e instanceof ReferenceError || e instanceof SyntaxError || e instanceof RangeError) {
+            throw e;
+          }
           meta = {
             is_unreachable: true,
             unreachable_reason: 'scrape_error',
@@ -3217,11 +3237,6 @@ async function executeQaGenerateJob({
           };
         }
         reportProgress('Verifying brand context & public evidence...', 'Grounding');
-
-        const domain = extractDomain(url);
-        const normalizedTargetQuestions = (Array.isArray(target_questions) ? target_questions : [])
-          .map(t => String(t || '').trim())
-          .filter(Boolean);
 
     // Fetch Serper site snippets & Wikipedia/Wikidata grounding when WAF blocked DOM, OR when custom target_questions need deeper subpage evidence
     let searchSnippets = [];
