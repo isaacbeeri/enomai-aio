@@ -15,44 +15,82 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || 3001;
 
-// Force HTTPS redirect in production (Cloud Run environment)
+// Force HTTPS redirect in production (Cloud Run environment) with canonical host allowlist
+const CANONICAL_HOSTS = new Set(['enomai.com', 'www.enomai.com']);
 app.use((req, res, next) => {
   if (req.headers['x-forwarded-proto'] && req.headers['x-forwarded-proto'] !== 'https') {
-    return res.redirect(301, `https://${req.hostname}${req.originalUrl}`);
+    const reqHost = String(req.hostname || '').toLowerCase();
+    const safeHost = CANONICAL_HOSTS.has(reqHost) ? reqHost : 'enomai.com';
+    const safePath = '/' + String(req.originalUrl || '/').replace(/^\/+/, '');
+    return res.redirect(301, `https://${safeHost}${safePath}`);
   }
   next();
 });
 
-// Helmet security headers (with Content Security Policy configured to allow third-party assets)
+// Helmet security headers with hardened Content Security Policy, HSTS, and Referrer-Policy
+const cspDirectives = {
+  defaultSrc: ["'self'"],
+  scriptSrc: ["'self'", "'unsafe-inline'", "https://www.googletagmanager.com", "https://analytics.ahrefs.com"],
+  styleSrc: ["'self'", "'unsafe-inline'"],
+  imgSrc: ["'self'", "data:", "blob:", "https:"],
+  fontSrc: ["'self'", "data:"],
+  connectSrc: [
+    "'self'",
+    "https://www.google-analytics.com",
+    "https://region1.google-analytics.com",
+    "https://*.google-analytics.com",
+    "https://www.googletagmanager.com",
+    "https://analytics.ahrefs.com",
+    "https://stats.g.doubleclick.net"
+  ],
+  mediaSrc: ["'self'", "blob:", "data:"],
+  objectSrc: ["'none'"],
+  baseUri: ["'self'"],
+  formAction: ["'self'"],
+  frameAncestors: ["'none'"],
+  upgradeInsecureRequests: process.env.NODE_ENV === 'production' ? [] : null,
+};
+
 app.use(helmet({
-  contentSecurityPolicy: false,
+  contentSecurityPolicy: { directives: cspDirectives },
+  hsts: { maxAge: 31536000, includeSubDomains: true, preload: true },
+  referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
   crossOriginEmbedderPolicy: false
 }));
+
+app.use((_req, res, next) => {
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+  next();
+});
 
 // Disable powered-by advertisement
 app.disable('x-powered-by');
 
 // Strict CORS domain policy
-const allowedOrigins = [
-  'https://enomai.com', 
-  'https://www.enomai.com', 
-  'http://localhost:3000', 
-  'http://localhost:3001',
-  'http://localhost:5173'
-];
+const isProd = process.env.NODE_ENV === 'production';
+const allowedOrigins = isProd
+  ? ['https://enomai.com', 'https://www.enomai.com']
+  : [
+      'https://enomai.com',
+      'https://www.enomai.com',
+      'http://localhost:3000',
+      'http://localhost:3001',
+      'http://localhost:5173'
+    ];
 app.use(cors({
   origin: function (origin, callback) {
     if (!origin || allowedOrigins.indexOf(origin) !== -1) {
       callback(null, true);
     } else {
-      callback(new Error('Not allowed by CORS security policy'));
+      callback(Object.assign(new Error('Not allowed by CORS security policy'), { statusCode: 403 }));
     }
   }
 }));
 
-app.use(express.json());
+app.use(express.json({ limit: '1mb' }));
 
 // Main REST API routing
 app.use('/api', apiRouter);
@@ -171,6 +209,21 @@ app.get('*', (req, res) => {
   } else {
     res.status(404).json({ error: 'API Endpoint Not Found' });
   }
+});
+
+// Global error handler (sanitizes unexpected errors; never leaks stack traces)
+app.use((err, _req, res, _next) => {
+  if (err?.statusCode === 403) {
+    return res.status(403).json({ error: 'Forbidden' });
+  }
+  if (err?.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'Invalid JSON request body' });
+  }
+  if (err?.type === 'entity.too.large') {
+    return res.status(413).json({ error: 'Request payload too large' });
+  }
+  console.error('[SERVER ERROR]', err?.stack || err?.message || err);
+  return res.status(500).json({ error: 'Internal server error' });
 });
 
 // Seed & Start Express server

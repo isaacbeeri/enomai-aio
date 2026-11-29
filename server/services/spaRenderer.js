@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { assertPublicUrl } from '../utils/ssrfGuard.js';
 
 const CANDIDATE_CHROMIUM_PATHS = [
   process.env.PUPPETEER_EXECUTABLE_PATH,
@@ -24,6 +25,12 @@ function findChromiumExecutable() {
  * Never throws; always closes the browser in finally.
  */
 export async function renderSpaHtml(targetUrl, { timeoutMs = 14000, acceptLanguage = null } = {}) {
+  try {
+    await assertPublicUrl(targetUrl);
+  } catch (err) {
+    return { ok: false, html: null, error: err?.message || 'Blocked non-public URL' };
+  }
+
   const executablePath = findChromiumExecutable();
   if (!executablePath) {
     return { ok: false, html: null, error: 'Headless Chromium binary not found in runtime environment' };
@@ -39,6 +46,7 @@ export async function renderSpaHtml(targetUrl, { timeoutMs = 14000, acceptLangua
 
   let browser = null;
   const deadlineAt = Date.now() + Math.max(6000, timeoutMs);
+  const hostAllowedCache = new Map();
 
   try {
     browser = await puppeteer.launch({
@@ -51,6 +59,12 @@ export async function renderSpaHtml(targetUrl, { timeoutMs = 14000, acceptLangua
         '--disable-gpu',
         '--no-zygote',
         '--single-process',
+        '--disable-extensions',
+        '--disable-background-networking',
+        '--disable-default-apps',
+        '--disable-sync',
+        '--no-first-run',
+        '--mute-audio',
       ],
     });
 
@@ -64,15 +78,42 @@ export async function renderSpaHtml(targetUrl, { timeoutMs = 14000, acceptLangua
     );
     await page.setViewport({ width: 1366, height: 900 });
 
-    // Abort heavy binary assets so SPA hydration finishes quickly with low RAM
+    // Abort heavy binary assets and block SSRF to non-public/internal/metadata origins
     await page.setRequestInterception(true);
-    page.on('request', (req) => {
+    page.on('request', async (req) => {
       const rType = req.resourceType();
       if (rType === 'image' || rType === 'media' || rType === 'font') {
         req.abort().catch(() => {});
-      } else {
-        req.continue().catch(() => {});
+        return;
       }
+      const reqUrl = req.url();
+      let parsedReq;
+      try {
+        parsedReq = new URL(reqUrl);
+      } catch {
+        req.abort('blockedbyclient').catch(() => {});
+        return;
+      }
+      if (parsedReq.protocol !== 'http:' && parsedReq.protocol !== 'https:') {
+        req.abort('blockedbyclient').catch(() => {});
+        return;
+      }
+      const hostKey = parsedReq.hostname.toLowerCase();
+      let allowed = hostAllowedCache.get(hostKey);
+      if (allowed === undefined) {
+        try {
+          await assertPublicUrl(reqUrl);
+          allowed = true;
+        } catch {
+          allowed = false;
+        }
+        hostAllowedCache.set(hostKey, allowed);
+      }
+      if (!allowed) {
+        req.abort('blockedbyclient').catch(() => {});
+        return;
+      }
+      req.continue().catch(() => {});
     });
 
     const navTimeout = Math.max(4000, deadlineAt - Date.now() - 2500);

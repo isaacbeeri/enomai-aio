@@ -1,5 +1,31 @@
 import crypto from 'crypto';
 
+// Bounded in-memory TOTP replay-prevention cache (key: sha256(secret):stepCounter -> expiresAtMs)
+const usedTotpSteps = new Map();
+const TOTP_REPLAY_TTL_MS = 120 * 1000;
+
+function pruneUsedTotpSteps(now) {
+  if (usedTotpSteps.size <= 5000) return;
+  for (const [k, exp] of usedTotpSteps.entries()) {
+    if (exp <= now) usedTotpSteps.delete(k);
+  }
+  if (usedTotpSteps.size > 5000) {
+    const excess = usedTotpSteps.size - 5000;
+    let i = 0;
+    for (const k of usedTotpSteps.keys()) {
+      usedTotpSteps.delete(k);
+      if (++i >= excess) break;
+    }
+  }
+}
+
+function timingSafeEqualStr(a, b) {
+  const bufA = Buffer.from(String(a || ''), 'utf8');
+  const bufB = Buffer.from(String(b || ''), 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
 // Base32 decoding helper (Google & Microsoft Authenticator secrets are base32 strings)
 function base32Decode(base32) {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -40,26 +66,34 @@ export function buildOtpAuthUrl(email, secret, issuer = 'Enomai AIO') {
   return `otpauth://totp/${safeIssuer}:${safeLabel}?secret=${secret}&issuer=${safeIssuer}&algorithm=SHA1&digits=6&period=30`;
 }
 
-// Verify TOTP token (window represents time drift, standard is 1 step = 30 seconds before/after)
-export function verifyTotp(token, secret, window = 1) {
+// Verify TOTP token with constant-time comparison and single-use step replay protection
+export function verifyTotp(token, secret, window = 1, { consume = true } = {}) {
   const cleanToken = String(token || '').replace(/\s+/g, '').trim();
   if (!/^\d{6}$/.test(cleanToken) || !secret) return false;
   const timeStep = 30; // 30 seconds
-  const currentEpoch = Math.floor(Date.now() / 1000);
+  const now = Date.now();
+  const currentEpoch = Math.floor(now / 1000);
   const counter = Math.floor(currentEpoch / timeStep);
 
   try {
     const key = base32Decode(secret);
-    
+    const secretHash = crypto.createHash('sha256').update(String(secret)).digest('hex').slice(0, 24);
+
     // Check current time step and window steps before/after
     for (let i = -window; i <= window; i++) {
       const stepCounter = counter + i;
-      // Convert counter to 8-byte buffer
+      const replayKey = `${secretHash}:${stepCounter}`;
+      const existingExp = usedTotpSteps.get(replayKey);
+      if (existingExp && existingExp > now) {
+        continue;
+      }
+
+      // Convert counter to 8-byte big-endian buffer (64-bit safe)
       const buffer = Buffer.alloc(8);
       let tmp = stepCounter;
       for (let j = 7; j >= 0; j--) {
         buffer[j] = tmp & 0xff;
-        tmp = tmp >> 8;
+        tmp = Math.floor(tmp / 256);
       }
 
       // HMAC-SHA1
@@ -77,7 +111,11 @@ export function verifyTotp(token, secret, window = 1) {
       const otp = binary % 1000000;
       const code = String(otp).padStart(6, '0');
 
-      if (code === cleanToken) {
+      if (timingSafeEqualStr(code, cleanToken)) {
+        if (consume) {
+          pruneUsedTotpSteps(now);
+          usedTotpSteps.set(replayKey, now + TOTP_REPLAY_TTL_MS);
+        }
         return true;
       }
     }

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../App';
 import { Link } from 'react-router-dom';
+import LocalQrCode from '../components/LocalQrCode';
 import {
   Mail,
   Lock,
@@ -1913,14 +1914,10 @@ export default function Landing() {
                 </div>
 
                 <div className="flex flex-col items-center justify-center p-4 bg-[#FAF8FF] rounded-xl border border-[#E9DDFB] mx-auto w-fit">
-                  <img
-                    src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
-                      mfaOtpAuthUrl || `otpauth://totp/Enomai%20AIO:${encodeURIComponent(email || 'User')}?secret=${mfaSecret}&issuer=Enomai%20AIO&algorithm=SHA1&digits=6&period=30`
-                    )}&ecc=M`}
+                  <LocalQrCode
+                    value={mfaOtpAuthUrl || `otpauth://totp/Enomai%20AIO:${encodeURIComponent(email || 'User')}?secret=${mfaSecret}&issuer=Enomai%20AIO&algorithm=SHA1&digits=6&period=30`}
+                    size={160}
                     alt="Enomai AIO Two-Factor Authentication (MFA) Setup QR Code"
-                    width="160"
-                    height="160"
-                    decoding="async"
                     className="w-40 h-40 object-contain rounded-lg bg-white p-1"
                   />
                   <span className="text-[10px] text-[#6E6585] mt-2 font-semibold">Scan with Microsoft or Google Authenticator</span>

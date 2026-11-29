@@ -1,16 +1,16 @@
 param(
-  [string]$CommitMessage = "feat(geo-production): WAF diagnostics, site-grounded Q&A, real engine telemetry, vector BiDi PDFs, mobile & Cloud Run hardening"
+  [string]$CommitMessage = "security: update Enomai AIO"
 )
 
-# Enomai AIO OneDrive Git Sync Script
+# Enomai AIO Workspace-to-Git Sync Script
 
-$SourceDir = "c:\Users\isaac\OneDrive\Private 2019 onwards\bd\my AI\GEO OptiQA\antigravity AIO\geo-optiqa"
-$DestDir = "C:\Users\isaac\.gemini\antigravity\scratch\geo-optiqa"
+$SourceDir = $PSScriptRoot
+$DestDir = if ($env:ENOMAI_GIT_DIR) { $env:ENOMAI_GIT_DIR } else { Join-Path $env:USERPROFILE ".gemini\antigravity\scratch\geo-optiqa" }
 
-Write-Host "Syncing files from OneDrive to C: drive..." -ForegroundColor Cyan
+Write-Host "Syncing files from workspace to Git directory..." -ForegroundColor Cyan
 
-# Copy all project directories and files to destination, excluding node_modules, .git, dist, scratch, env files, debug scripts, and local DBs
-robocopy "$SourceDir" "$DestDir" /E /XD node_modules .git dist scratch /XF enomai_aio.db .env .env.* *.db test_*.js test_*.mjs check_*.js inspect_*.mjs *_decode_test.js read_users_script.js
+# Copy all project directories and files to destination, excluding node_modules, .git, dist, scratch, env files, debug scripts, personal exports, and local DBs
+robocopy "$SourceDir" "$DestDir" /E /XD node_modules .git dist scratch /XF enomai_aio.db .env .env.* *.db *.zip GEMINI.md walkthrough.md isaac_beeri_*.json test_*.js test_*.mjs check_*.js inspect_*.mjs *_decode_test.js read_users_script.js
 if ($LASTEXITCODE -le 7) { $global:LASTEXITCODE = 0 }
 
 # Navigate to Git destination folder
@@ -25,6 +25,10 @@ $secretPatterns = @(
   'sk-(?:proj-|ant-|live-|test-)?[0-9A-Za-z_-]{20,}',
   '(?:ghp|gho|ghu|ghs|ghr)_[0-9A-Za-z]{20,}',
   'github_pat_[0-9A-Za-z_]{20,}',
+  'npm_[0-9A-Za-z]{20,}',
+  'xox[baprs]-[0-9A-Za-z-]{10,}',
+  'GOCSPX-[0-9A-Za-z_-]{20,}',
+  'SG\.[0-9A-Za-z_-]{20,}',
   'AKIA[0-9A-Z]{16}',
   'BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY',
   $legacyFallback

@@ -58,7 +58,7 @@ export async function fetchWikipediaSummary(wikipediaUrl) {
   if (!wikipediaUrl || typeof wikipediaUrl !== 'string') return null;
   try {
     const u = new URL(wikipediaUrl);
-    if (!/wikipedia\.org$/i.test(u.hostname)) return null;
+    if (!/^(?:[a-z0-9-]+\.)?wikipedia\.org$/i.test(u.hostname)) return null;
     const parts = u.pathname.split('/wiki/');
     if (parts.length < 2 || !parts[1]) return null;
     const pageTitle = decodeURIComponent(parts[1]);

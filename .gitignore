@@ -46,3 +46,8 @@ Thumbs.db
 
 # Archives
 *.zip
+
+# Internal workspace / personal sample exports
+isaac_beeri_*.json
+walkthrough.md
+GEMINI.md

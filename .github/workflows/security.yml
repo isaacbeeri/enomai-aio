@@ -1,0 +1,118 @@
+name: Security & Build Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '0 6 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  secret-scan:
+    name: Secret Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Scan tracked files for accidental secrets
+        run: |
+          node -e '
+          const { execFileSync } = require("child_process");
+          const fs = require("fs");
+          const files = execFileSync("git", ["ls-files"], { encoding: "utf8" })
+            .split(/\r?\n/)
+            .filter(Boolean)
+            .filter((f) => !/\.(png|jpe?g|gif|webp|ico|mp4|ttf|woff2?|pdf|zip)$/i.test(f));
+          const patterns = [
+            ["Google API Key", /AIza[0-9A-Za-z_-]{20,}/],
+            ["OpenAI/Anthropic Key", /sk-(?:proj-|ant-|live-|test-)?[0-9A-Za-z_-]{20,}/],
+            ["GitHub Token", /(?:ghp|gho|ghu|ghs|ghr)_[0-9A-Za-z]{20,}|github_pat_[0-9A-Za-z_]{20,}/],
+            ["npm Token", /npm_[0-9A-Za-z]{20,}/],
+            ["Slack Token", /xox[baprs]-[0-9A-Za-z-]{10,}/],
+            ["Google OAuth Secret", /GOCSPX-[0-9A-Za-z_-]{20,}/],
+            ["SendGrid Key", /SG\.[0-9A-Za-z_-]{20,}/],
+            ["AWS Access Key", /AKIA[0-9A-Z]{16}/],
+            ["Private Key", /BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY/],
+            ["Legacy Fallback Secret", new RegExp("geo-optiqa-secret" + "-key")],
+          ];
+          const findings = [];
+          for (const file of files) {
+            if (!fs.existsSync(file)) continue;
+            const text = fs.readFileSync(file, "utf8");
+            for (const [name, re] of patterns) {
+              if (re.test(text)) findings.push(file + ": " + name);
+            }
+          }
+          if (findings.length > 0) {
+            console.error("Secret scan failed:\n" + findings.join("\n"));
+            process.exit(1);
+          }
+          console.log("Secret scan passed across " + files.length + " tracked text files.");
+          '
+
+  test-and-build:
+    name: Syntax, Unit Tests & Production Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Syntax check backend modules
+        run: |
+          node --check server/server.js
+          node --check server/db.js
+          node --check server/scraper.js
+          node --check server/routes/api.js
+          node --check server/utils/ssrfGuard.js
+          node --check server/services/mfaService.js
+          node --check server/services/spaRenderer.js
+          node --check server/services/facebookService.js
+          node --check server/services/searchService.js
+
+      - name: Run security and service unit tests
+        run: node --test server/utils/ssrfGuard.test.mjs server/services/psiService.test.mjs
+
+      - name: Build production frontend
+        run: npm run build
+
+      - name: Production dependency audit (advisory)
+        # Advisory until native sqlite3@5 -> build-time node-gyp/tar is upgraded to sqlite3@6
+        continue-on-error: true
+        run: npm audit --omit=dev --audit-level=high
+
+  codeql:
+    name: CodeQL Analysis
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: javascript-typescript
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v3

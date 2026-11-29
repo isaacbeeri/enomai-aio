@@ -1,7 +1,6 @@
 import express from 'express';
 import crypto from 'node:crypto';
-import dns from 'node:dns/promises';
-import net from 'node:net';
+import { isPrivateOrReservedIp, assertPublicUrl, createPinnedLookup } from '../utils/ssrfGuard.js';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { GoogleGenerativeAI } from '@google/generative-ai';
@@ -135,11 +134,30 @@ function hashResetCode(code) {
   return crypto.createHash('sha256').update(String(code || '').trim().toUpperCase()).digest('hex');
 }
 
+function timingSafeEqualHex(a, b) {
+  const sA = String(a || '');
+  const sB = String(b || '');
+  if (!sA || sA.length !== sB.length) return false;
+  try {
+    const bufA = Buffer.from(sA, 'hex');
+    const bufB = Buffer.from(sB, 'hex');
+    if (bufA.length === 0 || bufA.length !== bufB.length) return false;
+    return crypto.timingSafeEqual(bufA, bufB);
+  } catch {
+    return false;
+  }
+}
+
+function sendInternalError(res, context, err) {
+  console.error(`[${context}]`, err?.stack || err?.message || err);
+  return res.status(500).json({ error: 'An internal server error occurred. Please try again.' });
+}
+
 function signUserJwt(user) {
   return jwt.sign(
     { id: user.id, email: user.email, tv: Number(user.token_version || 0) },
     JWT_SECRET,
-    { expiresIn: '7d' }
+    { algorithm: 'HS256', expiresIn: '7d' }
   );
 }
 
@@ -147,14 +165,14 @@ export function signMfaChallengeToken(user, purpose = 'mfa_challenge') {
   return jwt.sign(
     { id: user.id, purpose, tv: Number(user.token_version || 0) },
     JWT_SECRET,
-    { expiresIn: '10m' }
+    { algorithm: 'HS256', expiresIn: '10m' }
   );
 }
 
 export function verifyMfaChallengeToken(token, expectedUserId, expectedPurpose, expectedTv = 0) {
   if (!token || typeof token !== 'string') return null;
   try {
-    const decoded = jwt.verify(token, JWT_SECRET);
+    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
     if (!decoded || decoded.purpose !== expectedPurpose) return null;
     if (String(decoded.id) !== String(expectedUserId)) return null;
     if (Number(decoded.tv ?? 0) !== Number(expectedTv ?? 0)) return null;
@@ -168,14 +186,14 @@ export function signSocialOauthState(provider, subType = 'default') {
   return jwt.sign(
     { provider, subType, nonce: crypto.randomBytes(12).toString('hex') },
     JWT_SECRET,
-    { expiresIn: '15m' }
+    { algorithm: 'HS256', expiresIn: '15m' }
   );
 }
 
 export function verifySocialOauthState(stateToken, expectedProvider) {
   if (!stateToken || typeof stateToken !== 'string') return null;
   try {
-    const decoded = jwt.verify(stateToken, JWT_SECRET);
+    const decoded = jwt.verify(stateToken, JWT_SECRET, { algorithms: ['HS256'] });
     if (!decoded || decoded.provider !== expectedProvider) return null;
     return decoded;
   } catch {
@@ -185,8 +203,7 @@ export function verifySocialOauthState(stateToken, expectedProvider) {
 
 const authRateLimitBuckets = new Map();
 function getClientIp(req) {
-  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-  return fwd || req.ip || req.socket?.remoteAddress || 'unknown';
+  return req.ip || req.socket?.remoteAddress || 'unknown';
 }
 
 function enforceAuthRateLimit(req, res, key, maxAttempts, windowMs = 15 * 60 * 1000) {
@@ -209,75 +226,11 @@ function enforceAuthRateLimit(req, res, key, maxAttempts, windowMs = 15 * 60 * 1
   return true;
 }
 
-export function isPrivateOrReservedIp(rawIp) {
-  const ip = String(rawIp || '').trim().toLowerCase().replace(/^[|]$/g, '').split('%')[0];
-  if (!ip) return true;
-  if (ip.startsWith('::ffff:')) {
-    return isPrivateOrReservedIp(ip.slice(7));
-  }
-  const ipVersion = net.isIP(ip);
-  if (ipVersion === 4) {
-    const parts = ip.split('.').map(Number);
-    if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
-    const [a, b] = parts;
-    if (a === 0) return true; // 0.0.0.0/8
-    if (a === 10) return true; // 10.0.0.0/8
-    if (a === 127) return true; // 127.0.0.0/8
-    if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local & cloud metadata
-    if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
-    if (a === 192 && b === 168) return true; // 192.168.0.0/16
-    if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 CGNAT
-    if (a >= 224) return true; // multicast / reserved
-    return false;
-  }
-  if (ipVersion === 6) {
-    if (ip === '::' || ip === '::1') return true;
-    if (ip.startsWith('fc') || ip.startsWith('fd')) return true; // fc00::/7 ULA
-    if (/^fe[89ab]/i.test(ip)) return true; // fe80::/10 link-local
-    if (ip.startsWith('ff')) return true; // multicast
-    return false;
-  }
-  return true;
-}
+export { isPrivateOrReservedIp };
 
 export async function assertPublicProxyUrl(rawUrl) {
-  let parsed;
-  try {
-    parsed = new URL(String(rawUrl || '').trim());
-  } catch {
-    throw Object.assign(new Error('Invalid URL'), { statusCode: 400 });
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw Object.assign(new Error('Only http/https URLs are allowed'), { statusCode: 400 });
-  }
-  const host = parsed.hostname.toLowerCase().replace(/^[|]$/g, '');
-  if (
-    !host ||
-    host === 'localhost' ||
-    host.endsWith('.localhost') ||
-    host.endsWith('.local') ||
-    host.endsWith('.internal') ||
-    host === 'metadata.google.internal' ||
-    host === 'metadata'
-  ) {
-    throw Object.assign(new Error('Non-public target host blocked'), { statusCode: 403 });
-  }
-  if (net.isIP(host)) {
-    if (isPrivateOrReservedIp(host)) {
-      throw Object.assign(new Error('Private or reserved IP blocked'), { statusCode: 403 });
-    }
-    return parsed;
-  }
-  const resolved = await dns.lookup(host, { all: true });
-  if (!Array.isArray(resolved) || resolved.length === 0) {
-    throw Object.assign(new Error('Could not resolve target host'), { statusCode: 400 });
-  }
-  for (const rec of resolved) {
-    if (isPrivateOrReservedIp(rec.address)) {
-      throw Object.assign(new Error('Target resolved to a private or reserved IP'), { statusCode: 403 });
-    }
-  }
-  return parsed;
+  const { url } = await assertPublicUrl(rawUrl);
+  return url;
 }
 
 // Token Similarity Check helper (Jaccard Similarity)
@@ -402,7 +355,7 @@ const authenticateUser = async (req, res, next) => {
   const token = authHeader.split(' ')[1];
   let decoded;
   try {
-    decoded = jwt.verify(token, JWT_SECRET);
+    decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
   } catch (jwtErr) {
     return res.status(401).json({ error: 'Invalid or expired token' });
   }
@@ -471,6 +424,7 @@ const authenticateUser = async (req, res, next) => {
 
 // Auth: Register (immediate approval, 5 starting tokens, optional/recommended 2FA)
 router.post('/auth/register', async (req, res) => {
+  if (!enforceAuthRateLimit(req, res, 'register', 5, 15 * 60 * 1000)) return;
   const { email, password, agree_tc } = req.body;
   if (!email || !email.trim() || !password) {
     return res.status(400).json({ error: 'Email and password are required' });
@@ -494,50 +448,10 @@ router.post('/auth/register', async (req, res) => {
       });
     }
 
-    const existingEmail = await dbGet('SELECT * FROM users WHERE LOWER(email) = LOWER(?)', [cleanEmail]);
+    const existingEmail = await dbGet('SELECT id FROM users WHERE LOWER(email) = LOWER(?)', [cleanEmail]);
     if (existingEmail) {
-      const isUnclaimedInvite = !existingEmail.password && (!existingEmail.oauth_provider || existingEmail.oauth_provider === 'local');
-      if (!isUnclaimedInvite) {
-        return res.status(400).json({ error: 'An account with this email already exists. Please Sign In.' });
-      }
-      if (getEffectiveApprovalStatus(existingEmail) === 'blocked') {
-        return res.status(403).json({ error: 'Your account has been blocked by an administrator.' });
-      }
-      const hashedInvitePw = await bcrypt.hash(password, 10);
-      const inviteMfaSecret = (existingEmail.mfa_secret && existingEmail.mfa_secret.length >= 16)
-        ? existingEmail.mfa_secret
-        : generateMfaSecret();
-      const inviteUsername = existingEmail.username || await generateUniqueUsername(cleanEmail);
-      const nowInvite = new Date();
-      const monthInvite = `${nowInvite.getFullYear()}-${String(nowInvite.getMonth() + 1).padStart(2, '0')}`;
-      await dbRun(
-        `UPDATE users
-         SET username = ?, password = ?, tokens_last_reset = COALESCE(tokens_last_reset, ?),
-             mfa_secret = ?, mfa_enabled = 0, mfa_enforced = 0, has_agreed_tc = 1,
-             approval_status = 'approved', reset_code_hash = NULL, reset_code_expires = NULL,
-             created_at = CURRENT_TIMESTAMP
-         WHERE id = ?`,
-        [inviteUsername, hashedInvitePw, monthInvite, inviteMfaSecret, existingEmail.id]
-      );
-      const claimedUser = await dbGet('SELECT * FROM users WHERE id = ?', [existingEmail.id]);
-      const claimedToken = signUserJwt(claimedUser);
-      const isClaimedAdmin = checkIsAdmin(claimedUser);
-      await logUserAction(claimedUser.id, cleanEmail, 'INVITE_ACCEPTED', { method: 'register_form', mfa_enabled: false });
-      return res.status(200).json({
-        token: claimedToken,
-        user: {
-          id: claimedUser.id,
-          username: claimedUser.username,
-          email: claimedUser.email,
-          tokens_remaining: isClaimedAdmin ? 999999 : (claimedUser.tokens_remaining ?? 5),
-          is_premium: isClaimedAdmin ? 1 : (claimedUser.is_premium ?? 0),
-          is_admin: isClaimedAdmin ? 1 : (claimedUser.is_admin ?? 0),
-          has_agreed_tc: 1,
-          mfa_enabled: 0,
-          approval_status: 'approved'
-        },
-        mfa_recommended: true,
-        mfa_setup: buildMfaSetupPayload(claimedUser.id, cleanEmail, inviteMfaSecret, claimedUser.username, signMfaChallengeToken(claimedUser, 'mfa_setup'))
+      return res.status(400).json({
+        error: 'An account or pending invitation with this email already exists. Please Sign In or use the invitation link sent to your email.'
       });
     }
 
@@ -580,13 +494,14 @@ router.post('/auth/register', async (req, res) => {
     if (String(err.message || '').toLowerCase().includes('unique')) {
       return res.status(400).json({ error: 'An account with this email or username already exists.' });
     }
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
 
 // Auth: Accept Invitation — Set Password & Proceed to Optional 2FA Setup
 router.post('/auth/accept-invite', async (req, res) => {
+  if (!enforceAuthRateLimit(req, res, 'accept-invite', 8, 15 * 60 * 1000)) return;
   const { email, password, agree_tc, token } = req.body || {};
   if (!email || !String(email).trim() || !password) {
     return res.status(400).json({ error: 'Email and password are required' });
@@ -622,16 +537,15 @@ router.post('/auth/accept-invite', async (req, res) => {
     const hasValidInviteToken = Boolean(
       cleanToken &&
       user.reset_code_hash &&
-      user.reset_code_hash === hashResetCode(cleanToken) &&
+      timingSafeEqualHex(user.reset_code_hash, hashResetCode(cleanToken)) &&
       (!user.reset_code_expires || Date.now() <= Number(user.reset_code_expires))
     );
 
-    if (user.password && !hasValidInviteToken) {
-      return res.status(400).json({ error: 'This invitation has already been claimed and a password is set. Please Sign In.' });
-    }
-
-    if (!user.password && user.reset_code_hash && cleanToken && !hasValidInviteToken) {
-      return res.status(400).json({ error: 'This invitation link has expired or is invalid. Please ask your administrator to resend the invitation, or use Forgot Password.' });
+    if (!hasValidInviteToken) {
+      if (user.password) {
+        return res.status(400).json({ error: 'This invitation has already been claimed and a password is set. Please Sign In.' });
+      }
+      return res.status(400).json({ error: 'A valid, unexpired invitation link token is required. Please use the link from your invitation email or ask an administrator to resend it.' });
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
@@ -676,7 +590,7 @@ router.post('/auth/accept-invite', async (req, res) => {
       mfa_setup: buildMfaSetupPayload(updatedUser.id, cleanEmail, mfaSecret, updatedUser.username, signMfaChallengeToken(updatedUser, 'mfa_setup'))
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -701,10 +615,8 @@ router.post('/auth/login', async (req, res) => {
     }
 
     if (!user.password && (!user.oauth_provider || user.oauth_provider === 'local')) {
-      return res.status(200).json({
-        invite_claim_required: true,
-        email: user.email,
-        message: 'Your account was pre-invited! Please choose a password below to activate your account.'
+      return res.status(400).json({
+        error: 'This account was pre-invited. Please open the invitation link sent to your email to set your password, or ask an administrator to resend it.'
       });
     }
 
@@ -785,7 +697,7 @@ router.post('/auth/login', async (req, res) => {
       }
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -802,7 +714,10 @@ router.post('/auth/forgot-password', async (req, res) => {
   try {
     const user = await dbGet('SELECT * FROM users WHERE LOWER(email) = ? OR LOWER(username) = ?', [cleanEmail, cleanEmail]);
     if (!user) {
-      return res.status(404).json({ error: 'No account found with this email address.' });
+      return res.json({
+        success: true,
+        message: 'If an account matches that email or username, a 6-digit reset code has been sent.'
+      });
     }
 
     const resetCode = crypto.randomInt(100000, 1000000).toString();
@@ -819,13 +734,13 @@ router.post('/auth/forgot-password', async (req, res) => {
 
     await logUserAction(user.id, user.email, 'PASSWORD_RESET_REQUESTED', { email: user.email });
 
-    res.json({ 
-      success: true, 
-      email: user.email,
-      message: 'A 6-digit one-time code has been sent to your email (valid for 15 minutes). Please check your inbox.' 
+    res.json({
+      success: true,
+      ...(cleanEmail.includes('@') ? { email: user.email } : {}),
+      message: 'If an account matches that email or username, a 6-digit reset code has been sent (valid for 15 minutes).'
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -845,7 +760,7 @@ router.post('/auth/reset-password', async (req, res) => {
 
   try {
     const user = await dbGet('SELECT * FROM users WHERE LOWER(email) = LOWER(?)', [cleanEmail]);
-    if (!user || !user.reset_code_hash || user.reset_code_hash !== cleanCodeHash || Date.now() > Number(user.reset_code_expires || 0)) {
+    if (!user || !user.reset_code_hash || !timingSafeEqualHex(user.reset_code_hash, cleanCodeHash) || Date.now() > Number(user.reset_code_expires || 0)) {
       return res.status(400).json({ error: 'Invalid or expired password reset code.' });
     }
 
@@ -859,7 +774,7 @@ router.post('/auth/reset-password', async (req, res) => {
 
     res.json({ success: true, message: 'Your password has been updated and previous sessions have been revoked. You can now sign in.' });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -882,7 +797,7 @@ router.post(['/auth/mfa/verify', '/auth/mfa/setup-verify'], async (req, res) => 
       const authHeader = req.headers.authorization;
       if (authHeader && authHeader.startsWith('Bearer ')) {
         try {
-          const decoded = jwt.verify(authHeader.split(' ')[1], JWT_SECRET);
+          const decoded = jwt.verify(authHeader.split(' ')[1], JWT_SECRET, { algorithms: ['HS256'] });
           if (decoded && String(decoded.id) === String(user.id) && Number(decoded.tv ?? 0) === Number(user.token_version || 0)) {
             authorized = true;
           }
@@ -933,13 +848,16 @@ router.post(['/auth/mfa/verify', '/auth/mfa/setup-verify'], async (req, res) => 
       } 
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
 // Auth: Initialize optional 2FA setup for an already-authenticated user
 router.post('/auth/mfa/setup-init', authenticateUser, async (req, res) => {
   try {
+    if (req.user.mfa_enabled === 1) {
+      return res.status(400).json({ error: 'Two-Factor Authentication is already enabled on this account.' });
+    }
     const mfaSecret = (req.user.mfa_secret && req.user.mfa_secret.length >= 16)
       ? req.user.mfa_secret
       : generateMfaSecret();
@@ -948,7 +866,7 @@ router.post('/auth/mfa/setup-init', authenticateUser, async (req, res) => {
     }
     res.json(buildMfaSetupPayload(req.user.id, req.user.email, mfaSecret, req.user.username, signMfaChallengeToken(req.user, 'mfa_setup')));
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -962,7 +880,7 @@ router.post('/auth/mfa/disable', authenticateUser, async (req, res) => {
     await logUserAction(req.user.id, req.user.email, 'MFA_DISABLED', {});
     res.json({ success: true, mfa_enabled: 0 });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -1027,7 +945,7 @@ router.post('/auth/login-mfa', async (req, res) => {
       } 
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -1065,12 +983,13 @@ router.post('/auth/agree-tc', authenticateUser, async (req, res) => {
     await logUserAction(req.user.id, req.user.email, 'AGREE_TC', { email: req.user.email });
     res.json({ success: true, message: 'Terms and conditions accepted successfully' });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
 // Audit: Scrape Metadata (Fast preview before audit)
 router.post('/journey/preview', async (req, res) => {
+  if (!enforceAuthRateLimit(req, res, 'journey-preview', 15, 10 * 60 * 1000)) return;
   const { url } = req.body;
   if (!url) return res.status(400).json({ error: 'URL is required' });
 
@@ -1104,7 +1023,7 @@ router.post('/journey/preview', async (req, res) => {
     }
     res.json(meta);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -1189,19 +1108,31 @@ async function verifyUrlResolves(candidateUrl, fallbackUrl, cache = new Map()) {
     return cache.get(cleanCandidate) ? cleanCandidate : (fallbackUrl || null);
   }
   const probe = async (method) => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3200);
-    try {
-      const resp = await fetch(cleanCandidate, {
-        method,
-        redirect: 'follow',
-        signal: controller.signal,
-        headers: { 'User-Agent': 'Enomai-LinkVerifier/1.0' }
-      });
+    let currentUrl = (await assertPublicUrl(cleanCandidate)).url.href;
+    for (let redirects = 0; redirects <= 2; redirects++) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3200);
+      let resp;
+      try {
+        resp = await fetch(currentUrl, {
+          method,
+          redirect: 'manual',
+          signal: controller.signal,
+          headers: { 'User-Agent': 'Enomai-LinkVerifier/1.0' }
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+      if (resp.status >= 300 && resp.status < 400) {
+        const loc = resp.headers.get('location');
+        if (!loc || redirects === 2) return resp.status;
+        const nextHref = new URL(loc, currentUrl).href;
+        currentUrl = (await assertPublicUrl(nextHref)).url.href;
+        continue;
+      }
       return resp.status;
-    } finally {
-      clearTimeout(timer);
     }
+    return 400;
   };
   let ok = false;
   try {
@@ -1469,11 +1400,13 @@ async function executePublicJourneyAudit({ url, onProgress }) {
     } };
 
   } catch (err) {
-    return { statusCode: 500, payload: { error: err.message } };
+    console.error('[PUBLIC AUDIT ERROR]', err?.stack || err?.message || err);
+    return { statusCode: 500, payload: { error: 'An internal server error occurred. Please try again.' } };
   }
 }
 
 router.post('/public/journey-audit', async (req, res) => {
+  if (!enforceAuthRateLimit(req, res, 'public-journey', 6, 15 * 60 * 1000)) return;
   const { url } = req.body;
   if (!url) return res.status(400).json({ error: 'URL is required' });
   const outcome = await executePublicJourneyAudit({ url });
@@ -1481,10 +1414,14 @@ router.post('/public/journey-audit', async (req, res) => {
 });
 
 router.post('/public/journey-audit/start', async (req, res) => {
+  if (!enforceAuthRateLimit(req, res, 'public-journey', 6, 15 * 60 * 1000)) return;
   const { url } = req.body;
   if (!url) return res.status(400).json({ error: 'URL is required' });
 
   cleanupExpiredPublicJourneyJobs();
+  if (publicJourneyJobs.size >= 100) {
+    return res.status(503).json({ error: 'Public audit queue is currently busy. Please retry shortly.' });
+  }
   const jobId = crypto.randomUUID();
   const job = {
     jobId,
@@ -1647,7 +1584,7 @@ router.get('/public/recent-audits', async (req, res) => {
 
     res.json(parsedRows);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -2278,7 +2215,8 @@ async function executeJourneyAuditJob({ user, url, forceRefresh = false, idempot
           reason: 'AUDIT_REFUND'
         }).catch(() => {});
       }
-      return { statusCode: 500, historyId: null, tokensCharged: 0, payload: { error: err.message } };
+      console.error('[JOURNEY AUDIT ERROR]', err?.stack || err?.message || err);
+      return { statusCode: 500, historyId: null, tokensCharged: 0, payload: { error: 'An internal server error occurred. Please try again.' } };
     }
   })();
 
@@ -2361,6 +2299,9 @@ router.post('/journey/start', authenticateUser, async (req, res) => {
     if (req.user.tokens_remaining <= 0 && !req.user.is_premium) {
       return res.status(403).json({ error: 'Out of credits. Please upgrade to Premium or verify API keys.' });
     }
+    if (journeyJobs.size >= 200) {
+      return res.status(503).json({ error: 'Audit queue is currently busy. Please retry shortly.' });
+    }
 
     const jobId = crypto.randomUUID();
     const job = {
@@ -2421,7 +2362,7 @@ router.post('/journey/start', authenticateUser, async (req, res) => {
       engine: job.engine,
     });
   } catch (outerErr) {
-    return res.status(500).json({ error: outerErr.message });
+    return sendInternalError(res, 'API', outerErr);
   }
 });
 
@@ -2483,7 +2424,7 @@ router.post('/journey/run', authenticateUser, async (req, res) => {
     });
     return res.status(outcome.statusCode).json(outcome.payload);
   } catch (outerErr) {
-    return res.status(500).json({ error: outerErr.message });
+    return sendInternalError(res, 'API', outerErr);
   }
 });
 
@@ -2832,6 +2773,7 @@ ${JSON.stringify(knowsSchemaObj, null, 2)}
 
 // Audit: Generate solution for an Action Item (supports both /journey/generate-solution and /journey/solution)
 router.post(['/journey/generate-solution', '/journey/solution'], authenticateUser, async (req, res) => {
+  if (!enforceAuthRateLimit(req, res, `solution:${req.user.id}`, 20, 10 * 60 * 1000)) return;
   const { actionItem, paramId, url, companyName, canonicalUrl, logoUrl, entityGrounding, detectedEntities } = req.body;
   if (!actionItem || !url) {
     return res.status(400).json({ error: 'actionItem and url are required' });
@@ -2919,13 +2861,14 @@ router.post(['/journey/generate-solution', '/journey/solution'], authenticateUse
       }
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
 // Audit: Get History
 // Live Brand News Ticker for Journey Loading Screen (strictly relevant & recent)
 router.get('/journey/brand-news', async (req, res) => {
+  if (!enforceAuthRateLimit(req, res, 'brand-news', 30, 10 * 60 * 1000)) return;
   const rawQ = String(req.query.q || '').trim().slice(0, 80);
   const rawDomain = String(req.query.domain || '').replace(/^https?:\/\//i, '').replace(/^www\./i, '').split('/')[0].trim().toLowerCase();
   if (!rawQ && !rawDomain) return res.json({ items: [], fallback: true });
@@ -3138,7 +3081,7 @@ router.get('/journey/history', authenticateUser, async (req, res) => {
     const unifiedHistory = [...formattedJourneys, ...formattedQas, ...formattedBrandSafeties, ...formattedCompetitive];
     res.json(unifiedHistory);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -3678,7 +3621,8 @@ async function executeQaGenerateJob({
           }
         };
       } catch (err) {
-        return { statusCode: 500, tokensCharged: 0, payload: { error: err.message } };
+        console.error('[QA GENERATE ERROR]', err?.stack || err?.message || err);
+        return { statusCode: 500, tokensCharged: 0, payload: { error: 'An internal server error occurred. Please try again.' } };
       }
 }
 
@@ -3774,7 +3718,7 @@ router.post('/qa/generate', authenticateUser, async (req, res) => {
       inFlightQaRuns.delete(flightKey);
     }
   } catch (outerErr) {
-    return res.status(500).json({ error: outerErr.message });
+    return sendInternalError(res, 'API', outerErr);
   }
 });
 
@@ -3840,6 +3784,9 @@ router.post('/qa/start', authenticateUser, async (req, res) => {
     const userRow = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]);
     if ((userRow?.tokens_remaining ?? 0) < 1 && !req.user.is_premium) {
       return res.status(402).json({ error: 'Insufficient tokens (1 token required for Q&A generation). Please top up your balance.' });
+    }
+    if (qaJobs.size >= 200) {
+      return res.status(503).json({ error: 'Q&A generation queue is currently busy. Please retry shortly.' });
     }
 
     const effectiveIdempKey = idempotencyKey || `srv-qa-${req.user.id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -3922,7 +3869,7 @@ router.post('/qa/start', authenticateUser, async (req, res) => {
       engine: job.engine,
     });
   } catch (outerErr) {
-    return res.status(500).json({ error: outerErr.message });
+    return sendInternalError(res, 'API', outerErr);
   }
 });
 
@@ -4019,12 +3966,13 @@ router.get('/qa/list', authenticateUser, async (req, res) => {
 
     return res.json({ qas: mapped, site_meta: siteMeta });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
 // Q&A: Update existing saved Q&A pair and re-verify against source evidence & language rules
 router.put('/qa/update/:id', authenticateUser, async (req, res) => {
+  if (!enforceAuthRateLimit(req, res, `qa-update:${req.user.id}`, 20, 10 * 60 * 1000)) return;
   try {
     const existing = await dbGet('SELECT * FROM qa_pairs WHERE id = ? AND user_id = ?', [req.params.id, req.user.id]);
     if (!existing) {
@@ -4124,7 +4072,7 @@ router.put('/qa/update/:id', authenticateUser, async (req, res) => {
       referral_check: safeJsonParse(updated.referral_check, null)
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -4134,7 +4082,7 @@ router.delete('/qa/delete/:id', authenticateUser, async (req, res) => {
     await dbRun('DELETE FROM qa_pairs WHERE id = ? AND user_id = ?', [req.params.id, req.user.id]);
     res.json({ success: true });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -4169,47 +4117,36 @@ router.post('/qa/clean-duplicates', authenticateUser, async (req, res) => {
     const result = await dbRun(query, params);
     res.json({ success: true, deleted: result.changes || 0 });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
 // Search: Simulate Multi-Engine AI Search Response & Citations
 router.post('/search/simulate', authenticateUser, async (req, res) => {
-  const { query, target_url, competitor_urls = [] } = req.body;
+  const { query, target_url, competitor_urls = [] } = req.body || {};
   if (!query || !target_url) {
     return res.status(400).json({ error: 'Query and target_url are required' });
   }
-
-  const cost = 1 + competitor_urls.length;
-  if (!req.user.is_premium && req.user.tokens_remaining < cost) {
-    return res.status(402).json({ error: `Insufficient tokens. This simulation evaluates ${cost} brands and requires ${cost} tokens, but you only have ${req.user.tokens_remaining}.` });
+  if (!Array.isArray(competitor_urls) || competitor_urls.length > 5) {
+    return res.status(400).json({ error: 'competitor_urls must be an array with at most 5 competitors.' });
   }
 
+  const cost = 1 + competitor_urls.length;
+  let debitedTokens = false;
   try {
-    const snippets = await fetchSearchSnippet(query);
-    const engines = ['Gemini', 'ChatGPT', 'Copilot', 'Grok'];
-    const simulations = {};
-
-    for (const engine of engines) {
-      try {
-        simulations[engine] = await simulateEngineSearch(engine, query, snippets, target_url, competitor_urls);
-      } catch (e) {
-        console.error(`Simulation failed for ${engine}:`, e.message);
-        simulations[engine] = {
-          simulated_response: `Simulation for ${engine} failed to generate: ${e.message}`,
-          citations_list: [],
-          target_site_citation_probability: 0,
-          competitors_citation_probabilities: competitor_urls.map(c => ({ url: c, probability: 0 })),
-          is_target_cited: false,
-          target_brand_mention_sentiment: 'omitted',
-          competitors_brand_mention_sentiments: competitor_urls.map(c => ({ url: c, sentiment: 'omitted' })),
-          verification_details: `Failed: ${e.message}`
-        };
-      }
-    }
-
     if (!req.user.is_premium) {
-      await dbRun('UPDATE users SET tokens_remaining = MAX(0, tokens_remaining - ?) WHERE id = ?', [cost, req.user.id]);
+      const debitRes = await dbRun(
+        'UPDATE users SET tokens_remaining = tokens_remaining - ? WHERE id = ? AND tokens_remaining >= ?',
+        [cost, req.user.id, cost]
+      );
+      if (!debitRes || debitRes.changes === 0) {
+        const latestRow = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]);
+        const avail = latestRow?.tokens_remaining ?? req.user.tokens_remaining ?? 0;
+        return res.status(402).json({
+          error: `Insufficient tokens. This simulation evaluates ${cost} brands and requires ${cost} tokens, but you only have ${avail}.`
+        });
+      }
+      debitedTokens = true;
       const freshSimUser = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]);
       await recordTokenLedger({
         userId: req.user.id,
@@ -4217,9 +4154,48 @@ router.post('/search/simulate', authenticateUser, async (req, res) => {
         balanceAfter: freshSimUser?.tokens_remaining ?? Math.max(0, (req.user.tokens_remaining || 0) - cost),
         reason: 'SIMULATE_DEBIT',
         endpoint: 'SEARCH_SIMULATE',
-        idempotencyKey: `sim-${req.user.id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        idempotencyKey: `sim-${req.user.id}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`,
         metadata: { query, target_url, cost }
       }).catch(() => {});
+    }
+
+    const snippets = await fetchSearchSnippet(query);
+    const engines = ['Gemini', 'ChatGPT', 'Copilot', 'Grok'];
+    const simulations = {};
+    let succeededCount = 0;
+
+    for (const engine of engines) {
+      try {
+        simulations[engine] = await simulateEngineSearch(engine, query, snippets, target_url, competitor_urls);
+        succeededCount++;
+      } catch (e) {
+        console.error(`Simulation failed for ${engine}:`, e.message);
+        simulations[engine] = {
+          simulated_response: `Simulation for ${engine} is currently unavailable.`,
+          citations_list: [],
+          target_site_citation_probability: 0,
+          competitors_citation_probabilities: competitor_urls.map(c => ({ url: c, probability: 0 })),
+          is_target_cited: false,
+          target_brand_mention_sentiment: 'omitted',
+          competitors_brand_mention_sentiments: competitor_urls.map(c => ({ url: c, sentiment: 'omitted' })),
+          verification_details: SAFE_ENGINE_UNAVAILABLE_MESSAGE
+        };
+      }
+    }
+
+    if (succeededCount === 0 && debitedTokens) {
+      await dbRun('UPDATE users SET tokens_remaining = tokens_remaining + ? WHERE id = ?', [cost, req.user.id]);
+      const refundedUser = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]);
+      await recordTokenLedger({
+        userId: req.user.id,
+        delta: cost,
+        balanceAfter: refundedUser?.tokens_remaining ?? null,
+        reason: 'SIMULATE_REFUND',
+        endpoint: 'SEARCH_SIMULATE',
+        idempotencyKey: `sim-ref-${req.user.id}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`,
+        metadata: { query, target_url, cost }
+      }).catch(() => {});
+      return res.status(503).json({ error: 'All AI simulation engines were unavailable. Your tokens were refunded.' });
     }
 
     // Save to competitive run history
@@ -4250,7 +4226,20 @@ router.post('/search/simulate', authenticateUser, async (req, res) => {
     });
 
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    if (debitedTokens) {
+      await dbRun('UPDATE users SET tokens_remaining = tokens_remaining + ? WHERE id = ?', [cost, req.user.id]).catch(() => {});
+      const refundedUser = await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [req.user.id]).catch(() => null);
+      await recordTokenLedger({
+        userId: req.user.id,
+        delta: cost,
+        balanceAfter: refundedUser?.tokens_remaining ?? null,
+        reason: 'SIMULATE_REFUND',
+        endpoint: 'SEARCH_SIMULATE',
+        idempotencyKey: `sim-err-ref-${req.user.id}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`,
+        metadata: { query, target_url, cost }
+      }).catch(() => {});
+    }
+    return sendInternalError(res, 'SEARCH_SIMULATE', err);
   }
 });
 
@@ -4264,7 +4253,7 @@ router.get('/monitors/list', authenticateUser, async (req, res) => {
       last_run_results: JSON.parse(item.last_run_results || '{}')
     })));
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -4290,7 +4279,7 @@ router.post('/monitors/create', authenticateUser, async (req, res) => {
 
     res.status(201).json({ id: result.lastID, name, target_url, competitor_urls, schedule });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -4300,7 +4289,7 @@ router.get('/keys/list', authenticateUser, async (req, res) => {
     const keys = await dbAll('SELECT id, key_name, api_key, created_at, last_used_at, status FROM api_keys WHERE user_id = ?', [req.user.id]);
     res.json(keys);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -4310,9 +4299,7 @@ router.post('/keys/create', authenticateUser, async (req, res) => {
   if (!key_name) return res.status(400).json({ error: 'Key name is required' });
 
   try {
-    const buf = new Uint8Array(24);
-    for (let i = 0; i < buf.length; i++) buf[i] = Math.floor(Math.random() * 256);
-    const api_key = 'gopti_' + Array.from(buf, b => b.toString(16).padStart(2, '0')).join('');
+    const api_key = 'gopti_' + crypto.randomBytes(24).toString('hex');
 
     await dbRun(
       'INSERT INTO api_keys (user_id, key_name, api_key) VALUES (?, ?, ?)',
@@ -4325,7 +4312,7 @@ router.post('/keys/create', authenticateUser, async (req, res) => {
 
     res.status(201).json({ key_name, api_key, status: 'active' });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -4361,41 +4348,60 @@ router.post('/billing/checkout', authenticateUser, async (req, res) => {
     });
   }
 
-  if (!stripe_session_id || typeof stripe_session_id !== 'string') {
+  const cleanSessionId = typeof stripe_session_id === 'string' ? stripe_session_id.trim() : '';
+  if (!cleanSessionId) {
     return res.status(400).json({ error: 'Verified stripe_session_id is required to complete checkout fulfillment.' });
   }
 
+  let tokensToAdd = 0;
+  let makePremium = false;
+  let amount = 0;
+  if (pkg === 'tokens-5') { tokensToAdd = 5; amount = 10; }
+  else if (pkg === 'tokens-10') { tokensToAdd = 10; amount = 15; }
+  else if (pkg === 'tokens-50') { tokensToAdd = 50; amount = 30; }
+  else if (pkg === 'premium') { makePremium = true; amount = 192; }
+  else return res.status(400).json({ error: 'Invalid package specified' });
+
+  const billingIdempKey = `stripe:${cleanSessionId}`;
   try {
     const alreadyFulfilled = await dbGet(
       "SELECT id FROM audit_logs WHERE action = 'BILLING_CHECKOUT' AND details LIKE ?",
-      [`%"stripe_session_id":"${stripe_session_id.replace(/[^a-zA-Z0-9_-]/g, '')}"%`]
+      [`%"stripe_session_id":"${cleanSessionId.replace(/[^a-zA-Z0-9_-]/g, '')}"%`]
     );
     if (alreadyFulfilled) {
       return res.status(409).json({ error: 'This Stripe payment session has already been fulfilled.' });
     }
 
-    const stripeRes = await fetch(`https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(stripe_session_id)}`, {
+    const claim = await claimIdempotencyKey({
+      idempotencyKey: billingIdempKey,
+      userId: req.user.id,
+      endpoint: 'BILLING_CHECKOUT',
+      normalizedTarget: pkg
+    });
+    if (!claim.claimed) {
+      return res.status(409).json({ error: 'This Stripe payment session is already being processed or has already been fulfilled.' });
+    }
+
+    const stripeRes = await fetch(`https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(cleanSessionId)}`, {
       headers: { Authorization: `Bearer ${stripeKey}` }
     });
     if (!stripeRes.ok) {
+      await failIdempotencyKey(billingIdempKey).catch(() => {});
       return res.status(402).json({ error: 'Unable to verify Stripe payment session.' });
     }
     const session = await stripeRes.json();
     if (session.payment_status !== 'paid') {
+      await failIdempotencyKey(billingIdempKey).catch(() => {});
       return res.status(402).json({ error: `Stripe payment not completed (status: ${session.payment_status}).` });
     }
     if (session.client_reference_id && String(session.client_reference_id) !== String(req.user.id)) {
+      await failIdempotencyKey(billingIdempKey).catch(() => {});
       return res.status(403).json({ error: 'Stripe session does not belong to the authenticated user.' });
     }
-
-    let tokensToAdd = 0;
-    let makePremium = false;
-    let amount = 0;
-    if (pkg === 'tokens-5') { tokensToAdd = 5; amount = 10; }
-    else if (pkg === 'tokens-10') { tokensToAdd = 10; amount = 15; }
-    else if (pkg === 'tokens-50') { tokensToAdd = 50; amount = 30; }
-    else if (pkg === 'premium') { makePremium = true; amount = 192; }
-    else return res.status(400).json({ error: 'Invalid package specified' });
+    if (Number(session.amount_total) < amount * 100 || String(session.currency || '').toLowerCase() !== 'usd') {
+      await failIdempotencyKey(billingIdempKey).catch(() => {});
+      return res.status(402).json({ error: 'Stripe payment amount or currency does not match the selected package.' });
+    }
 
     if (makePremium) {
       await dbRun('UPDATE users SET is_premium = 1 WHERE id = ?', [req.user.id]);
@@ -4405,12 +4411,17 @@ router.post('/billing/checkout', authenticateUser, async (req, res) => {
       req.user.tokens_remaining += tokensToAdd;
     }
 
+    await completeIdempotencyKey(billingIdempKey, {
+      responseJson: { success: true, pkg, tokensToAdd, makePremium },
+      tokensCharged: 0
+    }).catch(() => {});
+
     await logUserAction(req.user.id, req.user.email, 'BILLING_CHECKOUT', {
       pkg,
       tokens_added: tokensToAdd,
       is_premium: makePremium,
       amount,
-      stripe_session_id
+      stripe_session_id: cleanSessionId
     });
 
     res.json({
@@ -4424,7 +4435,8 @@ router.post('/billing/checkout', authenticateUser, async (req, res) => {
       }
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    await failIdempotencyKey(billingIdempKey).catch(() => {});
+    return sendInternalError(res, 'BILLING_CHECKOUT', err);
   }
 });
 
@@ -4458,7 +4470,7 @@ router.get('/admin/users', authenticateUser, verifyAdmin, async (req, res) => {
     })));
   } catch (err) {
     console.error('[ADMIN API ERROR] Failed to list users:', err.message);
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -4526,7 +4538,7 @@ router.post('/admin/users/invite', authenticateUser, verifyAdmin, async (req, re
       message: `Invitation successfully sent to ${cleanEmail}!`
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -4565,7 +4577,7 @@ router.post('/admin/users/reset-auth', authenticateUser, verifyAdmin, async (req
       message: `Successfully reset password for ${user.email}. Their 2FA has been disabled and they must register a new MFA key at next login.` 
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -4575,7 +4587,7 @@ router.get('/admin/blocked-domains', authenticateUser, verifyAdmin, async (req, 
     const rows = await dbAll('SELECT id, domain, blocked_by_email, created_at FROM blocked_domains ORDER BY id DESC');
     res.json(rows);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -4604,7 +4616,7 @@ router.post('/admin/blocked-domains/unblock', authenticateUser, verifyAdmin, asy
       message: `Domain @${rawDomain} unblocked. New registrations are permitted again; individually blocked accounts can now be approved.`
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -4691,7 +4703,7 @@ router.post('/admin/users/approval', authenticateUser, verifyAdmin, async (req, 
       message: `User ${targetUser.email} is now ${cleanStatus}.`
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -4782,7 +4794,7 @@ router.post('/admin/users/update', authenticateUser, verifyAdmin, async (req, re
       }
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -4803,7 +4815,7 @@ router.post('/admin/users/revoke-sessions', authenticateUser, verifyAdmin, async
     });
     res.json({ success: true, message: `Revoked all active sessions for ${targetUser.email}.` });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -4813,8 +4825,14 @@ router.post('/admin/users/delete', authenticateUser, verifyAdmin, async (req, re
   if (userId === undefined) return res.status(400).json({ error: 'userId is required' });
 
   try {
-    const targetUser = await dbGet('SELECT email FROM users WHERE id = ?', [userId]);
+    const targetUser = await dbGet('SELECT id, email, is_admin FROM users WHERE id = ?', [userId]);
     if (!targetUser) return res.status(404).json({ error: 'User not found' });
+    if (String(targetUser.email || '').toLowerCase() === 'isaac.beeri@gmail.com') {
+      return res.status(403).json({ error: 'Super Admin account cannot be deleted.' });
+    }
+    if (Number(userId) === Number(req.user.id)) {
+      return res.status(403).json({ error: 'You cannot delete your own active administrator account.' });
+    }
 
     await dbRun('DELETE FROM users WHERE id = ?', [userId]);
 
@@ -4825,7 +4843,7 @@ router.post('/admin/users/delete', authenticateUser, verifyAdmin, async (req, re
 
     res.json({ success: true, message: 'User deleted successfully' });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -4842,7 +4860,7 @@ router.get('/admin/logs', authenticateUser, verifyAdmin, async (req, res) => {
       details: JSON.parse(log.details || '{}')
     })));
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -4870,7 +4888,7 @@ router.get('/admin/stats', authenticateUser, verifyAdmin, async (req, res) => {
       active_report_date: activeReport ? activeReport.created_at : null
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -4978,7 +4996,7 @@ router.post('/admin/tokens/reconcile', authenticateUser, verifyAdmin, async (req
       details: apply ? appliedDetails : candidateRefunds
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -4997,7 +5015,7 @@ router.post('/admin/research/trigger', authenticateUser, verifyAdmin, async (req
 
     res.json({ success: true, report: result });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -5007,7 +5025,7 @@ router.get('/admin/research/list', authenticateUser, verifyAdmin, async (req, re
     const reports = await dbAll("SELECT id, title, summary, status, created_at FROM research_reports ORDER BY id DESC");
     res.json(reports);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -5031,7 +5049,7 @@ router.post('/admin/research/activate', authenticateUser, verifyAdmin, async (re
 
     res.json({ success: true, message: 'Research report activated successfully' });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -5057,9 +5075,11 @@ router.post('/admin/research/delete', authenticateUser, verifyAdmin, async (req,
 
     res.json({ success: true, message: 'Research report deleted successfully' });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
+
+let researchAgentInFlight = false;
 
 // Get Latest Active Research Report (Auto-crawls/synthesizes if older than 48 hours)
 router.get('/research/latest', async (req, res) => {
@@ -5067,11 +5087,15 @@ router.get('/research/latest', async (req, res) => {
     let latest = await dbGet("SELECT * FROM research_reports WHERE status = 'active' ORDER BY id DESC LIMIT 1");
     
     const triggerUpdate = async () => {
+      if (researchAgentInFlight) return;
+      researchAgentInFlight = true;
       console.log('[API] Active report is older than 48 hours. Triggering Research Agent in background...');
       try {
         await runResearchAgent();
       } catch (err) {
         console.error('[API] Failed to run background Research Agent:', err.message);
+      } finally {
+        researchAgentInFlight = false;
       }
     };
 
@@ -5170,7 +5194,7 @@ This reference brief summarizes published academic findings on Generative Engine
       created_at: latest.created_at
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -5311,7 +5335,7 @@ router.get('/auth/linkedin/status', authenticateUser, verifyAdmin, async (req, r
     const status = await getLinkedInStatus();
     res.json(status);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -5331,7 +5355,7 @@ router.get('/auth/facebook', authenticateUser, verifyAdmin, (req, res) => {
   } catch (err) {
     console.error('[FACEBOOK AUTH ERROR]:', err.message);
     if (req.headers.accept?.includes('application/json') || req.query.mode === 'json') {
-      return res.status(500).json({ error: err.message });
+      return sendInternalError(res, 'API', err);
     }
     res.redirect(`/admin?facebook_error=${encodeURIComponent(err.message)}`);
   }
@@ -5373,7 +5397,7 @@ router.get('/auth/facebook/status', authenticateUser, verifyAdmin, async (req, r
     const status = await getFacebookStatus();
     res.json(status);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -5392,7 +5416,7 @@ router.get('/auth/facebook-personal', authenticateUser, verifyAdmin, (req, res) 
   } catch (err) {
     console.error('[FB PERSONAL AUTH ERROR]:', err.message);
     if (req.headers.accept?.includes('application/json') || req.query.mode === 'json') {
-      return res.status(500).json({ error: err.message });
+      return sendInternalError(res, 'API', err);
     }
     res.redirect(`/admin?facebook_error=${encodeURIComponent(err.message)}`);
   }
@@ -5429,7 +5453,7 @@ router.get('/auth/facebook-personal/status', authenticateUser, verifyAdmin, asyn
     const status = await getFacebookPersonalStatus();
     res.json(status);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -5441,7 +5465,7 @@ router.post('/auth/linkedin/test-publish', authenticateUser, verifyAdmin, async 
       const fbRes = await publishToFacebookPersonal(message, url);
       return res.json({ success: true, response: fbRes });
     } catch (err) {
-      return res.status(500).json({ error: err.message });
+      return sendInternalError(res, 'API', err);
     }
   }
 
@@ -5450,7 +5474,7 @@ router.post('/auth/linkedin/test-publish', authenticateUser, verifyAdmin, async 
       const fbRes = await publishToFacebook(message, url);
       return res.json({ success: true, response: fbRes });
     } catch (err) {
-      return res.status(500).json({ error: err.message });
+      return sendInternalError(res, 'API', err);
     }
   }
 
@@ -5523,7 +5547,7 @@ router.post('/auth/linkedin/test-publish', authenticateUser, verifyAdmin, async 
     );
     res.json({ success: true, response });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -5642,13 +5666,12 @@ router.post('/auth/linkedin/suggest-post', authenticateUser, verifyAdmin, async 
   } catch (err) {
     const elapsed = Date.now() - requestStartTime;
     const isTimeout = elapsed >= 90000;
-    const errorPrefix = isTimeout
-      ? 'There is currently no reply after 90 seconds timeout. Reason: '
-      : 'There is currently no reply. Reason: ';
+    console.error('[SOCIAL SUGGEST ERROR]', err?.stack || err?.message || err);
     res.status(isTimeout ? 504 : 500).json({
-      error: `${errorPrefix}${err.message}`,
-      timeout: isTimeout,
-      reason: err.message
+      error: isTimeout
+        ? 'There is currently no reply after 90 seconds timeout.'
+        : 'An internal server error occurred while generating the post suggestion.',
+      timeout: isTimeout
     });
   }
 });
@@ -5659,6 +5682,7 @@ router.post('/auth/linkedin/suggest-post', authenticateUser, verifyAdmin, async 
 // -------------------------------------------------------------
 
 router.post('/brand-safety/suggest', authenticateUser, async (req, res) => {
+  if (!enforceAuthRateLimit(req, res, `bs-suggest:${req.user.id}`, 10, 15 * 60 * 1000)) return;
   const { url } = req.body;
   if (!url) return res.status(400).json({ error: 'URL is required' });
 
@@ -5706,13 +5730,16 @@ Example Output:
 
     res.json({ facts: suggestedFacts, meta });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
 router.post('/brand-safety/run', authenticateUser, async (req, res) => {
-  const { url, facts, meta: clientMeta } = req.body;
-  if (!url || !facts || !Array.isArray(facts)) return res.status(400).json({ error: 'URL and facts array are required' });
+  if (!enforceAuthRateLimit(req, res, `bs-run:${req.user.id}`, 5, 15 * 60 * 1000)) return;
+  const { url, facts, meta: clientMeta } = req.body || {};
+  if (!url || !facts || !Array.isArray(facts) || facts.length === 0 || facts.length > 10) {
+    return res.status(400).json({ error: 'URL and a facts array (1 to 10 items) are required' });
+  }
 
   try {
     const meta = (clientMeta && clientMeta.company_name && !clientMeta.is_unreachable) ? clientMeta : await scrapeWebsiteMeta(url, { enablePsiFallback: false });
@@ -5892,7 +5919,7 @@ Respond ONLY with a JSON object: {"hallucinated": boolean, "reason": "short expl
       analysis_date
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return sendInternalError(res, 'API', err);
   }
 });
 
@@ -5907,8 +5934,20 @@ router.get('/system/version', (req, res) => {
 });
 
 
-// Image Proxy for CORS-safe Brand Logo embedding in PDF reports (SSRF-hardened)
+const ALLOWED_PROXY_IMAGE_MIMES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/jpg',
+  'image/webp',
+  'image/gif',
+  'image/x-icon',
+  'image/vnd.microsoft.icon',
+  'image/avif',
+]);
+
+// Image Proxy for CORS-safe Brand Logo embedding in PDF reports (SSRF + XSS hardened)
 router.get('/proxy-image', async (req, res) => {
+  if (!enforceAuthRateLimit(req, res, 'proxy-image', 60, 10 * 60 * 1000)) return;
   try {
     const rawUrl = String(req.query.url || '').trim();
     let currentUrl = (await assertPublicProxyUrl(rawUrl)).href;
@@ -5940,11 +5979,16 @@ router.get('/proxy-image', async (req, res) => {
     }
 
     if (!imgRes || !imgRes.ok) return res.status(502).end();
-    const contentType = imgRes.headers.get('content-type') || 'image/png';
-    if (!contentType.startsWith('image/')) return res.status(415).end();
+    const rawContentType = String(imgRes.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!ALLOWED_PROXY_IMAGE_MIMES.has(rawContentType)) {
+      return res.status(415).end();
+    }
     const buf = Buffer.from(await imgRes.arrayBuffer());
     if (buf.length > 2 * 1024 * 1024) return res.status(413).end();
-    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Type', rawContentType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     res.setHeader('Cache-Control', 'public, max-age=3600');
     res.send(buf);
   } catch (err) {

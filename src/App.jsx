@@ -34,6 +34,7 @@ import PricingPage from './pages/Pricing';
 import AdminPage from './pages/Admin';
 import StateOfGEO2024 from './pages/StateOfGEO2024';
 import TermsAgreementModal from './components/TermsAgreementModal';
+import MandatoryMfaEnrollmentModal from './components/MandatoryMfaEnrollmentModal';
 import TermsAndConditions from './pages/TermsAndConditions';
 import PrivacyPolicy from './pages/PrivacyPolicy';
 import AboutUs from './pages/AboutUs';

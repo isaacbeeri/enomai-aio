@@ -3,4 +3,16 @@
 node_modules
 .git
 .gitignore
+.github
+dist
+scratch
 *.log
+*.db
+*.db-journal
+*.sqlite
+*.zip
+*.mp4
+walkthrough.md
+GEMINI.md
+push.ps1
+isaac_beeri_*.json

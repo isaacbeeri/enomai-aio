@@ -6,6 +6,7 @@ import https from 'node:https';
 import zlib from 'node:zlib';
 import { fetchPageSpeedInsights } from './services/psiService.js';
 import { renderSpaHtml } from './services/spaRenderer.js';
+import { assertPublicUrl, isPrivateOrReservedIp, createPinnedLookup } from './utils/ssrfGuard.js';
 
 const MAX_SCRAPE_BYTES = 4 * 1024 * 1024;
 
@@ -67,17 +68,19 @@ function buildCookieHeaderFromJar(cookieJar, regDomain, callerCookie = '') {
   return pairs.join('; ');
 }
 
-function safeHttpGet(targetUrl, headers = {}, timeoutMs = 7000, redirectsLeft = 8, deadlineAt = Date.now() + timeoutMs, cookieJar = new Map()) {
+async function safeHttpGet(targetUrl, headers = {}, timeoutMs = 7000, redirectsLeft = 8, deadlineAt = Date.now() + timeoutMs, cookieJar = new Map()) {
+  const remainingCheck = deadlineAt - Date.now();
+  if (remainingCheck <= 0) {
+    throw new Error('Request timeout');
+  }
+  const validated = await assertPublicUrl(targetUrl);
+  const parsed = validated.url;
+  const pinnedLookup = createPinnedLookup(validated.address, validated.family);
+
   return new Promise((resolve, reject) => {
     const remainingMs = deadlineAt - Date.now();
     if (remainingMs <= 0) {
       return reject(new Error('Request timeout'));
-    }
-    let parsed;
-    try {
-      parsed = new URL(targetUrl);
-    } catch (err) {
-      return reject(err);
     }
     const regDomain = getRegistrableDomain(parsed.hostname);
     let settled = false;
@@ -107,6 +110,7 @@ function safeHttpGet(targetUrl, headers = {}, timeoutMs = 7000, redirectsLeft = 
     req = lib.get(
       targetUrl,
       {
+        lookup: pinnedLookup,
         headers: {
           ...headers,
           ...(cookieHeader ? { Cookie: cookieHeader } : {}),
@@ -675,23 +679,7 @@ function isTimeoutOrResetFetchError(err) {
 }
 
 function isInvalidOrSinkholeIp(ip) {
-  if (!ip) return true;
-  const clean = String(ip).trim().toLowerCase();
-  return (
-    clean === '0.0.0.0' ||
-    clean === '127.0.0.1' ||
-    clean === '::1' ||
-    clean === '::' ||
-    clean.startsWith('127.') ||
-    clean.startsWith('0.') ||
-    clean.startsWith('10.') ||
-    clean.startsWith('169.254.') ||
-    clean.startsWith('192.168.') ||
-    /^172\.(1[6-9]|2\d|3[01])\./.test(clean) ||
-    clean.startsWith('fe80:') ||
-    clean.startsWith('fc00:') ||
-    clean.startsWith('fd00:')
-  );
+  return isPrivateOrReservedIp(ip);
 }
 
 const SKIP_LINK_CLEANER_REGEX = /^(?:skip to (?:main |primary )?content|skip navigation|jump to content|back to top|דלג לתוכן(?: העיקרי)?|מעבר לתוכן(?: העיקרי)?)\s*[:\-|\u2013\u2014]?\s*/i;
@@ -935,6 +923,7 @@ async function fetchRobotsAndSitemaps(originUrl, allowedHost, preferredUa = null
   };
 
   for (const smUrl of candidateSitemaps) {
+    if (!/^https?:\/\//i.test(String(smUrl || ''))) continue;
     try {
       const smRes = await safeHttpGet(smUrl, headers, 4000);
       if (smRes.status < 200 || smRes.status >= 300) continue;
@@ -945,6 +934,7 @@ async function fetchRobotsAndSitemaps(originUrl, allowedHost, preferredUa = null
       if (/<sitemapindex/i.test(xml)) {
         const childSitemaps = extractLocs(xml).slice(0, 2);
         for (const childUrl of childSitemaps) {
+          if (!/^https?:\/\//i.test(String(childUrl || ''))) continue;
           try {
             const cRes = await safeHttpGet(childUrl, headers, 3500);
             if (cRes.status >= 200 && cRes.status < 300) {
@@ -1985,8 +1975,12 @@ async function _scrapeWebsiteMetaCore(url, { previewOnly = false, deadlineAt = D
 
   for (const candidateHost of dnsCandidates) {
     try {
-      const lookupRes = await dns.lookup(candidateHost);
-      if (lookupRes && lookupRes.address && !isInvalidOrSinkholeIp(lookupRes.address)) {
+      const records = await dns.lookup(candidateHost, { all: true });
+      if (
+        Array.isArray(records) &&
+        records.length > 0 &&
+        records.every((r) => r && r.address && !isPrivateOrReservedIp(r.address))
+      ) {
         dnsResolved = true;
         break;
       }

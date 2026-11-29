@@ -30,7 +30,7 @@ export async function exchangeCodeForFacebookPageTokens(code) {
     throw new Error('FACEBOOK_APP_ID or FACEBOOK_APP_SECRET missing.');
   }
 
-  console.log('[FB EXCHANGE] App ID:', appId, 'Secret Length:', appSecret.length, 'Redirect URI:', redirectUri);
+  console.log('[FB EXCHANGE] App ID:', appId, 'Redirect URI:', redirectUri);
 
   // 1. Exchange auth code for Short-Lived User Access Token
   const tokenUrl = `https://graph.facebook.com/${GRAPH_API_VERSION}/oauth/access_token?` + new URLSearchParams({
@@ -63,8 +63,10 @@ export async function exchangeCodeForFacebookPageTokens(code) {
   const longLivedToken = longLivedData.access_token || shortLivedToken;
 
   // 3. Fetch user's managed Facebook Pages and their Page Access Tokens
-  const pagesUrl = `https://graph.facebook.com/${GRAPH_API_VERSION}/me/accounts?access_token=${longLivedToken}`;
-  const pagesRes = await fetch(pagesUrl);
+  const pagesUrl = `https://graph.facebook.com/${GRAPH_API_VERSION}/me/accounts`;
+  const pagesRes = await fetch(pagesUrl, {
+    headers: { Authorization: `Bearer ${longLivedToken}` }
+  });
   const pagesData = await pagesRes.json();
 
   if (pagesData.error) {
@@ -210,8 +212,10 @@ export async function exchangeCodeForFacebookPersonalToken(code) {
   const longLivedToken = longLivedData.access_token || shortLivedToken;
 
   // 3. Fetch user profile details
-  const userUrl = `https://graph.facebook.com/${GRAPH_API_VERSION}/me?fields=id,name&access_token=${longLivedToken}`;
-  const userRes = await fetch(userUrl);
+  const userUrl = `https://graph.facebook.com/${GRAPH_API_VERSION}/me?fields=id,name`;
+  const userRes = await fetch(userUrl, {
+    headers: { Authorization: `Bearer ${longLivedToken}` }
+  });
   const userData = await userRes.json();
 
   if (userData.error) {
