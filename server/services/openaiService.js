@@ -106,6 +106,7 @@ export async function validateQAPair(url, companyName, question, answer, evidenc
   Requirements:
   - Question must be clear and unique.
   - STRICT CLAIM-LEVEL GROUNDING RULE: Verify EVERY factual claim, capability, and qualifier/adjective in the Answer (e.g., "automated", "real-time", "live", "24/7", numbers, pricing, guarantees, superlatives).
+  - ABSENCE-CLAIM RULE: If the Answer claims the brand "does not list", "does not publish", "does not disclose", or "does not provide" something (such as pricing) OR states information was "not found in the crawled pages", you MUST set "is_valid": false and include it in "unsupported_claims" unless the supplied crawled evidence explicitly states that policy verbatim.
   - If ANY detail in the Answer is NOT explicitly supported by the supplied crawled evidence, list those exact phrases in "unsupported_claims", set "is_valid": false, and provide a "sanitized_answer" that removes ONLY the unsupported detail(s) while preserving all source-supported facts.
   - If every claim in the Answer is supported, set "unsupported_claims": [] and "sanitized_answer": "".
   - Answer should be 1-4 concise, factual sentences.
@@ -367,7 +368,7 @@ MANDATORY ACCURACY & DEPLOYABILITY RULES:
 2. ZERO DUMMY PLACEHOLDERS & ZERO UNVERIFIED CLAIMS (CRITICAL): NEVER output placeholders like "YOUR_LOGO_PATH.png", "YOUR_PHONE", "YOUR_NAME", or "YOUR_CITY". Use verified logo "${logoUrl}" (omit if empty). NEVER invent unverified headquarters/addresses, metrics, or plain-text reference labels (like "Wikidata" without a real URL) that are not present in Existing Entity Grounding Signals or Detected Schema Snippets.
 3. CLEAN FORMATTING, PUBLIC COPY & NON-DESTRUCTIVE ADDITIVE ENRICHMENT: Format HTML and JSON-LD with clean multi-line indentation (never single-line minified HTML), avoid hardcoded inline style="..." colors/borders so the host website's CSS applies cleanly, and NEVER write internal meta-phrases like "as stated in official schema" or "per GEO audit" inside visible public HTML text. Output complete, copy-pasteable JSON-LD or HTML/CSS snippet ready for production deployment.
    - If the item relates to "AI Overview" or "Extractability": generate an exact HTML <section class="aio-answer-block"> containing a 45-word direct answer definition for ${companyName} followed by a structured HTML comparison <table> or <ol> list.
-   - If the item relates to "Information Gain" or "Original Data": generate 3-4 verifiable industry benchmark stats/metrics for ${companyName} formatted in an elegant HTML/CSS callout box.
+   - If the item relates to "Information Gain" or "Original Data": NEVER invent statistics, office counts, customer counts, trial terms, SLA numbers, or "Source: ... official data" / "Last Verified:" claims. Only emit facts explicitly present in Existing Entity Grounding Signals with their exact URL; otherwise emit a clean HTML <aside> draft template with explicit empty placeholders ([ADD YOUR VERIFIED METRIC], [ADD YOUR FIGURE], [ADD OFFICIAL SOURCE URL & DATE]) and NO "Verified" wording in the heading, aria-label, title, or source line.
    - If the item relates to "Internal Architecture", "Link Equity", "BreadcrumbList", or "Hub-and-Spoke": generate BOTH (1) a crawlable semantic <nav> HTML block with 4-5 descriptive, entity-rich anchor links (with a comment showing ❌ Generic anchor text to avoid vs ✅ Entity-rich anchor text to use), AND (2) a valid <script type="application/ld+json"> BreadcrumbList schema block.
    - If the item relates to "Schema" or "E-E-A-T" or "Wikidata": generate a complete, valid <script type="application/ld+json"> block with Organization, WebSite, BreadcrumbList, sameAs, and knowsAbout.
 4. Provide exact, simple numbered step-by-step instructions (Step 1, Step 2, Step 3) in 'placement_instructions'.
@@ -425,12 +426,16 @@ export async function generateOpenAIQA(url, companyName, numQuestions, focusArea
 
   const focusBlock = `Focus Areas & Rules: ${focusAreas.join(' | ') || 'general'}`;
 
+  const crawledPagesList = Array.isArray(liveContext.live_signals?.crawled_pages)
+    ? liveContext.live_signals.crawled_pages.map((p) => p.url).filter(Boolean)
+    : [];
   const contextLines = [
     liveContext.title ? `Page Title: ${liveContext.title}` : '',
     liveContext.description ? `Meta Description: ${liveContext.description}` : '',
     liveContext.live_signals?.aio_signals?.h1_text ? `Main H1: ${liveContext.live_signals.aio_signals.h1_text}` : '',
+    crawledPagesList.length > 0 ? `Crawled Pages Inspected: ${crawledPagesList.join(', ')}` : '',
     Array.isArray(liveContext.live_signals?.passages) && liveContext.live_signals.passages.length > 0
-      ? `Verified Domain Passages:\n${liveContext.live_signals.passages.slice(0, 24).map((p, i) => `[${i + 1}] (${p.url}) [${p.section || 'Section'}]: ${p.text}`).join('\n')}`
+      ? `Verified Domain Passages:\n${liveContext.live_signals.passages.slice(0, 32).map((p, i) => `[${i + 1}] (${p.url}) [${p.section || 'Section'}]: ${p.text}`).join('\n')}`
       : '',
     searchSnippets.length > 0
       ? `Public Search Snippets:\n${searchSnippets.slice(0, 10).map((sn, i) => `[S${i + 1}] (${sn.link || url}): ${sn.snippet}`).join('\n')}`
@@ -445,7 +450,8 @@ export async function generateOpenAIQA(url, companyName, numQuestions, focusArea
 
   Strict Rules:
   - Output EXACTLY ${numQuestions} unique items in qa_pairs.
-  - Answers must be direct, factual, citable (2-3 sentences), grounded ONLY in the verified evidence above for "${companyName}". Never invent unverified prices, features, or competitor claims; if exact pricing tiers are absent from the evidence, state what is verified (e.g., direct link to /pricing or official plans description) without fabricating dollar amounts.
+  - Answers must be direct, factual, citable (2-3 sentences), grounded ONLY in the verified evidence above for "${companyName}". Never invent unverified prices, features, or competitor claims.
+  - NEVER ASSERT SITE-WIDE ABSENCE: Never claim "${companyName} does not list exact pricing", "does not publish", or "does not offer" something on its site unless a crawled quote explicitly states that policy. If the crawled pages do not contain the answer, state honestly in ${language}: "Not found in the crawled pages (${crawledPagesList.slice(0, 3).join(', ') || url})." (or in Hebrew: "לא נמצא בדפים שנסרקו (${crawledPagesList.slice(0, 3).join(', ') || url}).").
   - CRITICAL LANGUAGE RULE: Write "question", "answer", and "category" 100% in natural ${language} (if ${language} is Hebrew, write fluent Hebrew—NEVER leave English sentences inside "answer"). Copy "source_quote" verbatim in its original source language from VERIFIED WEBSITE EVIDENCE and set "source_url" to the matching passage URL.
   - Return strict JSON matching the schema.`;
 

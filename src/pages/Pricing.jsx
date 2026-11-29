@@ -39,8 +39,8 @@ export default function PricingPage() {
         'Unlimited GEO Analysis Credits',
         'Multi-Model Consensus Cross-checks',
         'Instant FAQ JSON-LD Generator',
-        'Competitive Share-of-Voice Tracking',
-        'Priority API Support'
+        'Competitive Share-of-Voice Tracking (Coming Soon)',
+        'Priority Support'
       ]
     },
     {
@@ -51,10 +51,10 @@ export default function PricingPage() {
       description: 'Save 20% with annual billing ($16/month). Remove limit constraints for a full year.',
       features: [
         'Unlimited GEO Analysis Credits',
-        'Complete SERP Simulation Metrics',
-        'Competitive Share-of-Voice Tracking',
-        'Automated Action-item Schema Fixer',
-        'Priority API Bandwidth (Dedicated Support)',
+        'Multi-Model Prompt & Citation Probes',
+        'Competitive Share-of-Voice Tracking (Coming Soon)',
+        'On-Demand Code & Schema Fix Generator',
+        'Priority Support',
         'Equivalent to $16/month (20% savings)'
       ],
       popular: true
@@ -84,9 +84,9 @@ export default function PricingPage() {
       description: 'Perfect for tracking campaigns and benchmarking competitors.',
       features: [
         '10 GEO Analysis Credits',
-        'Complete SERP Simulation Metrics',
-        'Competitive Share-of-Voice Tracking',
-        'Dedicated API Key Support',
+        'Multi-Model Prompt & Citation Probes',
+        'Competitive Share-of-Voice Tracking (Coming Soon)',
+        'Priority Support',
         'Credits Never Expire'
       ],
       popular: true
@@ -100,9 +100,9 @@ export default function PricingPage() {
       features: [
         '50 GEO Analysis Credits',
         'Full Multi-model Consensus Scores',
-        'Automated Action-item Schema Fixer',
-        'Bulk Domain Crawling',
-        'Priority API Bandwidth',
+        'On-Demand Code & Schema Fix Generator',
+        'Bulk Domain Crawling (Coming Soon)',
+        'Priority Support',
         'Credits Never Expire'
       ]
     }

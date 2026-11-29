@@ -989,9 +989,55 @@ async function fetchRobotsAndSitemaps(originUrl, allowedHost, preferredUa = null
   };
 }
 
-function selectBalancedSiteUrls(homepageCandidates = [], sitemapUrls = [], canonicalHomeUrl = '', maxSubpages = 14) {
+export function detectRequestedSubpageIntents(targetQuestions = [], focusAreas = [], originUrl = '') {
+  const combined = [
+    ...(Array.isArray(targetQuestions) ? targetQuestions : [targetQuestions]),
+    ...(Array.isArray(focusAreas) ? focusAreas : [focusAreas]),
+  ]
+    .map((s) => String(s || '').trim())
+    .filter(Boolean)
+    .join(' ');
+
+  const priorityBuckets = [];
+  const probePaths = [];
+
+  if (/(?:pricing|price|cost|plan|plans|tier|subscription|billing|free trial|מחיר|תמחור|עלות|מחירון|מסלול|עמלות|תעריף)/i.test(combined)) {
+    priorityBuckets.push('pricing_plans');
+    probePaths.push('/pricing', '/plans');
+  }
+  if (/(?:faq|help|support|docs|documentation|api|guide|contact|שאלות|תמיכה|עזרה|מדריך|צור-קשר|שירות)/i.test(combined)) {
+    priorityBuckets.push('support_faq');
+    probePaths.push('/faq', '/help', '/docs', '/support');
+  }
+  if (/(?:product|products|feature|features|solution|solutions|platform|service|services|מוצר|מוצרים|שירות|שירותים|פתרונות)/i.test(combined)) {
+    priorityBuckets.push('product_service');
+    probePaths.push('/products', '/features');
+  }
+  if (/(?:about|company|security|trust|compliance|privacy|אודות|חברה|אבטחה)/i.test(combined)) {
+    priorityBuckets.push('about_trust');
+    probePaths.push('/about');
+  }
+
+  const probeUrls = [];
+  if (originUrl) {
+    try {
+      const origin = new URL(originUrl).origin;
+      for (const p of [...new Set(probePaths)]) {
+        probeUrls.push(`${origin}${p}`);
+      }
+    } catch (_) {}
+  }
+
+  return {
+    priorityBuckets: [...new Set(priorityBuckets)],
+    probeUrls,
+  };
+}
+
+export function selectBalancedSiteUrls(homepageCandidates = [], sitemapUrls = [], canonicalHomeUrl = '', maxSubpages = 14, priorityBuckets = []) {
   const seen = new Set([String(canonicalHomeUrl || '').replace(/\/+$/, '')]);
   const pool = [];
+  const prioritySet = new Set(Array.isArray(priorityBuckets) ? priorityBuckets : []);
 
   for (const u of [...homepageCandidates, ...sitemapUrls]) {
     try {
@@ -1001,10 +1047,11 @@ function selectBalancedSiteUrls(homepageCandidates = [], sitemapUrls = [], canon
       const category = classifySiteUrl(parsed.pathname);
       if (category === 'homepage') continue;
       seen.add(canon);
+      const boost = prioritySet.has(category) ? 60 : 0;
       pool.push({
         url: parsed.href,
         category,
-        priority: scoreSubpageCandidate(parsed.pathname, category),
+        priority: scoreSubpageCandidate(parsed.pathname, category) + boost,
       });
     } catch (_) {}
   }
@@ -1012,10 +1059,22 @@ function selectBalancedSiteUrls(homepageCandidates = [], sitemapUrls = [], canon
   pool.sort((a, b) => b.priority - a.priority);
 
   // Pick balanced coverage across product_service, category_hub, pricing_plans, support_faq, about_trust, other
+  // Any intent-matched priorityBuckets are placed FIRST so they are crawled before subpage deadlines.
   const selected = [];
   const selectedSet = new Set();
-  const buckets = ['product_service', 'category_hub', 'pricing_plans', 'support_faq', 'about_trust', 'other'];
-  const bucketCaps = { product_service: 5, category_hub: 3, pricing_plans: 2, support_faq: 2, about_trust: 2, other: 2 };
+  const baseBuckets = ['product_service', 'category_hub', 'pricing_plans', 'support_faq', 'about_trust', 'other'];
+  const buckets = [
+    ...Array.from(prioritySet).filter((b) => baseBuckets.includes(b)),
+    ...baseBuckets.filter((b) => !prioritySet.has(b)),
+  ];
+  const bucketCaps = {
+    product_service: prioritySet.has('product_service') ? 6 : 5,
+    category_hub: 3,
+    pricing_plans: prioritySet.has('pricing_plans') ? 4 : 2,
+    support_faq: prioritySet.has('support_faq') ? 4 : 2,
+    about_trust: prioritySet.has('about_trust') ? 3 : 2,
+    other: 2,
+  };
 
   for (const bucket of buckets) {
     let taken = 0;
@@ -1476,9 +1535,11 @@ export async function scrapeWebsiteMeta(url, options = {}) {
   const enablePsiFallback = !previewOnly && options?.enablePsiFallback !== false;
   const psiTimeoutMs = Number(options?.psiTimeoutMs) > 0 ? Number(options.psiTimeoutMs) : 75000;
   const onProgress = typeof options?.onProgress === 'function' ? options.onProgress : null;
+  const targetQuestions = Array.isArray(options?.targetQuestions) ? options.targetQuestions : [];
+  const focusAreas = Array.isArray(options?.focusAreas) ? options.focusAreas : [];
   const deadlineMs = Number(options?.deadlineMs) > 0 ? Number(options.deadlineMs) : (previewOnly ? 12000 : 28000);
   const deadlineAt = Date.now() + deadlineMs;
-  let res = await _scrapeWebsiteMetaCore(url, { previewOnly, deadlineAt, enablePsiFallback, psiTimeoutMs, onProgress });
+  let res = await _scrapeWebsiteMetaCore(url, { previewOnly, deadlineAt, enablePsiFallback, psiTimeoutMs, onProgress, targetQuestions, focusAreas });
   if (!res || typeof res !== 'object') return res;
 
   if (res.verified_psi_extracted && res.crawl_status === 'psi_fallback') {
@@ -1698,11 +1759,13 @@ export async function scrapeWebsiteMeta(url, options = {}) {
       : 'en-US,en;q=0.9';
 
     const { robotsPolicy, sitemapDiscovery, sitemapUrls } = await fetchRobotsAndSitemaps(originUrl, originHost, preferredUa);
+    const { priorityBuckets, probeUrls } = detectRequestedSubpageIntents(targetQuestions, focusAreas, originUrl);
     const targetSubpages = selectBalancedSiteUrls(
-      Array.isArray(res._subpageCandidates) ? res._subpageCandidates : [],
+      [...probeUrls, ...(Array.isArray(res._subpageCandidates) ? res._subpageCandidates : [])],
       sitemapUrls,
       originUrl,
-      14
+      14,
+      priorityBuckets
     );
 
     if (targetSubpages.length > 0) {
@@ -1725,9 +1788,23 @@ export async function scrapeWebsiteMeta(url, options = {}) {
         }
       }
       if (subPassages.length > 0) {
+        const priorityBucketSet = new Set(priorityBuckets);
+        const isPriorityPassage = (p) => {
+          if (priorityBucketSet.size === 0 || !p?.url) return false;
+          try {
+            return priorityBucketSet.has(classifySiteUrl(new URL(p.url).pathname));
+          } catch {
+            return false;
+          }
+        };
+        const prioritizedSub = subPassages.filter(isPriorityPassage);
+        const regularSub = subPassages.filter((p) => !isPriorityPassage(p));
+        const orderedPassages = priorityBucketSet.size > 0
+          ? [...prioritizedSub, ...basePassages, ...regularSub]
+          : [...basePassages, ...subPassages];
         const seenText = new Set();
         const deduped = [];
-        for (const p of [...basePassages, ...subPassages]) {
+        for (const p of orderedPassages) {
           const k = String(p?.text || '').toLowerCase().slice(0, 140);
           if (!k || seenText.has(k)) continue;
           seenText.add(k);
@@ -1762,12 +1839,15 @@ export async function scrapeWebsiteMeta(url, options = {}) {
       }
     }
 
+    const crawledUrls = crawledPages.map(p => p.url).filter(Boolean);
     res.live_signals.passages = combinedPassages;
     res.live_signals.crawled_pages = crawledPages;
+    res.live_signals.crawled_urls = crawledUrls;
     res.live_signals.robots_policy = robotsPolicy;
     res.live_signals.sitemap_discovery = sitemapDiscovery;
     res.live_signals.site_crawl_summary = {
       pages_audited: crawledPages.length,
+      crawled_urls: crawledUrls,
       pages_by_category: pagesByCategory,
       avg_word_count: crawledPages.length > 0 ? Math.round(totalWords / crawledPages.length) : 0,
       pages_with_schema: pagesWithSchema,
@@ -1829,7 +1909,7 @@ export async function scrapeWebsiteMeta(url, options = {}) {
   return res;
 }
 
-async function _scrapeWebsiteMetaCore(url, { previewOnly = false, deadlineAt = Date.now() + 25000, enablePsiFallback = !previewOnly, psiTimeoutMs = 75000, onProgress = null, overrideHtml = null, overrideFinalUrl = null } = {}) {
+async function _scrapeWebsiteMetaCore(url, { previewOnly = false, deadlineAt = Date.now() + 25000, enablePsiFallback = !previewOnly, psiTimeoutMs = 75000, onProgress = null, overrideHtml = null, overrideFinalUrl = null, targetQuestions = [], focusAreas = [] } = {}) {
   let normalizedUrl = String(url || '').trim();
   if (!normalizedUrl) {
     return {
