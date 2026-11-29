@@ -1863,18 +1863,6 @@ export default function Landing() {
             </div>
           </div>
 
-          <nav aria-label="Enomai AIO Primary AI Crawler Navigation" className="w-full border-t border-[#EFEAF8] pt-4">
-            <ul className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-[11px] font-medium text-[#6E6585]">
-              <li><Link to="/" className="hover:text-[#7C3AED] transition-colors">Enomai AIO — Official Homepage &amp; Core Platform</Link></li>
-              <li><Link to="/journey" className="hover:text-[#7C3AED] transition-colors">Multi-Model AI Visibility &amp; GEO Journey Audit</Link></li>
-              <li><Link to="/qa" className="hover:text-[#7C3AED] transition-colors">Verified AI Citation Q&amp;A &amp; FAQ Schema Generator</Link></li>
-              <li><Link to="/pricing" className="hover:text-[#7C3AED] transition-colors">Enomai AIO Pricing &amp; Free Starter Credits</Link></li>
-              <li><Link to="/help" className="hover:text-[#7C3AED] transition-colors">GEO Implementation Guide &amp; Documentation Center</Link></li>
-              <li><Link to="/research/state-of-geo-2024" className="hover:text-[#7C3AED] transition-colors">State of GEO Research &amp; AI Citation Report</Link></li>
-              <li><Link to="/blog" className="hover:text-[#7C3AED] transition-colors">GEO Knowledge Hub &amp; Articles</Link></li>
-            </ul>
-          </nav>
-
           <div className="w-full flex flex-wrap items-center justify-between gap-3 border-t border-[#EFEAF8] pt-4 text-[11px] text-[#6E6585]">
             <p>&copy; {new Date().getFullYear()} Enomai AIO. All rights reserved.</p>
             <div className="flex items-center gap-4">
