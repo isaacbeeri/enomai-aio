@@ -350,7 +350,13 @@ export default function HistoryPage() {
 
         {/* Right Column: Dynamic Scorecard Presentation Panel */}
         <div className="lg:col-span-7 min-w-0">
-          {!selectedAudit ? (
+          {loading ? (
+            <div className="glass-panel rounded-2xl p-12 text-center text-slate-500 flex flex-col items-center justify-center gap-3">
+              <Loader2 className="w-8 h-8 animate-spin text-primary" />
+              <h4 className="text-base font-semibold text-slate-900 dark:text-slate-300">Loading Audit History...</h4>
+              <p className="text-xs">Fetching your saved audits, Q&amp;As, and reports.</p>
+            </div>
+          ) : !selectedAudit ? (
             <div className="glass-panel rounded-2xl p-12 text-center text-slate-500">
               <History className="w-12 h-12 text-slate-400 dark:text-slate-700 mx-auto mb-4" />
               <h4 className="text-base font-semibold text-slate-900 dark:text-slate-400">Select Activity Record</h4>
@@ -666,7 +672,7 @@ export default function HistoryPage() {
                               const vals = eng.scores ? Object.values(eng.scores).filter((v) => typeof v === 'number') : [];
                               const avg = vals.length > 0 ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : '—';
                               const statusTag = eng.telemetry?.status === 'live_api'
-                                ? 'Live Model API (Parametric)'
+                                ? 'Model API (Model Memory)'
                                 : eng.telemetry?.status === 'heuristic_benchmark'
                                   ? 'DOM Bench'
                                   : (eng.scores ? 'Recorded' : 'Unavailable');

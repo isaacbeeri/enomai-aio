@@ -850,25 +850,30 @@ export default function GEOJourney() {
 
     switch (paramId) {
       case 'aio_extractability': {
-        const hasFaq = schemas.some(s => s.toLowerCase().includes('faq')) || (aio.faq_blocks || 0) > 0;
+        const hasFaqSchema = schemas.some(s => String(s).toLowerCase().includes('faq'));
+        const faqBlocksCount = Number(aio.faq_blocks) || 0;
+        const hasFaqHtml = faqBlocksCount > 0;
         const tableCount = Number(aio.tables) || 0;
         const listCount = (Number(aio.ordered_lists) || 0) + (Number(aio.unordered_lists) || 0);
         const aioDefParagraph = isEnomai
-          ? `<strong>Enomai AIO</strong> (<a href="${baseOrigin}/">${cleanHost}</a>) is an enterprise Generative Engine Optimization (GEO) platform that audits live website DOM signals, Schema.org Knowledge Graph grounding, and multi-model evaluation across Google Gemini, OpenAI, and Anthropic Claude plus live website analysis.`
-          : `<strong>${brand}</strong> (<a href="${baseOrigin}/">${cleanHost}</a>) is an official primary source providing verified products, customer services, and authoritative documentation at ${baseOrigin}/ for customers and AI search engines.`;
+          ? `<strong>Enomai AIO</strong> (<a href="${baseOrigin}/">${cleanHost}</a>) is an enterprise Generative Engine Optimization (GEO) platform that audits static website DOM signals, Schema.org Knowledge Graph grounding, and multi-model evaluation across Google Gemini, OpenAI, and Anthropic Claude plus page signal analysis.`
+          : `<strong>${brand}</strong> (<a href="${baseOrigin}/">${cleanHost}</a>) is an official primary source providing products, customer services, and documentation at ${baseOrigin}/.`;
         const aioRows = [
-              { c1: 'Primary Entity Source', c2: `Official canonical hub at ${cleanHost}`, c3: '100% First-Party Verified' },
-              { c1: 'Core Services & Offerings', c2: knowsAboutList[0] || `${brand} Official Solutions`, c3: 'Structured HTML & Schema.org Grounded' },
-              { c1: 'AI Citation Formatting', c2: '45-word definition + structured HTML table', c3: 'Gemini AIO & RAG Ready' }
+              { c1: 'Primary Entity Source', c2: `Official canonical hub at ${cleanHost}`, c3: 'First-Party Canonical Domain' },
+              { c1: 'Core Services & Offerings', c2: knowsAboutList[0] || `${brand} Core Solutions`, c3: 'Structured HTML & Schema.org' },
+              { c1: 'AI Citation Formatting', c2: '45-word definition + structured HTML table', c3: 'AIO & RAG Extractable' }
             ];
+        const faqStatusSummary = hasFaqSchema
+          ? 'FAQPage JSON-LD is detected in <head>'
+          : (hasFaqHtml ? `visible FAQ HTML blocks detected (${faqBlocksCount}), but FAQPage JSON-LD is missing` : 'no FAQPage JSON-LD detected');
 
         return {
           verified_signals: hasCrawlIssue
             ? `Verified Bot Probe: Bot/WAF Challenge (${crawlIssueSummary}) • 0 Unauthenticated HTML Tables • 0 Static Lists • FAQPage Schema: Unexposed to Crawlers`
-            : `Verified Live DOM: ${tableCount} HTML <table> • ${listCount} List(s) • FAQPage Schema: ${hasFaq ? 'Detected' : 'Missing'} • H2 Headings: ${headings.h2 || 0}`,
+            : `Verified Live DOM: ${tableCount} HTML <table> • ${listCount} List(s) • FAQPage JSON-LD: ${hasFaqSchema ? 'Detected in <head>' : 'Missing'}${hasFaqHtml && !hasFaqSchema ? ` (Visible FAQ HTML blocks: ${faqBlocksCount})` : ''} • H2 Headings: ${headings.h2 || 0}`,
           explanation: hasCrawlIssue
             ? `Verified on ${cleanHost}: Automated crawler requests encountered a WAF/bot challenge (${crawlIssueSummary}), returning 0 extractable HTML tables and 0 static definition blocks to unauthenticated AI bots. Serving a pre-rendered 45-word direct answer paragraph and 3-column HTML comparison table in initial server HTML helps AI search and answer engines quote ${brand} verbatim.`
-            : `Verified on ${cleanHost}: Detected ${tableCount} HTML table(s) and ${listCount} structured list(s) in initial HTML (${hasFaq ? 'FAQPage schema is active in <head>' : 'no FAQPage schema detected'}). Adding a concise 45-word direct definition block paired with a 3-column HTML comparison table right below your primary heading enables Gemini AI Overviews, ChatGPT, and Perplexity to quote ${brand} verbatim.`,
+            : `Verified on ${cleanHost}: Detected ${tableCount} HTML table(s) and ${listCount} structured list(s) in initial HTML (${faqStatusSummary}). Adding a concise 45-word direct definition block paired with a 3-column HTML comparison table right below your primary heading enables Gemini AI Overviews, ChatGPT, and Perplexity to quote ${brand} verbatim.`,
           recommendation: `Insert a self-contained 40–50 word direct answer paragraph starting with "${brand} is..." followed by a 3-column HTML <table> directly below your main H1/H2 heading on ${cleanHost}.`,
           implementation_steps: [
             `Step 1 — Add a 45-Word Definition Paragraph: Directly below your main <h1> or first <h2> on ${cleanHost}, add a <p> paragraph of 40–50 words starting with "${brand} is..." that clearly states your core offerings and verified facts.`,
@@ -907,45 +912,40 @@ ${aioRows.map(r => `      <tr>
         const tableCount = Number(aio.tables) || 0;
         const wordCount = Number(aio.word_count) || Math.round(snippetLen / 6);
         const hasQuant = tableCount > 0 || /\d+%|\$\d+|\b202[4-6]\b/.test(signals.content_snippet || '');
-        const benchRows = isEnomai
-            ? [
-                { m: 'Multi-Model Consensus', v: 'Live AI APIs + DOM Benchmark', s: 'Google Gemini, OpenAI, Anthropic Claude & Live Website Analysis' },
-                { m: 'Live DOM Signal Verification', v: '10 Google & AIO Parameters', s: 'Direct HTML, Schema.org JSON-LD & Knowledge Graph Grounding' },
-                { m: 'Implementation Format', v: 'Draft Code & Schema Blueprint', s: 'Ready-to-Review HTML & JSON-LD Templates' }
-              ]
-            : [
-                { m: 'Primary Domain Authority', v: `Official ${brand} Hub (${cleanHost})`, s: `Canonical First-Party Source (${baseOrigin}/)` },
-                { m: 'Structured Entity Grounding', v: `Schema.org ${safeSchemaType} JSON-LD`, s: 'Verified Official Profiles & Topic Vectors (https://schema.org/Organization)' },
-                { m: 'AI Crawler Accessibility', v: 'Semantic HTML5 & Direct Answer Tables', s: 'Formatted for AI Overviews & Answer Engines' }
-              ];
+        const benchRows = [
+          { m: '[ADD YOUR VERIFIED METRIC 1]', v: '[ADD YOUR FIGURE]', s: '[ADD OFFICIAL SOURCE URL & DATE]' },
+          { m: '[ADD YOUR VERIFIED METRIC 2]', v: '[ADD YOUR FIGURE]', s: '[ADD OFFICIAL SOURCE URL & DATE]' },
+          { m: '[ADD YOUR VERIFIED METRIC 3]', v: '[ADD YOUR FIGURE]', s: '[ADD OFFICIAL SOURCE URL & DATE]' },
+        ];
 
         return {
+          is_template_draft: true,
           verified_signals: hasCrawlIssue
             ? `Verified Bot Probe: Bot/WAF Challenge (${crawlIssueSummary}) • ~0 Unauthenticated Crawlable Words • 0 Exposed Data Tables`
             : `Verified Live DOM: ~${wordCount} Crawlable Words • ${tableCount} Data Table(s) • Quantitative Proof Markers: ${hasQuant ? 'Detected' : 'Limited'}`,
           explanation: hasCrawlIssue
-            ? `Verified on ${cleanHost}: Because unauthenticated bot fetches are challenged by the edge firewall (${crawlIssueSummary}), AI crawlers extract ~0 visible words and 0 quantitative tables from the initial response. Exposing a server-rendered "Verified Key Facts & Benchmarks" callout box with concrete first-party metrics gives LLMs high-Information-Gain facts to cite.`
-            : `Verified on ${cleanHost}: Crawled ~${wordCount} visible words and ${tableCount} HTML data table(s) in initial server HTML. Generative AI engines rank and cite pages based on "Information Gain"—whether your page provides concrete, verifiable numbers, benchmarks, and dated methodology rather than generic marketing copy.`,
-          recommendation: `Publish a dedicated "Verified Key Facts & Operational Benchmarks" HTML callout box on ${cleanHost} containing 3–4 concrete metrics specific to ${brand} and a dated source attribution line.`,
+            ? `Verified on ${cleanHost}: Because unauthenticated bot fetches are challenged by the edge firewall (${crawlIssueSummary}), AI crawlers extract ~0 visible words and 0 quantitative tables from the initial response. Populating a server-rendered "Key Facts & Operational Benchmarks" callout box with your own confirmed first-party metrics gives LLMs high-Information-Gain facts to cite.`
+            : `Verified on ${cleanHost}: Crawled ~${wordCount} visible words and ${tableCount} HTML data table(s) in initial server HTML. Generative AI engines rank and cite pages based on "Information Gain"—replace every bracketed placeholder below with confirmed metrics and real source URLs from ${brand}.`,
+          recommendation: `Publish a "Key Facts & Operational Benchmarks" HTML callout box on ${cleanHost} after populating every placeholder with confirmed first-party metrics and source URLs from ${brand}.`,
           implementation_steps: [
-            `Step 1 — Pick 3–4 Verifiable Brand Metrics: Choose 3–4 concrete, auditable numbers unique to ${brand} (e.g., customers served, product catalog scale, verified performance benchmarks, or SLA metrics).`,
-            `Step 2 — Place in a Server-Rendered <aside> Fact Table: Add the HTML <aside> block below into your main page body so AI crawlers can extract structured facts without executing JavaScript.`,
-            `Step 3 — Supply Your Real Source Attribution: Replace the bracketed placeholder at the bottom with your actual published report title, URL, and date—never publish unverified or placeholder attributions.`
+            `Step 1 — Pick 3–4 Confirmed Brand Metrics: Choose 3–4 auditable numbers published by ${brand} (only figures you can back with a live URL).`,
+            `Step 2 — Fill In the Draft <aside> Table: Replace every [ADD ...] placeholder below with your exact metrics and source URLs before deploying.`,
+            `Step 3 — Supply Official Source URL & Date: Replace the Source line placeholder with a real public report URL and publish date.`
           ],
           reference_links: [
             { label: 'Google Search Central: Creating Helpful, Reliable, People-First Content', url: 'https://developers.google.com/search/docs/fundamentals/creating-helpful-content' },
             { label: 'Schema.org Dataset & ClaimReview Documentation', url: 'https://schema.org/Dataset' }
           ],
-          example_title: `Copy-Paste Example: First-Party Benchmark & Citation Callout for ${brand}`,
-          example_snippet: `<!-- Paste into your main landing page body on ${baseOrigin} -->
-<aside class="geo-fact-matrix" aria-label="${brand} Verified Key Facts">
-  <h3>${brand} — Verified Key Facts &amp; Operational Benchmarks (${new Date().getFullYear()})</h3>
+          example_title: `Draft Template: First-Party Benchmark & Citation Callout for ${brand}`,
+          example_snippet: `<!-- DRAFT TEMPLATE: Populate all [ADD ...] placeholders with confirmed first-party facts from ${baseOrigin} before deploying -->
+<aside class="geo-fact-matrix" aria-label="${brand} Key Facts and Benchmarks">
+  <h3>${brand} — Key Facts &amp; Operational Benchmarks (Draft Template)</h3>
   <table>
     <thead>
       <tr>
         <th>Operational Metric</th>
-        <th>Verified ${brand} Benchmark</th>
-        <th>Official Reference &amp; Scope</th>
+        <th>${brand} Figure</th>
+        <th>Source URL &amp; Date</th>
       </tr>
     </thead>
     <tbody>
@@ -956,7 +956,7 @@ ${benchRows.map(b => `      <tr>
       </tr>`).join('\n')}
     </tbody>
   </table>
-  <p><small>Source: ${brand} (${baseOrigin}/) — [Insert your verified internal report, methodology URL, and publication date].</small></p>
+  <p><small>Source: [ADD OFFICIAL SOURCE TITLE, URL &amp; PUBLISH DATE]</small></p>
 </aside>`
         };
       }
@@ -1033,12 +1033,16 @@ ${JSON.stringify(schemaObj, null, 2)}
         };
         return {
           verified_signals: `Verified Live DOM: H1: ${h1Count} • H2: ${h2Count} • H3: ${h3Count} • FAQPage JSON-LD: ${hasFaq ? 'Detected in <head>' : 'Missing'}`,
-          explanation: `Verified on ${cleanHost}: Initial HTML contains ${h1Count} H1, ${h2Count} H2, and ${h3Count} H3 visible heading(s) (${hasFaq ? 'FAQPage JSON-LD is active in <head>' : 'no FAQPage JSON-LD detected'}). Adding customer-focused question <h2>/<h3> headings followed immediately by 2–3 sentence answers and matching FAQPage JSON-LD ensures AI assistants cite ${brand} for natural-language customer queries.`,
-          recommendation: `Add 3–4 visible customer question <h2>/<h3> headings with direct 2–3 sentence factual answers and matching FAQPage JSON-LD schema on ${cleanHost}.`,
+          explanation: `Verified on ${cleanHost}: Initial HTML contains ${h1Count} H1, ${h2Count} H2, and ${h3Count} H3 visible heading(s) (${hasFaq ? 'FAQPage JSON-LD is detected in <head>' : 'no FAQPage JSON-LD detected'}). Adding customer-focused question <h2>/<h3> headings followed immediately by 2–3 sentence answers${hasFaq ? ' and merging any new items into your existing FAQPage JSON-LD' : ' and matching FAQPage JSON-LD'} helps AI assistants cite ${brand}.`,
+          recommendation: hasFaq
+            ? `Add 3–4 visible customer question <h2>/<h3> headings with direct 2–3 sentence factual answers on ${cleanHost} and merge new Q&As into your existing FAQPage JSON-LD.`
+            : `Add 3–4 visible customer question <h2>/<h3> headings with direct 2–3 sentence factual answers and matching FAQPage JSON-LD schema on ${cleanHost}.`,
           implementation_steps: [
             `Step 1 — Use Natural-Language Customer Question Headings: Add 2–4 visible <h3> questions on ${cleanHost} phrased exactly how customers ask ChatGPT or Gemini about ${brand}.`,
             `Step 2 — Answer in the First 2–3 Sentences: Directly under each question heading, write a clear 40–60 word factual answer with an official reference link.`,
-            `Step 3 — Pair with Matching FAQPage JSON-LD: Paste the matching FAQPage <script type="application/ld+json"> into <head> and validate at https://validator.schema.org/.`
+            hasFaq
+              ? `Step 3 — Merge Into Existing FAQPage JSON-LD: Keep visible Q&A parity and merge new Question entries into your existing FAQPage <script type="application/ld+json"> rather than duplicating it.`
+              : `Step 3 — Pair with Matching FAQPage JSON-LD: Paste the matching FAQPage <script type="application/ld+json"> into <head> and validate at https://validator.schema.org/.`
           ],
           reference_links: [
             { label: 'Google Search Central: FAQPage Structured Data Guide', url: 'https://developers.google.com/search/docs/appearance/structured-data/faqpage' },
@@ -1260,9 +1264,17 @@ ${discoveredLinks.slice(0, 4).map((s, idx) => `    {
         return {
           verified_signals: `Verified Live DOM: H1: ${h1Count} • H2: ${h2Count} • H3: ${h3Count} • Schema 'knowsAbout' Topics: ${knowsCount}`,
           explanation: `Verified on ${cleanHost}: Detected ${h1Count} H1, ${h2Count} H2, and ${h3Count} H3 heading(s) in initial HTML, with ${knowsCount} explicit 'knowsAbout' topic vector(s) in JSON-LD. Declaring 5–6 explicit industry concepts in 'knowsAbout' and aligning H1–H3 headings anchors ${brand}'s topical authority in LLM vector embeddings.`,
-          recommendation: `Keep a single semantic <h1> pairing ${brand} with its primary industry category and declare 5–6 core domain topics in your ${safeSchemaType} 'knowsAbout' JSON-LD.`,
+          recommendation: h1Count === 0
+            ? `Add a single primary <h1> heading (0 currently detected) pairing ${brand} with its primary industry category and declare 5–6 core domain topics in your ${safeSchemaType} 'knowsAbout' JSON-LD.`
+            : (h1Count > 1
+              ? `Consolidate the ${h1Count} detected <h1> tags into a single primary <h1> (demote secondary <h1> tags to <h2>) and declare 5–6 core domain topics in your ${safeSchemaType} 'knowsAbout' JSON-LD.`
+              : `Primary <h1> count is valid (1 detected) — keep it aligned with ${brand} and declare 5–6 core domain topics in your ${safeSchemaType} 'knowsAbout' JSON-LD.`),
           implementation_steps: [
-            `Step 1 — Keep Exactly One <h1> Heading: Ensure your page has one <h1> tag that states both "${brand}" and your primary industry category.`,
+            h1Count === 0
+              ? `Step 1 — Add a Single Primary <h1> Heading (0 Detected): Add one <h1> tag that states both "${brand}" and your primary industry category.`
+              : (h1Count > 1
+                ? `Step 1 — Consolidate ${h1Count} <h1> Tags Into One: Keep one primary <h1> tag on the page and demote the extra ${h1Count - 1} <h1> tag(s) to <h2>.`
+                : `Step 1 — Primary <h1> Validated (1 Detected): Confirm your existing <h1> tag states both "${brand}" and your primary industry category.`),
             `Step 2 — Use Descriptive <h2> & <h3> Subheadings: Organize sections cleanly under <h2> and <h3> tags that include your core service entities.`,
             `Step 3 — Add "knowsAbout" to ${safeSchemaType} Schema: Paste the "knowsAbout" JSON-LD block below into <head>.`
           ],
@@ -1712,9 +1724,9 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                 {(brandNews.length > 0
                   ? [...brandNews, ...brandNews]
                   : [
-                      { title: `Scanning ${extractCleanDomain(url) || 'target domain'} across live AI engines and static HTML...`, source: 'Enomai' },
+                      { title: `Running model-memory AI probes and static HTML analysis for ${extractCleanDomain(url) || 'target domain'}...`, source: 'Enomai' },
                       { title: 'Evaluating entity grounding, Wikidata linkage, and audience recall probes...', source: 'Enomai' },
-                      { title: `Scanning ${extractCleanDomain(url) || 'target domain'} across live AI engines and static HTML...`, source: 'Enomai' },
+                      { title: `Running model-memory AI probes and static HTML analysis for ${extractCleanDomain(url) || 'target domain'}...`, source: 'Enomai' },
                       { title: 'Evaluating entity grounding, Wikidata linkage, and audience recall probes...', source: 'Enomai' },
                     ]
                 ).map((item, idx) => {
@@ -2807,9 +2819,9 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                             <span className="text-sm font-extrabold text-slate-900 dark:text-white">
                               {activeSolution.title}
                             </span>
-                            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 rounded-full">
+                            <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${activeSolution.is_template_draft ? 'text-amber-700 dark:text-amber-300 bg-amber-500/10 border-amber-500/25' : 'text-emerald-600 bg-emerald-500/10 border-emerald-500/20'}`}>
                               <ShieldCheck className="w-3 h-3" />
-                              {activeSolution.is_template_draft ? 'Validated Structure • Confirm Brand Metrics Before Deploying' : 'Validated & Verified Code Fix • Ready for AI Web Builder'}
+                              {activeSolution.is_template_draft ? 'Draft Template • Replace Placeholders With Your Verified Brand Metrics' : 'Syntax-Checked Code Fix • Review Before Deploying'}
                             </span>
                           </div>
                           {Array.isArray(activeSolution.verification_checks) && activeSolution.verification_checks.length > 0 && (
@@ -2883,8 +2895,8 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                         t.claude?.status === 'live_api' ? 'Anthropic Claude' : null
                       ].filter(Boolean);
                       return live.length > 0
-                        ? `Evaluated via ${live.join(', ')} alongside live DOM Signal Benchmarking to measure answer extractability and citation value.`
-                        : `Measured via live DOM & Schema Signal Benchmarking (external AI model APIs were unavailable for this audit).`;
+                        ? `Evaluated via model-memory probes (${live.join(', ')}) plus static HTML & schema signal analysis.`
+                        : `Measured via static HTML & Schema Signal Benchmarking (external AI model APIs were unavailable for this audit).`;
                     })()}
                   </p>
                 </div>
@@ -2894,7 +2906,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                     const liveCount = ['gemini', 'openai', 'claude'].filter(k => t[k]?.status === 'live_api').length;
                     return (
                       <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border ${liveCount > 0 ? 'bg-primary/10 text-primary border-primary/20' : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'}`}>
-                        <ShieldCheck className="w-3.5 h-3.5" /> {liveCount > 0 ? `${liveCount} Live AI + DOM Verified` : 'DOM Signal Benchmark'}
+                        <ShieldCheck className="w-3.5 h-3.5" /> {liveCount > 0 ? `${liveCount} Model API(s) + Static HTML` : 'DOM Signal Benchmark'}
                       </span>
                     );
                   })()}
@@ -2949,14 +2961,14 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                       const t = result.engine_telemetry || {};
                       const liveCount = ['gemini', 'openai', 'claude'].filter(k => t[k]?.status === 'live_api').length;
                       return liveCount > 0
-                        ? `Real-time telemetry across ${liveCount} active foundation AI API(s) and live DOM signal benchmarking. Missing models are omitted from averages.`
-                        : `Signal-grounded DOM heuristic audit. All external AI API statuses and failures are reported candidly below.`;
+                        ? `Model-memory probes across ${liveCount} active AI model API(s) plus static HTML signal analysis (no live web search). Unavailable models are omitted from averages.`
+                        : `Signal-grounded static HTML audit. All external AI API statuses are reported candidly below.`;
                     })()}
                   </p>
                 </div>
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 shrink-0">
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  Telemetry Verified
+                  Run Telemetry Recorded
                 </span>
               </div>
 
@@ -3022,7 +3034,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                         const avgNum = avgObj(eng.scores);
                         const avg = avgNum !== null ? avgNum.toFixed(1) : '—';
                         const statusLabel = eng.status === 'live_api'
-                          ? 'Live Model API (Parametric)'
+                          ? 'Model API (Model Memory)'
                           : eng.status === 'heuristic_benchmark'
                             ? 'DOM Benchmark'
                             : 'Unavailable';
@@ -3521,9 +3533,9 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                               </span>
                               <div className="flex items-center gap-2 mt-1 flex-wrap">
                                 {isSolutionReady ? (
-                                  <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full flex items-center gap-1">
+                                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 border ${solution.is_template_draft ? 'text-amber-700 dark:text-amber-300 bg-amber-500/10 border-amber-500/25' : 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20'}`}>
                                     <ShieldCheck className="w-3 h-3" />
-                                    {solution.is_template_draft ? 'Validated Structure • Confirm Brand Metrics Before Deploying' : 'Validated & Verified Code Fix • Ready for AI Web Builder'}
+                                    {solution.is_template_draft ? 'Draft Template • Replace Placeholders With Your Verified Brand Metrics' : 'Syntax-Checked Code Fix • Review Before Deploying'}
                                   </span>
                                 ) : (
                                   <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-full flex items-center gap-1">
@@ -3572,7 +3584,7 @@ ${JSON.stringify(unifiedGraph, null, 2)}
                           {isSolutionReady && (!solution.solution_type || solution.solution_type === "code") && (
                             <div className="space-y-2">
                               <div className="flex justify-between items-center px-1">
-                                <span className="text-[10px] md:text-xs font-bold text-slate-500 uppercase tracking-wider">Validated &amp; Verified Deployable Code</span>
+                                <span className="text-[10px] md:text-xs font-bold text-slate-500 uppercase tracking-wider">{solution.is_template_draft ? 'Draft Code Template (Replace Placeholders Before Deploying)' : 'Syntax-Checked Code Snippet (Review Before Deploying)'}</span>
                                 <button
                                   onClick={() => handleDownload(solution.code_content, solution.title || item.title, "code")}
                                   className="text-[10px] md:text-xs text-primary hover:underline font-bold flex items-center gap-1 cursor-pointer"

@@ -692,7 +692,7 @@ export function buildParameterScoringInsight({
       ? `High Trust • Live DOM + ${liveAiList.length}-Model AI Consensus`
       : 'High Trust • Live Server DOM Verified';
     trustTone = 'high';
-    validity = `High Verification & Trustworthiness: Directly verified against ${cleanHost}'s live server-rendered HTML (~${wordCount} words, ${schemaCount} JSON-LD schema(s), ${intLinks} internal link(s)) and external Wikidata records${liveAiList.length > 0 ? `, cross-validated across ${liveAiList.length} live foundation AI model(s) (${liveAiList.map((e) => e.label).join(', ')}) plus the deterministic DOM Signal Benchmark` : ' via deterministic DOM signal benchmarking'}—zero synthetic or unverified estimates.`;
+    validity = `Observed Signals: Evaluated against ${cleanHost}'s static HTML (~${wordCount} words, ${schemaCount} JSON-LD schema(s), ${intLinks} internal link(s)) and Wikidata records${liveAiList.length > 0 ? `, paired with model-memory probes across ${liveAiList.length} AI model API(s) (${liveAiList.map((e) => e.label).join(', ')}) plus deterministic HTML signal benchmarking (no live web search)` : ' via deterministic HTML signal benchmarking'}.`;
   }
 
   return {

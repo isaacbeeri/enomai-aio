@@ -66,7 +66,7 @@ export default function AboutUs() {
                   Multi-Engine Consensus
                 </h3>
                 <p className="text-[#524C66] dark:text-slate-400 text-xs leading-relaxed">
-                  We simulate real-time query retrievals across OpenAI, Google Gemini, Anthropic Claude, and Serper search grounding to evaluate multi-model consensus scores without single-vendor bias.
+                  We combine model-memory API probes across OpenAI, Google Gemini, and Anthropic Claude with static HTML &amp; schema analysis (plus search grounding where configured) to evaluate multi-model consensus without single-vendor bias.
                 </p>
               </div>
 
@@ -110,7 +110,7 @@ export default function AboutUs() {
                   </thead>
                   <tbody className="divide-y divide-[#EFEAF8] dark:divide-white/5 font-sans">
                     {[
-                      ['Real-time AI Query Monitoring', true, true, false],
+                      ['Multi-Model AI Prompt Probes', true, true, false],
                       ['Multi-LLM Coverage (Gemini, ChatGPT, Claude, Copilot Benchmark)', true, false, true],
                       ['Brand Share of Voice (SOV) Analytics', true, true, true],
                       ['Sentiment Analysis', true, false, false],

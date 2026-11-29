@@ -467,7 +467,7 @@ const DETAILED_FAQS = [
   {
     category: "Scoring & Methodology",
     q: "How does the Enomai Consensus Scorer work?",
-    a: "Enomai AIO queries configured live foundation AI endpoints (Google Gemini, OpenAI, and Anthropic Claude) alongside a deterministic DOM Signal Benchmark. Engine telemetry reports which live APIs succeeded for each run so unavailable engines never skew or pad your GEO Visibility Score (0–100)."
+    a: "Enomai AIO runs model-memory probes against configured AI endpoints (Google Gemini, OpenAI, and Anthropic Claude) alongside static HTML & schema signal analysis. Engine telemetry reports which model APIs succeeded for each run so unavailable engines never skew or pad your GEO Visibility Score (0–100)."
   },
   {
     category: "Scoring & Methodology",
@@ -844,7 +844,7 @@ export default function HelpPage() {
                 {t.sections.journey.title}
               </h2>
               <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                The GEO Journey is the flagship analysis engine. It simulates real-time crawling, evaluates multi-model citations, verifies knowledge graph grounding, and generates prescriptive code solutions.
+                The GEO Journey is the flagship analysis engine. It inspects static HTML & schema signals, runs model-memory AI probes, checks Wikidata knowledge graph grounding, and generates draft code & schema remedies.
               </p>
             </div>
 

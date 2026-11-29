@@ -321,7 +321,10 @@ export function computeSignalBasedGoogleParameter(paramDef, idx, url, companyNam
 
   switch (paramDef.id) {
     case 'aio_extractability': {
-      const hasFaq = schemas.some(s => s.toLowerCase().includes('faq')) || (aio.faq_blocks || 0) > 0;
+      const hasFaqSchema = schemas.some(s => String(s).toLowerCase().includes('faq'));
+      const faqBlocksCount = Number(aio.faq_blocks) || 0;
+      const hasFaqHtml = faqBlocksCount > 0;
+      const hasFaqSignal = hasFaqSchema || hasFaqHtml;
       const tableCount = Number(aio.tables) || 0;
       const listCount = (Number(aio.ordered_lists) || 0) + (Number(aio.unordered_lists) || 0);
       const hasListsOrTables = tableCount > 0 || listCount > 1;
@@ -331,15 +334,18 @@ export function computeSignalBasedGoogleParameter(paramDef, idx, url, companyNam
         verified_signals = `Google PSI Fallback (${psi.strategy || 'mobile'}): Rendered DOM ${psi.seo_audits?.dom_size_elements ?? 'N/A'} elements • Lighthouse SEO ${psi.categories?.seo ?? 'N/A'}/100 • Raw Static HTML/JSON-LD Blocked by Edge WAF`;
         explanation = `Observed via Google PageSpeed Insights fallback on ${cleanHost}: Direct unauthenticated HTML fetch was blocked by edge WAF, preventing direct inspection of static HTML <table>/FAQ blocks, while Google Lighthouse rendered the live page (${psi.seo_audits?.dom_size_elements ?? 'N/A'} DOM elements, SEO ${psi.categories?.seo ?? 'N/A'}/100). Exposing pre-rendered 45-word answer paragraphs and 3-column HTML comparison tables to verified AI search crawlers supports direct AIO citation.`;
       } else {
-        score = 6.8 + (hasFaq ? 1.1 : 0) + (hasListsOrTables ? 0.9 : 0) + ((headings.h2 || 0) >= 2 ? 0.5 : 0) - (isHardCrawlBlock ? 0.8 : 0);
+        score = 6.8 + (hasFaqSignal ? 1.1 : 0) + (hasListsOrTables ? 0.9 : 0) + ((headings.h2 || 0) >= 2 ? 0.5 : 0) - (isHardCrawlBlock ? 0.8 : 0);
         verified_signals = isHardCrawlBlock
           ? `Verified Bot Probe: Bot/WAF Challenge (${crawlIssueSummary}) • 0 Unauthenticated HTML Tables • 0 Static Lists • FAQPage Schema: Unexposed to Crawlers`
-          : `Verified DOM: ${tableCount} HTML table(s) • ${listCount} list(s) • FAQ Schema: ${hasFaq ? 'Detected' : 'Missing'} • H2 Headings: ${headings.h2 || 0}`;
+          : `Verified DOM: ${tableCount} HTML table(s) • ${listCount} list(s) • FAQPage JSON-LD: ${hasFaqSchema ? 'Detected in <head>' : 'Missing'}${hasFaqHtml && !hasFaqSchema ? ` (Visible FAQ HTML blocks: ${faqBlocksCount})` : ''} • H2 Headings: ${headings.h2 || 0}`;
+        const faqStatusText = hasFaqSchema
+          ? 'FAQPage JSON-LD is detected in <head>'
+          : (hasFaqHtml ? `visible FAQ HTML blocks detected (${faqBlocksCount}), but FAQPage JSON-LD is missing` : 'no FAQPage JSON-LD detected');
         explanation = isHardCrawlBlock
           ? `Verified on ${cleanHost}: Automated crawler requests encountered a WAF/bot challenge (${crawlIssueSummary}), returning 0 extractable HTML tables and 0 static definition blocks to unauthenticated AI bots. Serving a pre-rendered 45-word direct answer paragraph and 3-column HTML comparison table in initial server HTML allows Google Gemini AI Overviews, ChatGPT Search, and Perplexity to quote ${displayBrand} directly.`
-          : (hasFaq && hasListsOrTables
-            ? `Verified on ${cleanHost}: Detected ${tableCount} HTML table(s), ${listCount} structured list(s), and active FAQ markup, enabling high-velocity passage extraction by Google Gemini AI Overviews and ChatGPT.`
-            : `Verified on ${cleanHost}: Detected ${tableCount} HTML table(s) and ${listCount} list(s) (${hasFaq ? 'FAQPage schema is active' : 'no FAQPage schema detected'}). Adding a self-contained 45-word definition paragraph paired with a comparison <table> directly under your primary heading optimizes content extractability for generative search engines and AI Overviews.`);
+          : (hasFaqSchema && hasListsOrTables
+            ? `Verified on ${cleanHost}: Detected ${tableCount} HTML table(s), ${listCount} structured list(s), and active FAQPage JSON-LD in <head>, enabling high-velocity passage extraction by Google Gemini AI Overviews and ChatGPT.`
+            : `Verified on ${cleanHost}: Detected ${tableCount} HTML table(s) and ${listCount} list(s) (${faqStatusText}). Adding a self-contained 45-word definition paragraph paired with a comparison <table> directly under your primary heading optimizes content extractability for generative search engines and AI Overviews.`);
       }
       recommendation = `Insert a self-contained 40–50 word direct answer paragraph starting with "${displayBrand} is..." followed by a 3-column HTML <table> directly below your main H1/H2 heading on ${cleanHost}.`;
       implementation_steps = [
@@ -382,48 +388,58 @@ ${profile.aioTableRows.map(r => `      <tr>
         const passageCount = Array.isArray(liveSignals?.passages) ? liveSignals.passages.length : 0;
         score = 5.5 + (hasStatsOrTables ? 0.8 : 0) + (passageCount >= 3 ? 0.6 : 0) + ((psi.categories?.seo ?? 0) >= 85 ? 0.4 : 0);
         verified_signals = `Google PSI + Search Index Fallback: ${passageCount} Indexed Search Passage(s) • Lighthouse SEO ${psi.categories?.seo ?? 'N/A'}/100 • Direct Static HTML Blocked by WAF`;
-        explanation = `Observed via Google PageSpeed Insights & Search Index fallback on ${cleanHost}: Direct automated HTML fetch was challenged by edge WAF, while Google Lighthouse rendered ${psi.seo_audits?.dom_size_elements ?? 'N/A'} DOM elements and ${passageCount} indexed search passage(s) were retrieved. Publishing a server-rendered "Verified Key Facts & Benchmarks" callout box accessible to verified AI crawlers strengthens first-party Information Gain.`;
+        explanation = `Observed via Google PageSpeed Insights & Search Index fallback on ${cleanHost}: Direct automated HTML fetch was challenged by edge WAF, while Google Lighthouse rendered ${psi.seo_audits?.dom_size_elements ?? 'N/A'} DOM elements and ${passageCount} indexed search passage(s) were retrieved. Publishing a server-rendered "Key Facts & Operational Benchmarks (Draft Template)" callout populated with your own confirmed first-party metrics strengthens Information Gain.`;
       } else {
         score = 6.6 + (hasStatsOrTables ? 1.2 : 0) + (snippetLen > 1200 ? 0.7 : 0) + ((eg.knows_about?.length || 0) > 0 ? 0.5 : 0);
         verified_signals = isHardCrawlBlock
           ? `Verified Bot Probe: Bot/WAF Challenge (${crawlIssueSummary}) • ~0 Unauthenticated Crawlable Words • 0 Exposed Data Tables`
           : `Verified DOM: ~${wordCount} crawlable words • ${tableCount} data table(s) • Quantitative markers: ${hasStatsOrTables ? 'Detected' : 'Limited'}`;
         explanation = isHardCrawlBlock
-          ? `Verified on ${cleanHost}: Because unauthenticated bot fetches are challenged by the edge firewall (${crawlIssueSummary}), AI crawlers extract ~0 visible words and 0 quantitative tables from the initial response. Exposing a server-rendered "Verified Key Facts & Benchmarks" callout box with concrete first-party metrics gives LLMs high-Information-Gain facts to cite.`
+          ? `Verified on ${cleanHost}: Because unauthenticated bot fetches are challenged by the edge firewall (${crawlIssueSummary}), AI crawlers extract ~0 visible words and 0 quantitative tables from the initial response. Populating a server-rendered "Key Facts & Operational Benchmarks" callout box with your own confirmed first-party metrics gives LLMs high-Information-Gain facts to cite.`
           : (hasStatsOrTables && tableCount > 0
             ? `Verified on ${cleanHost}: Page copy includes ${tableCount} structured data table(s) and quantitative indicators across ~${wordCount} crawlable words, contributing positive Information Gain.`
-            : `Verified on ${cleanHost}: Crawled ~${wordCount} visible words and ${tableCount} data tables in initial HTML. To maximize AI citation priority over competitors, publish a dedicated First-Party Benchmark & Key Facts callout block with concrete numbers.`);
+            : `Verified on ${cleanHost}: Crawled ~${wordCount} visible words and ${tableCount} data tables in initial HTML. To strengthen Information Gain, replace the draft placeholders below with 3–4 confirmed first-party figures and source URLs from ${displayBrand}.`);
       }
-      recommendation = `Publish a dedicated "Verified Key Facts & Operational Benchmarks" HTML callout box on ${cleanHost} containing 3–4 concrete metrics specific to ${displayBrand} and a dated source attribution line.`;
+      recommendation = `Publish a dedicated "Key Facts & Operational Benchmarks" HTML callout box on ${cleanHost} after populating every placeholder with confirmed first-party metrics and source URLs from ${displayBrand}.`;
       implementation_steps = [
-        `Step 1 (Gather 3–4 Concrete Brand Metrics): Select 3–4 verifiable numbers specific to ${displayBrand} (e.g., verified active customers/clients, platform uptime/availability, throughput/volume, or operational standards).`,
-        `Step 2 (Format as a Server-Rendered Fact Box): Place those metrics in a semantic <aside> or <section> fact table in your HTML so AI retrieval bots can extract exact statistics without executing JavaScript.`,
-        `Step 3 (Include Source & Attribution): Add an attribution footer citing verified first-party sources (e.g., "Source: ${displayBrand} Published Documentation & Product Specifications")—AI engines prioritize attributed first-party citations over ungrounded claims.`
+        `Step 1 (Gather 3–4 Confirmed Brand Metrics): Select 3–4 verifiable numbers specific to ${displayBrand} from your own published reports or documentation.`,
+        `Step 2 (Fill In the Draft <aside> Table): Replace every [ADD ...] placeholder below with your exact metrics and source URLs before deploying.`,
+        `Step 3 (Include Official Source URL & Date): Cite a real public URL on ${cleanHost} with its publication date.`
       ];
       reference_links = [
         { label: 'Google Search Central: Creating Helpful, Reliable, People-First Content', url: 'https://developers.google.com/search/docs/fundamentals/creating-helpful-content' },
         { label: 'Schema.org Dataset & ClaimReview Documentation', url: 'https://schema.org/Dataset' }
       ];
-      example_snippet = `<!-- First-Party Information Gain & Citation Box for ${baseOrigin} -->
-<aside class="geo-fact-matrix" aria-label="${displayBrand} Verified Key Facts">
-  <h3>${displayBrand} — Verified Key Facts &amp; Operational Benchmarks (${new Date().getFullYear()})</h3>
+      example_snippet = `<!-- DRAFT TEMPLATE: Populate all [ADD ...] placeholders with confirmed first-party facts from ${baseOrigin} before deploying -->
+<aside class="geo-fact-matrix" aria-label="${displayBrand} Key Facts &amp; Benchmarks">
+  <h3>${displayBrand} — Key Facts &amp; Operational Benchmarks (Draft Template)</h3>
   <table>
     <thead>
       <tr>
         <th>Operational Metric</th>
-        <th>Verified ${displayBrand} Benchmark</th>
-        <th>Official Reference &amp; Scope</th>
+        <th>${displayBrand} Figure</th>
+        <th>Source URL &amp; Date</th>
       </tr>
     </thead>
     <tbody>
-${profile.benchmarks.map(b => `      <tr>
-        <td><strong>${b.metric}</strong></td>
-        <td>${b.value}</td>
-        <td>${b.source}</td>
-      </tr>`).join('\n')}
+      <tr>
+        <td><strong>[ADD YOUR VERIFIED METRIC 1]</strong></td>
+        <td>[ADD YOUR FIGURE]</td>
+        <td>[ADD OFFICIAL SOURCE URL &amp; DATE]</td>
+      </tr>
+      <tr>
+        <td><strong>[ADD YOUR VERIFIED METRIC 2]</strong></td>
+        <td>[ADD YOUR FIGURE]</td>
+        <td>[ADD OFFICIAL SOURCE URL &amp; DATE]</td>
+      </tr>
+      <tr>
+        <td><strong>[ADD YOUR VERIFIED METRIC 3]</strong></td>
+        <td>[ADD YOUR FIGURE]</td>
+        <td>[ADD OFFICIAL SOURCE URL &amp; DATE]</td>
+      </tr>
     </tbody>
   </table>
-  <p><small>Source: ${displayBrand} (${baseOrigin}/) — [Insert your verified internal report, methodology URL, and publication date].</small></p>
+  <p><small>Source: [ADD OFFICIAL SOURCE TITLE, URL &amp; PUBLISH DATE]</small></p>
 </aside>`;
       break;
     }
@@ -486,14 +502,18 @@ ${JSON.stringify(schemaExampleObj, null, 2)}
         score = 6.9 + Math.min(2.2, totalSubheadings * 0.15) + (snippetLen > 800 ? 0.5 : -0.4);
         verified_signals = `Verified DOM: H1: ${h1Count} • H2: ${h2Count} • H3: ${h3Count} • FAQPage Schema: ${hasFaq ? 'Detected' : 'Missing'}`;
         explanation = totalSubheadings >= 5
-          ? `Verified on ${cleanHost}: Content is structured across ${h1Count} H1, ${h2Count} H2, and ${h3Count} H3 headings (${hasFaq ? 'with FAQPage schema' : 'without FAQPage schema'}), supporting multi-turn conversational queries.`
-          : `Verified on ${cleanHost}: Initial HTML response exposed ${h1Count} H1, ${h2Count} H2, and ${h3Count} H3 visible headings (${hasFaq ? 'FAQPage JSON-LD is present in <head>' : 'no FAQPage JSON-LD detected'}). Adding customer-focused question <h2>/<h3> headings paired with direct 2–3 sentence answers and matching FAQPage JSON-LD ensures AI assistants cite ${displayBrand} for high-intent customer questions.`;
+          ? `Verified on ${cleanHost}: Content is structured across ${h1Count} H1, ${h2Count} H2, and ${h3Count} H3 headings (${hasFaq ? 'FAQPage JSON-LD detected in <head>' : 'no FAQPage JSON-LD detected'}), supporting multi-turn conversational queries.`
+          : `Verified on ${cleanHost}: Initial HTML response exposed ${h1Count} H1, ${h2Count} H2, and ${h3Count} H3 visible headings (${hasFaq ? 'FAQPage JSON-LD is detected in <head>' : 'no FAQPage JSON-LD detected'}). Adding customer-focused question <h2>/<h3> headings paired with direct 2–3 sentence answers${hasFaq ? ' and merging new items into your existing FAQPage JSON-LD' : ' and matching FAQPage JSON-LD'} helps AI assistants cite ${displayBrand}.`;
       }
-      recommendation = `Add 3–4 visible customer-focused question <h2>/<h3> headings with direct 2–3 sentence factual answers and matching FAQPage JSON-LD schema on ${cleanHost}.`;
+      recommendation = hasFaq
+        ? `Add 3–4 visible customer-focused question <h2>/<h3> headings with direct 2–3 sentence factual answers on ${cleanHost} and merge any new Q&As into your existing FAQPage JSON-LD.`
+        : `Add 3–4 visible customer-focused question <h2>/<h3> headings with direct 2–3 sentence factual answers and matching FAQPage JSON-LD schema on ${cleanHost}.`;
       implementation_steps = [
         `Step 1 (Write Customer Question H2/H3 Headings): Phrase 3–4 section subheadings on ${cleanHost} as exact natural-language questions customers ask AI assistants about ${displayBrand}.`,
         `Step 2 (Lead with a 2–3 Sentence Direct Answer): Immediately under each <h3> question, provide a self-contained 40–60 word factual answer with an official link.`,
-        `Step 3 (Pair with Valid FAQPage JSON-LD Schema): Include the matching FAQPage <script type="application/ld+json"> in <head> so Gemini, ChatGPT, and Perplexity extract verified Q&A pairs.`
+        hasFaq
+          ? `Step 3 (Merge Into Existing FAQPage JSON-LD): Keep visible Q&A parity and merge new Question entries into your existing FAQPage <script type="application/ld+json"> rather than adding a duplicate block.`
+          : `Step 3 (Pair with Valid FAQPage JSON-LD Schema): Include the matching FAQPage <script type="application/ld+json"> in <head> so Gemini, ChatGPT, and Perplexity extract verified Q&A pairs.`
       ];
       reference_links = [
         { label: 'Google Search Central: FAQPage Structured Data Guide', url: 'https://developers.google.com/search/docs/appearance/structured-data/faqpage' },
@@ -747,9 +767,19 @@ ${discoveredSamples.slice(0, 4).map((s, idx) => `    {
         verified_signals = `Verified DOM: H1: ${h1Count}${aio.h1_text ? ` ("${aio.h1_text.slice(0, 45)}...")` : ''} • H2: ${h2Count} • H3: ${h3Count} • knowsAbout Topics: ${knowsCount}`;
         explanation = `Verified on ${cleanHost}: Detected ${h1Count} H1, ${h2Count} H2, and ${h3Count} H3 heading(s) in initial HTML, and ${knowsCount} explicit 'knowsAbout' topic vector(s) in JSON-LD schema. Aligning a single semantic <h1> and declaring ${displayBrand}'s core industry entities in 'knowsAbout' anchors your topical authority in LLM vector embeddings.`;
       }
-      recommendation = `Maintain a single semantic <h1> pairing ${displayBrand} with its primary industry category, and declare 5–6 core domain topics in your ${safeSchemaType} 'knowsAbout' JSON-LD.`;
+      const h1ActionRec = h1Count === 0
+        ? `Add a single primary <h1> heading (0 currently detected) pairing ${displayBrand} with its primary industry category`
+        : (h1Count > 1
+          ? `Consolidate the ${h1Count} detected <h1> tags into a single primary <h1> (demote secondary <h1> tags to <h2>)`
+          : `Primary <h1> count is valid (1 detected) — keep it aligned with ${displayBrand} and its primary industry category`);
+      const h1StepOne = h1Count === 0
+        ? `Step 1 (Add a Single Primary <h1> Tag — 0 Detected): Add one primary <h1> heading that includes both "${displayBrand}" and your primary industry category.`
+        : (h1Count > 1
+          ? `Step 1 (Consolidate ${h1Count} <h1> Tags Into One): Keep one primary <h1> heading on the page and demote the extra ${h1Count - 1} <h1> tag(s) to <h2>.`
+          : `Step 1 (Primary <h1> Validated — 1 Detected): Confirm your existing <h1> states both "${displayBrand}" and your primary industry category.`);
+      recommendation = `${h1ActionRec}, and declare 5–6 core domain topics in your ${safeSchemaType} 'knowsAbout' JSON-LD.`;
       implementation_steps = [
-        `Step 1 (Keep Exactly One <h1> Tag): Ensure your page has a single <h1> heading that includes both "${displayBrand}" and your primary industry category.`,
+        h1StepOne,
         `Step 2 (Use Topic-Rich <h2> Subheadings): Use 3–5 <h2> headings that name specific services, customer solutions, and operational pillars.`,
         `Step 3 (Declare 'knowsAbout' Entities in Schema): Add a "knowsAbout" array to your ${safeSchemaType} JSON-LD listing 5–6 accurate industry concepts.`
       ];
@@ -1338,12 +1368,16 @@ export async function generateGeminiQA(url, companyName, numQuestions, focusArea
   const passages = Array.isArray(liveContext?.live_signals?.passages) ? liveContext.live_signals.passages : [];
   const searchSnippets = Array.isArray(liveContext?.search_snippets) ? liveContext.search_snippets : [];
 
+  const crawledPagesList = Array.isArray(liveContext?.live_signals?.crawled_pages)
+    ? liveContext.live_signals.crawled_pages.map((p) => p.url).filter(Boolean)
+    : [];
   const evidenceLines = [
     liveContext?.title ? `Page Title: ${liveContext.title}` : '',
     liveContext?.description ? `Meta Description: ${liveContext.description}` : '',
     liveContext?.live_signals?.aio_signals?.h1_text ? `Main H1: ${liveContext.live_signals.aio_signals.h1_text}` : '',
+    crawledPagesList.length > 0 ? `Crawled Pages Inspected: ${crawledPagesList.join(', ')}` : '',
     passages.length > 0
-      ? `Verified Domain Passages:\n${passages.slice(0, 22).map((p, i) => `[${i + 1}] (${p.url}) [${p.section || 'Section'}]: ${p.text}`).join('\n')}`
+      ? `Verified Domain Passages:\n${passages.slice(0, 32).map((p, i) => `[${i + 1}] (${p.url}) [${p.section || 'Section'}]: ${p.text}`).join('\n')}`
       : '',
     searchSnippets.length > 0
       ? `Public Search Snippets:\n${searchSnippets.slice(0, 10).map((s, i) => `[S${i + 1}] (${s.link || url}): ${s.snippet}`).join('\n')}`
@@ -1375,6 +1409,7 @@ export async function generateGeminiQA(url, companyName, numQuestions, focusArea
   Rules:
   - Generate EXACTLY ${numQuestions} distinct, high-value Q&A pairs.
   - Answers must be direct, citable, factual, and 2-3 sentences long. Never invent Stripe, SaaS, or unverified pricing boilerplate unless explicitly present in the website evidence above.
+  - NEVER ASSERT SITE-WIDE ABSENCE: Never claim "${companyName} does not list exact pricing", "does not publish", or "does not offer" something on its site unless a crawled quote explicitly states that policy. If the crawled pages do not contain the answer, state honestly in ${language}: "Not found in the crawled pages." (or in Hebrew: "לא נמצא בדפים שנסרקו.").
   - CRITICAL TARGET QUERIES RULE: If TARGET QUESTIONS are listed above, you MUST answer EVERY ONE of them explicitly (translating each question naturally into ${language} if ${language} differs from English) BEFORE adding additional unique domain Q&As up to ${numQuestions}.
   - CRITICAL BILINGUAL RULE: Write "question", "answer", and "category" 100% in natural ${language} (NEVER leave English sentences inside "answer" when ${language} is not English). Copy "source_quote" verbatim in its original language from VERIFIED WEBSITE EVIDENCE alongside its exact "source_url".
   - Return JSON matching the schema.
@@ -1461,6 +1496,7 @@ MANDATORY ACCURACY & DEPLOYABILITY RULES:
    - You MUST NEVER output placeholders like "YOUR_LOGO_PATH.png", "YOUR_HERO_IMAGE.jpg", "YOUR_PHONE", "YOUR_NAME", or "YOUR_CITY".
    - If a logo is needed, use the verified logo URL: "${logoUrl}". If none is provided, OMIT the logo property entirely from the code.
    - If an optional field (like phone, headquarters/address, market claims, or social link) is NOT explicitly present in Existing Entity Grounding Signals or Detected Schema Snippets, OMIT IT cleanly from the code instead of inventing facts or outputting plain-text labels like "Wikidata" or "Contact Points" without a real URL.
+   - INFORMATION GAIN DRAFT TEMPLATE RULE: If the action item relates to "Information Gain", "Original Data", or "Benchmark", NEVER invent statistics, office counts, customer counts, trial terms, SLA numbers, or "Source: ... official data" / "Last Verified:" claims. Only emit facts explicitly present in Existing Entity Grounding Signals with their exact URL; otherwise emit a clean HTML <aside> draft template containing explicit empty placeholders ([ADD YOUR VERIFIED METRIC], [ADD YOUR FIGURE], [ADD OFFICIAL SOURCE URL & DATE]) and NO "Verified" wording in the heading, aria-label, title, or source line.
    - The generated code must be directly copy-pasteable into production without breaking rich results or introducing 404 image errors.
 
 3. CLEAN FORMATTING, PUBLIC COPY & HOST-SAFE STYLING:
@@ -1525,6 +1561,7 @@ export async function validateGeminiQAPair(url, companyName, question, answer, e
 
   const prompt = `Validate this Q&A about the company "${companyName}" at website ${url}.
   STRICT CLAIM-LEVEL GROUNDING RULE: Verify EVERY factual claim, capability, and qualifier/adjective in the Answer (e.g., "automated", "real-time", "live", "24/7", numbers, pricing). If ANY claim is not explicitly supported by the supplied evidence, list it in "unsupported_claims", set "is_valid": false, and provide a "sanitized_answer" removing only the unsupported detail(s) while keeping supported facts. Otherwise set "unsupported_claims": [] and "sanitized_answer": "".
+  ABSENCE-CLAIM RULE: If the Answer asserts the brand does not list/publish/disclose/provide something (such as pricing) or says information was not found in the crawled pages, set "is_valid": false and include it in "unsupported_claims" unless the supplied evidence explicitly states that policy verbatim.
   Question: ${question}
   Answer: ${answer}${evidenceBlock}
   `;
