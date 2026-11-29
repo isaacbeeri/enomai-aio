@@ -270,12 +270,16 @@ export async function generateClaudeQA(url, companyName, numQuestions, focusArea
   You MUST include explicit Q&A pairs directly answering each target query above (translated naturally to ${language} if non-English), plus additional unique Q&As up to ${numQuestions} total.
   ` : '';
 
+  const crawledPagesList = Array.isArray(liveContext.live_signals?.crawled_pages)
+    ? liveContext.live_signals.crawled_pages.map((p) => p.url).filter(Boolean)
+    : [];
   const contextLines = [
     liveContext.title ? `Page Title: ${liveContext.title}` : '',
     liveContext.description ? `Meta Description: ${liveContext.description}` : '',
     liveContext.live_signals?.aio_signals?.h1_text ? `Main H1: ${liveContext.live_signals.aio_signals.h1_text}` : '',
+    crawledPagesList.length > 0 ? `Crawled Pages Inspected: ${crawledPagesList.join(', ')}` : '',
     Array.isArray(liveContext.live_signals?.passages) && liveContext.live_signals.passages.length > 0
-      ? `Verified Domain Passages:\n${liveContext.live_signals.passages.slice(0, 22).map((p, i) => `[${i + 1}] (${p.url}) [${p.section || 'Section'}]: ${p.text}`).join('\n')}`
+      ? `Verified Domain Passages:\n${liveContext.live_signals.passages.slice(0, 32).map((p, i) => `[${i + 1}] (${p.url}) [${p.section || 'Section'}]: ${p.text}`).join('\n')}`
       : '',
     searchSnippets.length > 0
       ? `Public Search Snippets:\n${searchSnippets.slice(0, 10).map((sn, i) => `[S${i + 1}] (${sn.link || url}): ${sn.snippet}`).join('\n')}`
@@ -290,6 +294,7 @@ export async function generateClaudeQA(url, companyName, numQuestions, focusArea
 
   Rules:
   - Answers must be direct, factual, and 2-3 sentences grounded in the evidence above.
+  - NEVER ASSERT SITE-WIDE ABSENCE: Never claim "${companyName} does not list exact pricing", "does not publish", or "does not offer" something on its site unless a crawled quote explicitly states that policy. If the crawled pages do not contain the answer, state honestly in ${language}: "Not found in the crawled pages (${crawledPagesList.slice(0, 3).join(', ') || url})." (or in Hebrew: "לא נמצא בדפים שנסרקו (${crawledPagesList.slice(0, 3).join(', ') || url}).").
   - CRITICAL LANGUAGE RULE: Write "question", "answer", and "category" 100% in natural ${language}, while copying "source_quote" verbatim in its original language + matching "source_url".`;
 
   const completion = await createClaudeMessage({
@@ -313,7 +318,8 @@ export async function validateClaudeQAPair(url, companyName, question, answer, e
     : (evidence?.evidenceDigest ? `\n  CRAWLED SITE CONTEXT:\n  ${String(evidence.evidenceDigest).slice(0, 1200)}` : '');
 
   const prompt = `Validate this Q&A about the company "${companyName}" at website ${url}.
-  STRICT CLAIM-LEVEL GROUNDING RULE: Verify EVERY factual claim, capability, and qualifier/adjective in the Answer (e.g., "automated", "real-time", "live", "24/7", numbers, pricing). If ANY detail is not explicitly supported by the supplied evidence, list it in "unsupported_claims", set "is_valid": false, and provide a "sanitized_answer" with unsupported detail(s) removed.${evidenceBlock}
+  STRICT CLAIM-LEVEL GROUNDING RULE: Verify EVERY factual claim, capability, and qualifier/adjective in the Answer (e.g., "automated", "real-time", "live", "24/7", numbers, pricing). If ANY detail is not explicitly supported by the supplied evidence, list it in "unsupported_claims", set "is_valid": false, and provide a "sanitized_answer" with unsupported detail(s) removed.
+  ABSENCE-CLAIM RULE: If the Answer asserts the brand does not list/publish/disclose/provide something (such as pricing) or says information was not found in the crawled pages, set "is_valid": false and record it in "unsupported_claims" unless a verbatim crawled quote explicitly states that policy.${evidenceBlock}
 
   Question: ${question}
   Answer: ${answer}`;

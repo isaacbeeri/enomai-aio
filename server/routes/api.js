@@ -15,7 +15,7 @@ import { runGeminiGeoAudit, runGeminiGoogleAudit, normalizeGoogleAuditResult, CA
   probeRealEngineReferral, resolveBrandProfileContext, resolveSafeSchemaOrgType, stampAuditDateOnSolution } from '../services/geminiService.js';
 import { runOpenAIGeoAudit, runOpenAIGoogleAudit, runOpenAICrossEngineAudit, validateQAPair, checkOpenAIEngineReferral, generateOpenAIActionSolution } from '../services/openaiService.js';
 import { generateMultiEngineQA, isProviderCreditOrAuthError } from '../services/qaService.js';
-import { classifyQaItem, detectLanguageMatch, resolveLanguageMeta } from '../utils/qaAuditAnalyzer.js';
+import { classifyQaItem, detectAbsenceClaim, detectLanguageMatch, resolveLanguageMeta } from '../utils/qaAuditAnalyzer.js';
 import { inferRankingParamId, validateAndVerifyActionSolution } from '../utils/solutionValidator.js';
 import { runClaudeGeoAudit, runClaudeGoogleAudit, CLAUDE_FALLBACK_MODELS, createClaudeMessage, validateClaudeQAPair } from '../services/claudeService.js';
 import { fetchSearchSnippet, fetchWikipediaSummary, simulateEngineSearch } from '../services/searchService.js';
@@ -43,6 +43,35 @@ import { cleanApiKey, createOpenAIClient, formatAiError } from '../services/aiCl
 
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'REDACTED_LEGACY_JWT_SECRET';
+
+const SAFE_ENGINE_UNAVAILABLE_MESSAGE = 'Engine unavailable this run';
+
+function sanitizePublicEngineError() {
+  return SAFE_ENGINE_UNAVAILABLE_MESSAGE;
+}
+
+function sanitizeEngineTelemetry(rawTelemetry) {
+  if (!rawTelemetry || typeof rawTelemetry !== 'object') return rawTelemetry;
+  const sanitized = {};
+  for (const [k, entry] of Object.entries(rawTelemetry)) {
+    if (!entry || typeof entry !== 'object') {
+      sanitized[k] = entry;
+      continue;
+    }
+    if (entry.status === 'unavailable') {
+      sanitized[k] = {
+        status: 'unavailable',
+        model: null,
+        error: SAFE_ENGINE_UNAVAILABLE_MESSAGE,
+        reason: SAFE_ENGINE_UNAVAILABLE_MESSAGE,
+        latency_ms: Number(entry.latency_ms) || 0,
+      };
+    } else {
+      sanitized[k] = entry;
+    }
+  }
+  return sanitized;
+}
 function checkIsAdmin(user) {
   if (!user) return false;
   const e = String(user.email || '').toLowerCase().trim();
@@ -1927,7 +1956,8 @@ async function executeJourneyAuditJob({ user, url, forceRefresh = false, idempot
         (async () => {
           const t0 = Date.now();
           if (!geminiKey) {
-            engineTelemetry.gemini = { status: 'unavailable', model: 'gemini-2.5-flash', error: 'GEMINI_API_KEY missing', latency_ms: 0 };
+            const reason = sanitizePublicEngineError('GEMINI_API_KEY missing');
+            engineTelemetry.gemini = { status: 'unavailable', model: null, error: reason, reason, latency_ms: 0 };
             return null;
           }
           try {
@@ -1937,8 +1967,8 @@ async function executeJourneyAuditJob({ user, url, forceRefresh = false, idempot
             return out;
           } catch (e) {
             console.warn('Gemini GEO audit failed:', e.message);
-            const reason = formatAiError(e);
-            engineTelemetry.gemini = { status: 'unavailable', model: 'gemini-2.5-flash', error: reason, reason, latency_ms: Date.now() - t0 };
+            const reason = sanitizePublicEngineError(e);
+            engineTelemetry.gemini = { status: 'unavailable', model: null, error: reason, reason, latency_ms: Date.now() - t0 };
             return null;
           }
         })(),
@@ -1973,7 +2003,8 @@ async function executeJourneyAuditJob({ user, url, forceRefresh = false, idempot
         (async () => {
           const t0 = Date.now();
           if (!openaiKey) {
-            engineTelemetry.openai = { status: 'unavailable', model: 'gpt-4o', error: 'OPENAI_API_KEY missing', latency_ms: 0 };
+            const reason = sanitizePublicEngineError('OPENAI_API_KEY missing');
+            engineTelemetry.openai = { status: 'unavailable', model: null, error: reason, reason, latency_ms: 0 };
             return null;
           }
           try {
@@ -1982,15 +2013,16 @@ async function executeJourneyAuditJob({ user, url, forceRefresh = false, idempot
             return out;
           } catch (e) {
             console.warn('OpenAI cross-audit failed:', e.message);
-            const reason = formatAiError(e);
-            engineTelemetry.openai = { status: 'unavailable', model: 'gpt-4o', error: reason, reason, latency_ms: Date.now() - t0 };
+            const reason = sanitizePublicEngineError(e);
+            engineTelemetry.openai = { status: 'unavailable', model: null, error: reason, reason, latency_ms: Date.now() - t0 };
             return null;
           }
         })(),
         (async () => {
           const t0 = Date.now();
           if (!anthropicKey) {
-            engineTelemetry.claude = { status: 'unavailable', model: CLAUDE_FALLBACK_MODELS[0], error: 'ANTHROPIC_API_KEY missing', latency_ms: 0 };
+            const reason = sanitizePublicEngineError('ANTHROPIC_API_KEY missing');
+            engineTelemetry.claude = { status: 'unavailable', model: null, error: reason, reason, latency_ms: 0 };
             return null;
           }
           try {
@@ -1999,8 +2031,8 @@ async function executeJourneyAuditJob({ user, url, forceRefresh = false, idempot
             return out;
           } catch (e) {
             console.warn('Claude cross-audit failed:', e.message);
-            const reason = formatAiError(e);
-            engineTelemetry.claude = { status: 'unavailable', model: CLAUDE_FALLBACK_MODELS[0], error: reason, reason, latency_ms: Date.now() - t0 };
+            const reason = sanitizePublicEngineError(e);
+            engineTelemetry.claude = { status: 'unavailable', model: null, error: reason, reason, latency_ms: Date.now() - t0 };
             return null;
           }
         })(),
@@ -2521,25 +2553,27 @@ ${profile.aioTableRows.map(r => `      <tr><td>${r.col1}</td><td>${r.col2}</td><
       };
     case 'information_gain':
       return {
-        title: `Verified First-Party Benchmark & Information Gain Callout for ${brand}`,
-        description: `Adds high-citation first-party quantitative proof points and dated methodology attribution for ${brand} (${cleanCanonical}) so LLMs prioritize your page over generic SERP copy.`,
+        title: `First-Party Benchmark & Information Gain Draft Template for ${brand}`,
+        description: `Draft HTML template for adding confirmed first-party quantitative proof points and dated source attribution for ${brand} (${cleanCanonical}). Populate every bracketed placeholder with your own verified metrics before deploying.`,
         solution_type: 'code',
-        code_content: `<aside class="geo-benchmark-card" aria-label="${brand} Verified Benchmarks">
-  <h3>${brand} — Verified Key Facts &amp; Operational Benchmarks (${new Date().getFullYear()})</h3>
+        code_content: `<!-- DRAFT TEMPLATE: Populate every [ADD ...] placeholder with confirmed first-party metrics, source URL, and publish date before publishing -->
+<aside class="geo-benchmark-card" aria-label="${brand} Key Facts and Benchmarks">
+  <h3>${brand} — Key Facts &amp; Operational Benchmarks (Draft Template)</h3>
   <table>
     <thead>
-      <tr><th>Operational Metric</th><th>Verified ${brand} Benchmark</th><th>Official Reference &amp; Scope</th></tr>
+      <tr><th>Operational Metric</th><th>${brand} Figure</th><th>Source URL &amp; Date</th></tr>
     </thead>
     <tbody>
-${profile.benchmarks.map(b => `      <tr><td><strong>${b.metric}</strong></td><td>${b.value}</td><td>${b.source}</td></tr>`).join('\n')}
+      <tr><td><strong>[ADD YOUR VERIFIED METRIC 1]</strong></td><td>[ADD YOUR FIGURE]</td><td>[ADD OFFICIAL SOURCE URL &amp; DATE]</td></tr>
+      <tr><td><strong>[ADD YOUR VERIFIED METRIC 2]</strong></td><td>[ADD YOUR FIGURE]</td><td>[ADD OFFICIAL SOURCE URL &amp; DATE]</td></tr>
+      <tr><td><strong>[ADD YOUR VERIFIED METRIC 3]</strong></td><td>[ADD YOUR FIGURE]</td><td>[ADD OFFICIAL SOURCE URL &amp; DATE]</td></tr>
     </tbody>
   </table>
-  <!-- DRAFT TEMPLATE: Populate verified first-party metrics, source URL, and publish date from your internal analytics before publishing -->
-  <p><small>Source: ${brand} Internal Benchmark Study — ${cleanCanonical}/methodology</small></p>
+  <p><small>Source: [ADD OFFICIAL SOURCE TITLE, URL &amp; PUBLISH DATE]</small></p>
 </aside>`,
         is_template_draft: true,
         grounding_status: 'template_draft',
-        placement_instructions: `Step 1: Replace every draft metric row with verified internal KPIs from ${brand}.\nStep 2: Paste this <aside> block into your primary page body and link a live methodology page before deploying.`,
+        placement_instructions: `Step 1: Replace every [ADD ...] placeholder row with confirmed internal KPIs and real source URLs from ${brand}.\nStep 2: Paste this <aside> block into your primary page body only after replacing all placeholders.`,
         reference_links: [
           { label: 'Google Search Central: Creating Helpful, Reliable Content', url: 'https://developers.google.com/search/docs/fundamentals/creating-helpful-content' }
         ]
@@ -2850,20 +2884,20 @@ router.post(['/journey/generate-solution', '/journey/solution'], authenticateUse
       });
     }
 
-    const isTemplateDraft = Boolean(finalSolution?.is_template_draft || validation.isTemplateDraft);
+    const isTemplateDraft = Boolean(resolvedParamId === 'information_gain' || finalSolution?.is_template_draft || validation.isTemplateDraft);
     const verifiedAt = new Date().toISOString();
     res.json({
       ...finalSolution,
       solution_type: finalSolution?.solution_type || 'code',
       code_content: validation.cleanedCode || finalSolution?.code_content || '',
       is_template_draft: isTemplateDraft,
-      grounding_status: finalSolution?.grounding_status || (isTemplateDraft ? 'template_draft' : 'site_grounded'),
+      grounding_status: isTemplateDraft ? 'template_draft' : (finalSolution?.grounding_status || 'site_grounded'),
       verification: {
         verified: Boolean(validation.valid),
         syntax_verified: Boolean(validation.valid),
         json_ld_count: validation.jsonLdCount,
         json_ld_valid: validation.jsonLdCount > 0 ? Boolean(validation.valid) : null,
-        no_placeholders: true,
+        no_placeholders: !isTemplateDraft,
         domain_grounded: Boolean(validation.domainGrounded),
         param_id: validation.paramId || resolvedParamId,
         source: usedFallback ? 'verified_dom_fallback' : 'ai_validated',
@@ -2956,27 +2990,23 @@ router.get('/journey/brand-news', async (req, res) => {
 
 router.get('/journey/history', authenticateUser, async (req, res) => {
   try {
-    const journeys = await dbAll('SELECT * FROM analysis_history WHERE user_id = ? ORDER BY id DESC', [req.user.id]);
-    const qas = await dbAll('SELECT * FROM qa_pairs WHERE user_id = ? ORDER BY id DESC', [req.user.id]);
-    
-    let brandSafeties = [];
-    try {
-      brandSafeties = await dbAll('SELECT * FROM brand_safety_history WHERE user_id = ? ORDER BY id DESC', [req.user.id]);
-    } catch (e) {
-      console.warn('Could not read brand_safety_history:', e.message);
-    }
-
-    let competitiveRuns = [];
-    try {
-      competitiveRuns = await dbAll('SELECT * FROM competitive_history WHERE user_id = ? ORDER BY id DESC', [req.user.id]);
-    } catch (e) {
-      console.warn('Could not read competitive_history:', e.message);
-    }
+    const [journeys, qas, brandSafeties, competitiveRuns] = await Promise.all([
+      dbAll('SELECT * FROM analysis_history WHERE user_id = ? ORDER BY id DESC LIMIT 60', [req.user.id]),
+      dbAll('SELECT * FROM qa_pairs WHERE user_id = ? ORDER BY id DESC LIMIT 120', [req.user.id]),
+      dbAll('SELECT * FROM brand_safety_history WHERE user_id = ? ORDER BY id DESC LIMIT 40', [req.user.id]).catch((e) => {
+        console.warn('Could not read brand_safety_history:', e.message);
+        return [];
+      }),
+      dbAll('SELECT * FROM competitive_history WHERE user_id = ? ORDER BY id DESC LIMIT 40', [req.user.id]).catch((e) => {
+        console.warn('Could not read competitive_history:', e.message);
+        return [];
+      }),
+    ]);
 
     const formattedJourneys = journeys.map(j => {
       const geoTraits = safeJsonParse(j.geo_traits, {});
       const crossValidation = safeJsonParse(j.cross_validation, null);
-      const engineTelemetry = safeJsonParse(j.telemetry_json, null);
+      const engineTelemetry = sanitizeEngineTelemetry(safeJsonParse(j.telemetry_json, null));
       const rawGoogleParams = safeJsonParse(j.google_parameters, []);
       const parsedMeta = safeJsonParse(j.meta_json, null);
       const isPsiFallback = j.crawl_status === 'psi_fallback' || Boolean(parsedMeta?.verified_psi_extracted);
@@ -3156,7 +3186,11 @@ async function executeQaGenerateJob({
         }
         let meta;
         try {
-          meta = await scrapeWebsiteMeta(url, { enablePsiFallback: false });
+          meta = await scrapeWebsiteMeta(url, {
+            enablePsiFallback: false,
+            targetQuestions: normalizedTargetQuestions,
+            focusAreas: focus_areas
+          });
         } catch (e) {
           meta = {
             is_unreachable: true,
@@ -3480,7 +3514,7 @@ async function executeQaGenerateJob({
       const sanitizedAnswer = typeof validation.sanitized_answer === 'string' ? validation.sanitized_answer.trim() : '';
       let effectiveValid = Boolean(validation.is_valid && !isExtractiveDraft);
       if (unsupportedClaims.length > 0) {
-        if (sanitizedAnswer.length >= 20 && !isExtractiveDraft && validation.domain_match !== false && validation.company_match !== false) {
+        if (sanitizedAnswer.length >= 20 && !isExtractiveDraft && validation.domain_match !== false && validation.company_match !== false && !detectAbsenceClaim(sanitizedAnswer).isAbsenceClaim) {
           pair.answer = sanitizedAnswer;
           validation.reasoning = `Removed unsupported detail(s) (${unsupportedClaims.slice(0, 3).join(', ')}) to match verified source evidence. ${validation.reasoning || ''}`.trim();
           effectiveValid = true;
@@ -3488,6 +3522,12 @@ async function executeQaGenerateJob({
           effectiveValid = false;
           validation.reasoning = `Unverified claim(s) detected (${unsupportedClaims.slice(0, 3).join(', ')}) without explicit source support. ${validation.reasoning || ''}`.trim();
         }
+      }
+      const absenceCheck = detectAbsenceClaim(pair.answer);
+      if (absenceCheck.isAbsenceClaim) {
+        effectiveValid = false;
+        pair.grounding_status = 'not_found_in_crawl';
+        validation.reasoning = 'Not confirmed in crawled pages — do not assert brand-wide absence; verify the relevant live page (e.g. /pricing or /docs) before publishing or exporting to FAQ schema.';
       }
       const finalValid = effectiveValid;
 
@@ -3618,7 +3658,7 @@ async function executeQaGenerateJob({
             providers_used: Array.from(usedProviders).filter(Boolean),
             tokens_remaining: tokensRemainingAfter,
             tokens_charged: tokensCharged,
-            validation_unavailable_reason: verifiedCount === 0 && validationErrors.length > 0 ? validationErrors[0] : null
+            validation_unavailable_reason: verifiedCount === 0 && validationErrors.length > 0 ? SAFE_ENGINE_UNAVAILABLE_MESSAGE : null
           }
         };
       } catch (err) {
@@ -4026,7 +4066,8 @@ router.put('/qa/update/:id', authenticateUser, async (req, res) => {
           const unsupported = Array.isArray(aiCheck.unsupported_claims)
             ? aiCheck.unsupported_claims.map(c => String(c || '').trim()).filter(Boolean)
             : [];
-          const aiApproved = Boolean(aiCheck.is_valid && unsupported.length === 0 && aiCheck.domain_match !== false && aiCheck.company_match !== false);
+          const absenceEditCheck = detectAbsenceClaim(nextAnswer);
+          const aiApproved = Boolean(aiCheck.is_valid && unsupported.length === 0 && aiCheck.domain_match !== false && aiCheck.company_match !== false && !absenceEditCheck.isAbsenceClaim);
 
           const auditClassification = classifyQaItem({
             ...existing,

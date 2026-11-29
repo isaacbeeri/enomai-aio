@@ -1074,6 +1074,10 @@ export default function GenerateQA() {
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/25 text-amber-600 dark:text-amber-400 text-[10px] font-bold">
                             <AlertTriangle className="w-3 h-3" /> Needs Brand/Legal Review
                           </span>
+                        ) : qa.grounding_status === 'not_found_in_crawl' ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-[10px] font-bold">
+                            <AlertCircle className="w-3 h-3" /> Not Found in Crawled Pages (Excluded from Schema)
+                          </span>
                         ) : (qa.source_quote || qa.grounding_status === 'site_grounded' || qa.grounding_status === 'search_cited') ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-600 dark:text-indigo-400 text-[10px] font-bold">
                             <AlertCircle className="w-3 h-3" /> {qa.grounding_status === 'edited_unverified' ? 'Edited (Needs Re-Verification)' : 'Source Grounded (Unverified Draft)'}

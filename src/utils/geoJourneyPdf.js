@@ -358,10 +358,10 @@ export const generateGeoJourneyPdf = async ({
   const certsList = formatCertificationsList(grounding.has_certifications);
 
   const engineScopeSummary = isTrueMultiModel
-    ? `${liveEngineCount} Live AI APIs + DOM Heuristic`
+    ? `${liveEngineCount} Model-Memory APIs + Static HTML`
     : (liveEngineCount === 1
-      ? `1 Live AI Engine (${liveAiEngines[0].label}) + DOM Heuristic`
-      : 'Static HTML Heuristic Only (0 Live AI APIs)');
+      ? `1 Model-Memory API (${liveAiEngines[0].label}) + Static HTML`
+      : 'Static HTML Analysis Only (0 Model APIs)');
 
   const evidenceProbes = Array.isArray(result.evidence_probes) && result.evidence_probes.length > 0
     ? result.evidence_probes
@@ -502,8 +502,19 @@ export const generateGeoJourneyPdf = async ({
     ? `${missingAlts} on homepage (${siteWideMissingAlts} total across ${pagesCrawledCount} audited pages)`
     : `${missingAlts} on homepage`;
 
+  const execSchemasLower = (Array.isArray(detectedSchemas) ? detectedSchemas : []).map((s) => String(s).toLowerCase());
+  const execHasFaqSchema = execSchemasLower.some((s) => s.includes('faq'));
+  const execHasBreadcrumbSchema = execSchemasLower.some((s) => s.includes('breadcrumb')) || Boolean(liveSignals?.aio_signals?.has_breadcrumb_schema);
+  const missingSchemaItems = [
+    ...(!execHasBreadcrumbSchema ? ['BreadcrumbList'] : []),
+    ...(!execHasFaqSchema ? ['FAQPage'] : []),
+  ];
+  const schemaActionText = missingSchemaItems.length > 0
+    ? `Add missing ${missingSchemaItems.join(' & ')} JSON-LD and declared 'knowsAbout' topics on core product/service pages`
+    : `Maintain existing BreadcrumbList & FAQPage JSON-LD and expand declared 'knowsAbout' topics on core product/service pages`;
+
   const execFindings = [
-    `• Site & Engine Coverage: Audited ${scopeLabel} (${isPsiFallback ? `${siteCrawlSummary?.dom_size_elements || 'N/A'} rendered DOM elements via Google PSI` : `avg ${siteCrawlSummary?.avg_word_count || wordCount} words/page`}) across ${liveEngineCount} live AI engine(s) + DOM heuristic.`,
+    `• Site & Engine Coverage: Audited ${scopeLabel} (${isPsiFallback ? `${siteCrawlSummary?.dom_size_elements || 'N/A'} rendered DOM elements via Google PSI` : `avg ${siteCrawlSummary?.avg_word_count || wordCount} words/page`}) across ${liveEngineCount} model-memory AI API(s) + static HTML analysis.`,
     `• Technical GEO vs. AI Visibility: Technical GEO readiness scored ${geoScore !== null ? `${geoScore}/100` : 'N/A'} (HTML Signals: ${googleScore !== null ? `${googleScore}/100` : 'N/A'}${isInconclusiveCrawl ? ' — Note: thin static homepage DOM <50 words, likely JS-rendered' : ''}); unbranded AI discovery surfaced the brand in ${execUnbranded.length > 0 ? `${execUnbrandedHits}/${execUnbranded.length}` : '0/0'} non-branded queries${execLiveWeb.length > 0 ? ` (${execLiveWebHits}/${execLiveWeb.length} live web citations)` : ''}.`,
     blockedBots.length > 0
       ? `• Critical AI Crawler Block: robots.txt currently disallows ${blockedBots.join(', ')} — limiting AI training/retrieval visibility.`
@@ -514,7 +525,7 @@ export const generateGeoJourneyPdf = async ({
     blockedBots.length > 0
       ? `1. [Policy / Legal] Review robots.txt directives for ${blockedBots.join(', ')} to align AI search visibility with brand policy.`
       : `1. [CMO / Content] Expand product-level comparison tables & direct Q&A blocks on core product pages where unbranded AI discovery is below 100%.`,
-    `2. [Web / Schema] Add missing BreadcrumbList & FAQPage JSON-LD and declared 'knowsAbout' topics on core product/service pages (currently ${grounding.same_as_links?.length || 0} sameAs profiles, ${grounding.knows_about?.length || 0} knowsAbout topics).`,
+    `2. [Web / Schema] ${schemaActionText} (currently ${grounding.same_as_links?.length || 0} sameAs profiles, ${grounding.knows_about?.length || 0} knowsAbout topics).`,
     `3. [Accessibility / SEO] Remediate missing alt attributes (${missingAltScopeLabel}) and generic anchor links across audited pages.`,
   ].join('\n');
 
@@ -745,9 +756,9 @@ export const generateGeoJourneyPdf = async ({
 
       const status = tel.status || (scoresObj ? 'legacy_or_heuristic' : 'unavailable');
       const statusLabel = status === 'live_api'
-        ? 'Live Model API (Parametric)'
+        ? 'Model API (Model Memory)'
         : (status === 'heuristic_benchmark' ? 'Heuristic Benchmark'
-          : (status === 'unavailable' ? `Unavailable (${tel.reason || tel.error || 'engine did not respond'})` : 'Recorded Audit'));
+          : (status === 'unavailable' ? 'Unavailable (engine unavailable this run)' : 'Recorded Audit'));
       const statusColor = status === 'live_api'
         ? [22, 163, 74]
         : (status === 'unavailable' ? [185, 28, 28] : [217, 119, 6]);
@@ -755,7 +766,7 @@ export const generateGeoJourneyPdf = async ({
       return [
         { text: eng.label, bold: true },
         { text: statusLabel, bold: true, color: statusColor },
-        { text: tel.model || (eng.key === 'copilot' ? 'DOM Benchmark' : '-') },
+        { text: status === 'unavailable' ? '-' : (tel.model || (eng.key === 'copilot' ? 'DOM Benchmark' : '-')) },
         { text: avg, bold: true },
         { text: status === 'unavailable' ? '-' : (tel.latency_ms ? `${tel.latency_ms}ms` : '-') },
       ];
@@ -902,8 +913,8 @@ export const generateGeoJourneyPdf = async ({
         { label: 'Score', width: 0.68, align: 'center' },
         { label: 'Status', width: 0.79, align: 'center' },
       ],
-      rows: visibleParams.map(({ pIdx, es, pLabel, suppressScore, sNum }) => [
-        { text: `${pIdx + 1}. ${pLabel}`, bold: true },
+      rows: visibleParams.map(({ es, pLabel, suppressScore, sNum }, rowIdx) => [
+        { text: `${rowIdx + 1}. ${pLabel}`, bold: true },
         es.gemini != null ? String(es.gemini) : '-',
         es.openai != null ? String(es.openai) : '-',
         es.claude != null ? String(es.claude) : '-',
