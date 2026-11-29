@@ -136,12 +136,16 @@ export async function sendPasswordResetEmail(toEmail, resetCode, resetLink) {
     }
   }
 
-  console.log(`\n==================================================`);
-  console.log(`[PASSWORD RESET EMAIL GENERATED]`);
-  console.log(`To: ${toEmail}`);
-  console.log(`Code: ${resetCode}`);
-  console.log(`Link: ${resetLink}`);
-  console.log(`==================================================\n`);
+  if (process.env.NODE_ENV !== 'production') {
+    console.log(`\n==================================================`);
+    console.log(`[PASSWORD RESET EMAIL GENERATED]`);
+    console.log(`To: ${toEmail}`);
+    console.log(`Code: ${resetCode}`);
+    console.log(`Link: ${resetLink}`);
+    console.log(`==================================================\n`);
+  } else {
+    console.warn('[EMAIL] SMTP credentials missing in production; password reset email was not dispatched.');
+  }
 
-  return { success: true, provider: 'logged', message: 'Password reset code logged.' };
+  return { success: true, provider: 'logged', message: 'Password reset code processed.' };
 }
