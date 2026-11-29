@@ -161,11 +161,27 @@ export function validateAndVerifyActionSolution(solution, {
     }
   }
 
-  // Check forbidden dummy placeholders
+  // Check forbidden dummy placeholders (intentional [ADD YOUR ...] draft slots are allowed for template drafts)
   for (const re of FORBIDDEN_PLACEHOLDER_PATTERNS) {
     if (re.test(cleanedCode)) {
       errors.push(`Contains unverified placeholder matching ${re}`);
       break;
+    }
+  }
+
+  if (resolvedParamId === 'information_gain') {
+    const infoGainForbiddenPatterns = [
+      { re: /verified key facts/i, msg: 'Information Gain draft cannot claim "Verified Key Facts"' },
+      { re: /source:\s*[^<\n]{0,80}official data/i, msg: 'Information Gain draft cannot fabricate an "official data" source line' },
+      { re: /last verified\s*[:\s]/i, msg: 'Information Gain draft cannot stamp an unverified "last verified" date' },
+      { re: /free trial offered on all/i, msg: 'Information Gain draft cannot invent unverified trial terms' },
+      { re: /\b\d+\+?\s*(?:regional offices|offices worldwide|countries|customers|clients|employees)\b/i, msg: 'Information Gain draft cannot invent ungrounded organizational counts' },
+    ];
+    for (const { re, msg } of infoGainForbiddenPatterns) {
+      if (re.test(cleanedCode)) {
+        errors.push(msg);
+        break;
+      }
     }
   }
 
@@ -234,7 +250,7 @@ export function validateAndVerifyActionSolution(solution, {
   const isTemplateDraft = Boolean(
     solution.is_template_draft ||
     resolvedParamId === 'information_gain' ||
-    /\[Insert your verified|DRAFT TEMPLATE:/i.test(cleanedCode)
+    /\[Insert your verified|\[ADD YOUR|\[ADD OFFICIAL|\[ADD SOURCE|DRAFT TEMPLATE:/i.test(cleanedCode)
   );
 
   const checks = [
@@ -242,7 +258,7 @@ export function validateAndVerifyActionSolution(solution, {
     ...(jsonLdBlocks.length > 0 ? [`${jsonLdBlocks.length} Schema.org JSON-LD block(s) validated`] : []),
     ...(domainGrounded ? ['Canonical domain & brand entity grounded'] : ['Markup structure grounded']),
     isTemplateDraft
-      ? 'Structure verified (confirm internal metrics before publish)'
+      ? 'Draft template structure checked (fill in your own verified figures before deploying)'
       : 'Zero dummy placeholders verified',
   ];
 

@@ -446,7 +446,11 @@ function buildVerificationEvidence({
   if (parsedArtifacts.validated_json_ld_objects.length > 0) {
     pushCheck(`${parsedArtifacts.validated_json_ld_objects.length} Schema.org JSON-LD block(s) validated`);
   }
-  pushCheck('Zero dummy placeholders verified');
+  if (!isTemplateDraft) {
+    pushCheck('Zero dummy placeholders verified');
+  } else {
+    pushCheck('Draft template structure checked (replace placeholders before deploying)');
+  }
   pushCheck('No-Fault AI Web Builder package ready');
 
   const es = parameter?.engine_scores || {};
@@ -468,7 +472,7 @@ function buildVerificationEvidence({
     crawl_fallback_source: report?.crawl_fallback_source || report?.meta?.crawl_fallback_source || null,
     code_syntax_verified: parsedArtifacts.syntax_verified,
     json_ld_blocks_validated: parsedArtifacts.validated_json_ld_objects.length,
-    zero_dummy_placeholders_verified: true,
+    zero_dummy_placeholders_verified: !isTemplateDraft,
     canonical_domain_grounded: Boolean(solution?.verification?.domain_grounded ?? true),
     verification_checks_passed: mergedChecks,
     models_evaluated: modelsEvaluated,
@@ -615,7 +619,7 @@ export function buildAiWebBuilderSpec({
     parameter?.is_template_draft ||
     parameter?.solution?.is_template_draft ||
     paramId === 'information_gain' ||
-    /\[Insert your verified|DRAFT TEMPLATE:/i.test(primaryCodePayload)
+    /\[Insert your verified|\[ADD YOUR|\[ADD OFFICIAL|\[ADD SOURCE|DRAFT TEMPLATE:/i.test(primaryCodePayload)
   );
 
   const verifiedFacts = extractVerifiedGroundTruthFacts({

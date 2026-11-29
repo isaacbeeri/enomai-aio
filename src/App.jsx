@@ -213,7 +213,7 @@ function AuthenticatedLayout({ children }) {
             <div className="flex flex-col min-w-0">
               <span className="text-xs text-[#524C66] dark:text-slate-300 truncate">{user?.email}</span>
               <span className="text-[11px] font-bold text-[#7C3AED] dark:text-emerald-400">
-                {isAdminUser(user) ? 'System Admin (Unlimited)' : user?.is_premium ? 'Premium Mode' : `${user?.tokens_remaining ?? 5} tokens left`}
+                {isAdminUser(user) ? 'System Admin (Unlimited)' : user?.is_premium ? 'Premium Mode' : (user?.tokens_remaining != null ? `${user.tokens_remaining} tokens left` : 'Loading credits...')}
               </span>
             </div>
           </div>

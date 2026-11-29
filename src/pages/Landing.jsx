@@ -1230,7 +1230,7 @@ export default function Landing() {
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-5">
                       <div>
                         <span className="text-[11px] font-bold uppercase tracking-wider text-[#7C3AED]">
-                          Real-Time Brand GEO Benchmark
+                          Brand GEO Readiness Benchmark
                         </span>
                         <h3 className="text-base font-extrabold text-[#141026]">
                           Live Audited Visibility Across Five Core AI Traits
@@ -1615,7 +1615,7 @@ export default function Landing() {
                         OpenAI ChatGPT, Google Gemini, Anthropic Claude, Microsoft Copilot, Perplexity AI &amp; 10 Google Technical Signals
                       </td>
                       <td className="px-4 py-3.5">
-                        Real-time 5-trait GEO baseline, Google PSI fallback recovery, and 0-token WAF protection
+                        5-trait GEO readiness baseline, Google PSI fallback recovery, and 0-token WAF protection
                       </td>
                     </tr>
                     <tr className="hover:bg-[#FAF8FF] transition-colors">
@@ -1691,7 +1691,7 @@ export default function Landing() {
                 </thead>
                 <tbody className="divide-y divide-[#EFEAF8]">
                   {[
-                    ['Real-time AI Query Monitoring', true, true, false],
+                    ['Multi-Model AI Prompt Probes', true, true, false],
                     ['Multi-LLM Coverage (Gemini, ChatGPT, Claude, Copilot Benchmark)', true, false, true],
                     ['Brand Share of Voice (SOV) Analytics', true, true, true],
                     ['Sentiment & Hallucination Analysis', true, false, false],

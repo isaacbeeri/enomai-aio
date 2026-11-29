@@ -295,9 +295,17 @@ const ABSENCE_PATTERNS = [
   /לא נמצא מידע/i,
   /אין אזכור/i,
   /לא צוין באתר/i,
+  /אינ[הו]\s+(?:מפרסמ|מפרט|מציינ|מציג)/i,
+  /לא\s+(?:מפרסמ|מפרט|מציינ|מציג|נמצא(?:ו)?\s+בדפים\s+שנסרקו|מופיע\s+באתר)/i,
+  /אין\s+מידע\s+על\s+מחיר/i,
   /no (?:available )?information (?:is )?(?:available|found|provided|indicates)/i,
   /not mentioned on (?:the )?(?:website|site)/i,
   /could not find information/i,
+  /\b(?:does not|doesn't|do not|don't)\s+(?:list|publish|disclose|display|provide|specify|state|mention|show|offer)\b/i,
+  /\bnot (?:listed|published|disclosed|specified|found|confirmed|available) (?:on|in) (?:the |its )?(?:site|website|crawled pages|pages crawled|public pages)\b/i,
+  /\bnot found in (?:the )?crawled pages\b/i,
+  /\bno exact pricing\b/i,
+  /\bpricing (?:is )?not (?:listed|published|available|disclosed)\b/i,
 ];
 
 export function detectAbsenceClaim(answer) {
@@ -741,6 +749,14 @@ export function classifyQaItem(qa, index = 0) {
       message: `Declared "${qa?.language || 'unknown'}" but content failed script check (${!qLang.ok ? `Q: ${qLang.reason}` : `A: ${aLang.reason}`})`,
     });
   }
+  if (groundingStatus === 'not_found_in_crawl') {
+    issues.push({
+      code: 'NOT_FOUND_IN_CRAWL',
+      severity: 'reject',
+      owner: 'Content',
+      message: 'Not found in crawled pages — verify the live target page (e.g. /pricing or /docs) before publishing or exporting to FAQ schema',
+    });
+  }
   if (sourceSupport !== 'grounded') {
     issues.push({
       code: 'UNGROUNDED_DRAFT',
@@ -760,9 +776,9 @@ export function classifyQaItem(qa, index = 0) {
   if (absence.isAbsenceClaim) {
     issues.push({
       code: 'ABSENCE_CLAIM',
-      severity: 'edit',
+      severity: 'reject',
       owner: 'Content',
-      message: `Contains crawl-absence claim ("${absence.phrase}") — route to Content Gaps instead of public FAQ`,
+      message: `Contains crawl-absence claim ("${absence.phrase}") — verify live page instead of publishing to public FAQ schema`,
     });
   }
   if (!entityCheck.ok) {
