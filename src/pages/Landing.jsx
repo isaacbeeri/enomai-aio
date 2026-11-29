@@ -22,7 +22,11 @@ import {
   Menu,
   AlertTriangle,
   Search,
-  BarChart3
+  BarChart3,
+  FileCode,
+  Download,
+  CheckCircle2,
+  Zap
 } from 'lucide-react';
 
 const GoogleIcon = () => (
@@ -634,6 +638,7 @@ export default function Landing() {
           <nav aria-label="Landing Navigation" className="hidden lg:flex items-center gap-7 text-sm font-medium text-[#524C66]">
             <a href="#live-audit" className="hover:text-[#7C3AED] transition-colors">Live Audit</a>
             <a href="#platform-preview" className="hover:text-[#7C3AED] transition-colors">Platform</a>
+            <a href="#web-builder-files" className="hover:text-[#7C3AED] transition-colors">Web Builder Files</a>
             <a href="#capabilities" className="hover:text-[#7C3AED] transition-colors">Capabilities</a>
             <a href="#compare" className="hover:text-[#7C3AED] transition-colors">Compare</a>
             <Link to="/research/state-of-geo-2024" className="hover:text-[#7C3AED] transition-colors">Research</Link>
@@ -673,6 +678,7 @@ export default function Landing() {
             <div className="flex flex-col space-y-2 text-sm font-medium text-[#524C66]">
               <a href="#live-audit" onClick={() => setMobileMenuOpen(false)} className="py-1.5 hover:text-[#7C3AED]">Live Audit</a>
               <a href="#platform-preview" onClick={() => setMobileMenuOpen(false)} className="py-1.5 hover:text-[#7C3AED]">Platform</a>
+              <a href="#web-builder-files" onClick={() => setMobileMenuOpen(false)} className="py-1.5 hover:text-[#7C3AED]">Web Builder Files</a>
               <a href="#capabilities" onClick={() => setMobileMenuOpen(false)} className="py-1.5 hover:text-[#7C3AED]">Capabilities</a>
               <a href="#compare" onClick={() => setMobileMenuOpen(false)} className="py-1.5 hover:text-[#7C3AED]">Compare</a>
               <Link to="/research/state-of-geo-2024" onClick={() => setMobileMenuOpen(false)} className="py-1.5 hover:text-[#7C3AED]">Research</Link>
@@ -710,8 +716,8 @@ export default function Landing() {
                 Multi-Model GEO Audits
               </span>
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#EAE2F8] bg-[#FAF8FF] text-xs font-semibold text-[#4C3F6B]">
-                <BarChart3 className="w-3.5 h-3.5 text-[#9333EA]" />
-                AI Citation &amp; SOV Tracking
+                <FileCode className="w-3.5 h-3.5 text-[#9333EA]" />
+                Auto Web Builder Files
               </span>
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#EAE2F8] bg-[#FAF8FF] text-xs font-semibold text-[#4C3F6B]">
                 <BrainCircuit className="w-3.5 h-3.5 text-[#B55FA8]" />
@@ -734,7 +740,7 @@ export default function Landing() {
 
             {/* Direct Answer Subtitle (Preserved AIO class) */}
             <p className="aio-direct-answer text-base sm:text-lg text-[#524C66] max-w-2xl mx-auto leading-relaxed font-normal">
-              <strong className="font-semibold text-[#141026]">Enomai AIO is</strong> the Generative Engine Optimization (GEO) platform that measures and improves how your brand is cited on ChatGPT, Google AI Overviews, Gemini, Claude, Perplexity, and Copilot across five verified visibility traits.
+              <strong className="font-semibold text-[#141026]">Enomai AIO is</strong> the Generative Engine Optimization (GEO) platform that audits how your brand is understood across Google Gemini, OpenAI, and Anthropic Claude alongside live HTML &amp; schema signals—and automatically prepares ready-to-send implementation files for your AI web builder or web developer.
             </p>
 
             {/* Primary Dual CTAs */}
@@ -761,11 +767,11 @@ export default function Landing() {
             <div className="pt-3 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs font-medium text-[#6E6585]">
               <span className="inline-flex items-center gap-1.5">
                 <ShieldCheck className="w-3.5 h-3.5 text-[#7C3AED]" />
-                Multi-Model Consensus
+                Multi-Model &amp; Static DOM Grounded
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <Globe className="w-3.5 h-3.5 text-[#9333EA]" />
-                Live HTML &amp; Wikidata Grounded
+                <FileCode className="w-3.5 h-3.5 text-[#9333EA]" />
+                Auto-Prepared Web Builder JSON &amp; /llms.txt
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <Shield className="w-3.5 h-3.5 text-[#B55FA8]" />
@@ -1100,10 +1106,10 @@ export default function Landing() {
                       <div className="text-center sm:text-left">
                         <h4 className="text-sm font-bold text-[#141026] flex items-center justify-center sm:justify-start gap-1.5">
                           <Sparkles className="w-4 h-4 text-[#7C3AED]" />
-                          <span>Unlock Full Multi-Model Telemetry &amp; Vector Playbooks</span>
+                          <span>Unlock Full Audits &amp; Automatic Web Builder Implementation Files</span>
                         </h4>
                         <p className="text-xs text-[#524C66] mt-0.5">
-                          Get your Evidence JSON, llms.txt, Fact-Checked Q&amp;As, and Executive Brief PDF with a free account.
+                          Download ready-to-send AI Web Builder JSON packages, Evidence JSON, /llms.txt, Fact-Checked Q&amp;As, and 10-page Executive Brief PDFs with a free account.
                         </p>
                       </div>
                       <button
@@ -1300,17 +1306,17 @@ export default function Landing() {
                       {
                         icon: Compass,
                         title: '5-Trait GEO Audits',
-                        desc: 'Score technical crawlability, extractable passages, schema entities, authority, and citations.'
+                        desc: 'Combine model-memory probes with live HTML/schema signals and Google PSI fallback recovery.'
+                      },
+                      {
+                        icon: FileCode,
+                        title: 'Auto Web Builder Files',
+                        desc: 'Download No-Fault JSON implementation files with code, Schema.org JSON-LD, and agent guardrails ready to send to Lovable, Cursor, Bolt, v0, Replit, or your developer.'
                       },
                       {
                         icon: BrainCircuit,
-                        title: 'Fact-Checked Q&A Schema',
-                        desc: 'Generate bilingual FAQPage JSON-LD pairs verified directly against retrieved site passages.'
-                      },
-                      {
-                        icon: Layers,
-                        title: 'Executive PDFs & llms.txt',
-                        desc: 'Download CMO Briefs, Technical Playbooks, Evidence Trails, and ready-to-publish llms.txt.'
+                        title: 'Fact-Checked Q&A & Executive PDFs',
+                        desc: 'Generate 9-language verified FAQPage JSON-LD, /llms.txt, Evidence JSON, and 10-page Executive Brief PDFs.'
                       }
                     ].map((card, i) => {
                       const IconComp = card.icon;
@@ -1442,20 +1448,166 @@ export default function Landing() {
           </div>
         </section>
 
-        {/* 4. What is Enomai AIO & Core Capabilities Matrix */}
-        <section id="capabilities" className="w-full bg-white py-14 sm:py-16 px-4 sm:px-6">
+        {/* 4. Automatic AI Web Builder Implementation Files Showcase */}
+        <section id="web-builder-files" className="w-full bg-white py-14 sm:py-16 px-4 sm:px-6">
+          <div className="max-w-5xl mx-auto space-y-8">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+              <div className="space-y-2 text-center md:text-left max-w-3xl">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#7C3AED]">
+                  From Audit to Live Site — Zero Manual Translation
+                </span>
+                <h2 className="text-2xl sm:text-3xl font-extrabold text-[#141026] tracking-tight">
+                  Automatic Implementation Files Ready for Your Web Builder
+                </h2>
+                <p className="text-xs sm:text-sm text-[#524C66] leading-relaxed">
+                  Don&apos;t stop at vague recommendations. Enomai automatically builds structured, syntax-checked <strong className="text-[#141026]">No-Fault AI Web Builder implementation files</strong> (<code className="font-mono text-[#6D28D9]">*_ai_web_builder_*.json</code> and <code className="font-mono text-[#6D28D9]">*_ai_web_builder_qa_*.json</code>), plus <code className="font-mono text-[#6D28D9]">/llms.txt</code> and Evidence JSON, that you can drop straight into <strong className="text-[#141026]">Lovable, Cursor, Bolt, v0, Replit, Windsurf, or Claude Code</strong>—or send directly to your web developer.
+                </p>
+              </div>
+              <Link
+                to="/help#section-web-builder"
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold text-[#6D28D9] bg-[#FAF8FF] hover:bg-[#F4ECFD] border border-[#E9DDFB] rounded-xl transition-colors shrink-0 self-center md:self-auto"
+              >
+                <FileCode className="w-3.5 h-3.5" />
+                <span>Read Handoff Guide</span>
+              </Link>
+            </div>
+
+            {/* 3-Step Visual Flow */}
+            <div className="grid md:grid-cols-3 gap-4">
+              {[
+                {
+                  step: '01',
+                  icon: Compass,
+                  title: 'Run an Audit or Q&A Batch',
+                  desc: 'Enomai inspects live HTML, existing schemas, and key subpages (/pricing, /faq, /docs), runs model-memory probes, and checks H1/schema structure.'
+                },
+                {
+                  step: '02',
+                  icon: Download,
+                  title: 'Download Your Implementation File',
+                  desc: 'Click Ready for AI Web Builder on any action item—or use the AI Web Builder Export Hub in Q&A Workspace—to download a validated No-Fault JSON file.'
+                },
+                {
+                  step: '03',
+                  icon: Zap,
+                  title: 'Send Directly to Your Web Builder',
+                  desc: 'Upload or paste the file into Lovable, Cursor, Bolt, v0, Replit, or your web developer. Embedded rules guide exact edits without breaking existing schemas.'
+                }
+              ].map((item) => {
+                const StepIcon = item.icon;
+                return (
+                  <div key={item.step} className="p-5 rounded-2xl bg-[#FAF8FF] border border-[#E9DDFB] space-y-2.5 text-left">
+                    <div className="flex items-center justify-between">
+                      <div className="w-9 h-9 rounded-xl bg-[#F4ECFD] flex items-center justify-center text-[#7C3AED]">
+                        <StepIcon className="w-4 h-4" />
+                      </div>
+                      <span className="text-xs font-black tracking-widest text-[#8B5CF6]">STEP {item.step}</span>
+                    </div>
+                    <h3 className="text-sm font-extrabold text-[#141026]">{item.title}</h3>
+                    <p className="text-xs text-[#524C66] leading-relaxed">{item.desc}</p>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* 4 Guardrail Cards + Compact JSON Preview */}
+            <div className="grid lg:grid-cols-12 gap-6 items-stretch">
+              <div className="lg:col-span-7 grid sm:grid-cols-2 gap-4">
+                {[
+                  {
+                    icon: FileCode,
+                    title: 'Built-in Agent Prompt & Exact Code',
+                    desc: 'Includes quick_paste_agent_prompt, readable HTML blocks, validated Schema.org JSON-LD (Organization, FAQPage), and optional /llms.txt sections.'
+                  },
+                  {
+                    icon: CheckCircle2,
+                    title: 'Non-Destructive Merge & Visible Parity',
+                    desc: 'Flags existing <head> schemas and SPA hydration so your builder merges into existing mainEntity arrays and pairs every JSON-LD FAQ with visible page HTML.'
+                  },
+                  {
+                    icon: ShieldCheck,
+                    title: '"If-in-Doubt" Guardrail & Draft Templates',
+                    desc: 'Packs an if_in_doubt_user_confirmation_protocol and explicit [ADD YOUR ...] templates for first-party KPIs so agents ask you before publishing unverified metrics.'
+                  },
+                  {
+                    icon: Globe,
+                    title: '9-Language RTL/LTR & Exclusion Audit',
+                    desc: 'Separates localized Q&A bundles with exact lang and dir="rtl|ltr" attributes and lists unverified or flagged items in excluded_items_audit so they are never published.'
+                  }
+                ].map((card, idx) => {
+                  const CardIcon = card.icon;
+                  return (
+                    <div key={idx} className="p-4 rounded-2xl bg-white border border-[#EFEAF8] shadow-sm space-y-2 text-left">
+                      <div className="flex items-center gap-2 text-[#7C3AED]">
+                        <CardIcon className="w-4 h-4 shrink-0" />
+                        <h3 className="text-xs sm:text-sm font-extrabold text-[#141026]">{card.title}</h3>
+                      </div>
+                      <p className="text-xs text-[#524C66] leading-relaxed">{card.desc}</p>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="lg:col-span-5 rounded-2xl bg-[#141026] border border-[#2A2246] p-5 text-left flex flex-col justify-between shadow-lg">
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-mono text-purple-300">enomai_ai_web_builder_task.json</span>
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold uppercase tracking-wider">
+                      Syntax Verified
+                    </span>
+                  </div>
+                  <pre className="text-[11px] leading-relaxed font-mono text-slate-200 bg-black/30 rounded-xl p-3.5 overflow-x-auto border border-white/10">
+{`{
+  "specification_type": "ENOMAI_NO_FAULT_AI_WEB_BUILDER_TASK",
+  "quick_paste_agent_prompt": "Preserve existing schemas...",
+  "verified_ground_truth_facts": { "canonical_url": "..." },
+  "remediation_execution_plan": {
+    "target_injection_locations": ["HTML <head>", "<body>"],
+    "verified_code_payload": "<script type=\\"application/ld+json\\">..."
+  },
+  "if_in_doubt_user_confirmation_protocol": {
+    "policy": "PROMPT_USER_BEFORE_PUBLISHING"
+  },
+  "post_implementation_verification_checklist": ["..."]
+}`}
+                  </pre>
+                </div>
+                <div className="pt-4 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={scrollToLiveAudit}
+                    className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    Try Instant Audit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openAuthModal('register')}
+                    className="px-3.5 py-2 rounded-xl bg-[#7C3AED] hover:bg-[#6D28D9] text-white text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <span>Start Free Account (+5 Credits)</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 5. What is Enomai AIO & Core Capabilities Matrix */}
+        <section id="capabilities" className="w-full bg-[#FAF8FF] border-y border-[#EFEAF8] py-14 sm:py-16 px-4 sm:px-6">
           <div className="max-w-5xl mx-auto space-y-8">
             {/* Direct Extraction & Definition Block */}
             <div
               id="enomai-aio-definition-block"
-              className="p-6 sm:p-7 rounded-2xl bg-[#FAF8FF] border border-[#E9DDFB] space-y-2.5 text-left"
+              className="p-6 sm:p-7 rounded-2xl bg-white border border-[#E9DDFB] space-y-2.5 text-left shadow-sm"
             >
               <div className="flex items-center gap-2 text-[#7C3AED] font-bold text-xs tracking-wider uppercase">
                 <Sparkles className="w-4 h-4" />
                 <span>Generative Engine Optimization (GEO) Authority</span>
               </div>
               <p className="text-sm sm:text-base leading-relaxed text-[#524C66]">
-                <strong className="text-[#141026] font-bold">Enomai AIO</strong> is a Generative Engine Optimization (GEO) platform. It audits brand visibility, sentiment, and citation accuracy across AI search engines including ChatGPT, Google AI Overviews, Gemini, Claude, Perplexity, and Microsoft Copilot. By combining 5-trait GEO audits, 9-language fact-checked Q&amp;A generation with live Google Search (Serper) + Gemini probes, and Knowledge Graph grounding, Enomai helps businesses increase citation likelihood and AI Share of Voice.
+                <strong className="text-[#141026] font-bold">Enomai AIO</strong> is a Generative Engine Optimization (GEO) platform. It audits brand visibility, entity clarity, and hallucination risk by pairing multi-model probes (Google Gemini, OpenAI, and Anthropic Claude) with static HTML, 10 Google technical signals, and intent-aware subpage crawling (<code className="font-mono text-[#6D28D9]">/pricing</code>, <code className="font-mono text-[#6D28D9]">/faq</code>, <code className="font-mono text-[#6D28D9]">/docs</code>). From verified 9-language Q&amp;As to Knowledge Graph grounding, Enomai turns diagnostics directly into <strong className="text-[#141026]">No-Fault AI Web Builder implementation files</strong>, <code className="font-mono text-[#6D28D9]">/llms.txt</code>, Evidence JSON, and 10-page Executive Brief PDFs.
               </p>
             </div>
 
@@ -1467,20 +1619,20 @@ export default function Landing() {
                     Enomai AIO Core Capabilities
                   </h2>
                   <p className="text-xs sm:text-sm text-[#524C66] mt-1">
-                    Structured overview of tracked AI engines, verification signals, and brand outcomes.
+                    Structured overview of evaluated AI engines, verification signals, and deployable exports.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2">
                   <Link
                     to="/help"
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#6D28D9] bg-[#FAF8FF] hover:bg-[#F4ECFD] border border-[#E9DDFB] rounded-xl transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#6D28D9] bg-white hover:bg-[#F4ECFD] border border-[#E9DDFB] rounded-xl transition-colors"
                   >
                     <BookOpen className="w-3.5 h-3.5" />
                     <span>GEO Docs</span>
                   </Link>
                   <Link
                     to="/research/state-of-geo-2024"
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#6D28D9] bg-[#FAF8FF] hover:bg-[#F4ECFD] border border-[#E9DDFB] rounded-xl transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#6D28D9] bg-white hover:bg-[#F4ECFD] border border-[#E9DDFB] rounded-xl transition-colors"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
                     <span>State of GEO Research</span>
@@ -1496,53 +1648,53 @@ export default function Landing() {
                   <thead>
                     <tr className="bg-[#F7F3FE] border-b border-[#EFEAF8] text-[#141026]">
                       <th scope="col" className="px-4 py-3.5 font-bold">GEO Capability</th>
-                      <th scope="col" className="px-4 py-3.5 font-bold">Tracked AI Engines &amp; Signals</th>
-                      <th scope="col" className="px-4 py-3.5 font-bold">Primary Brand Outcome</th>
+                      <th scope="col" className="px-4 py-3.5 font-bold">Evaluated Engines &amp; Verification Signals</th>
+                      <th scope="col" className="px-4 py-3.5 font-bold">Deployable Outcome</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#EFEAF8]">
                     <tr className="hover:bg-[#FAF8FF] transition-colors">
                       <td className="px-4 py-3.5 font-bold text-[#141026]">
-                        Multi-Model AI Verification Audits
+                        Multi-Model GEO Journey Audits
                       </td>
                       <td className="px-4 py-3.5">
-                        OpenAI ChatGPT, Google Gemini, Anthropic Claude, Microsoft Copilot, Perplexity AI &amp; 10 Google Technical Signals
+                        Google Gemini, OpenAI &amp; Anthropic Claude model-memory probes plus static HTML, H1-count branching &amp; 10 Google technical signals
                       </td>
                       <td className="px-4 py-3.5">
-                        5-trait GEO readiness baseline, Google PSI fallback recovery, and 0-token WAF protection
+                        5-trait GEO readiness baseline, Google PSI fallback recovery, transparent &quot;Not Tested&quot; disclosures, and 0-token WAF protection
                       </td>
                     </tr>
                     <tr className="hover:bg-[#FAF8FF] transition-colors">
                       <td className="px-4 py-3.5 font-bold text-[#141026]">
-                        Fact-Checked Q&amp;A &amp; Brand/Legal Gates
+                        Automatic AI Web Builder Implementation Files
                       </td>
                       <td className="px-4 py-3.5">
-                        9-language semantic Q&amp;As, live Google Search (Serper) + Gemini 4-metric probes &amp; 3-way collision alerts
+                        No-Fault JSON specs with quick_paste_agent_prompt, syntax-checked HTML + Schema.org JSON-LD, Draft Templates &amp; human confirmation protocol
                       </td>
                       <td className="px-4 py-3.5">
-                        Gated Schema.org FAQPage JSON-LD, duplicate-intent filtering, and AI Answer Readiness PDFs
+                        One-click files ready to send directly to Lovable, Cursor, Bolt, v0, Replit, or your web developer with non-destructive merge rules
                       </td>
                     </tr>
                     <tr className="hover:bg-[#FAF8FF] transition-colors">
                       <td className="px-4 py-3.5 font-bold text-[#141026]">
-                        AI Share of Voice (SOV) Tracking
+                        Fact-Checked 9-Language Q&amp;A &amp; Legal Gates
                       </td>
                       <td className="px-4 py-3.5">
-                        Brand mention frequency, sentiment polarity, and competitive comparison scores
+                        Intent-aware /pricing, /faq &amp; /docs crawling, RTL/LTR localization, absence-claim &amp; not_found_in_crawl gating, and duplicate-intent filtering
                       </td>
                       <td className="px-4 py-3.5">
-                        Data-driven content adjustments that increase recommendation rate in AI answers
+                        Publish-ready Schema.org FAQPage JSON-LD paired with visible HTML, AI Web Builder Q&amp;A JSON Hub, and AI Answer Readiness PDFs
                       </td>
                     </tr>
                     <tr className="hover:bg-[#FAF8FF] transition-colors">
                       <td className="px-4 py-3.5 font-bold text-[#141026]">
-                        Knowledge Graph, llms.txt &amp; Evidence Trails
+                        Knowledge Graph, /llms.txt &amp; Executive Briefs
                       </td>
                       <td className="px-4 py-3.5">
-                        Schema.org JSON-LD validation, Wikidata QID grounding, verified action-item fixes &amp; llms.txt
+                        Schema.org JSON-LD validation, Wikidata QID grounding, verified Evidence JSON trails &amp; crawler-ready /llms.txt generation
                       </td>
                       <td className="px-4 py-3.5">
-                        Enhanced RAG extractability, Evidence JSON exports, and 3-page Executive Brief PDFs
+                        10-page Executive Brief PDFs with score math &amp; provenance hashes, Technical Playbooks, and saved audit history ledger
                       </td>
                     </tr>
                   </tbody>
@@ -1552,8 +1704,8 @@ export default function Landing() {
           </div>
         </section>
 
-        {/* 5. Compare GEO Platforms */}
-        <section id="compare" className="w-full bg-[#FAF8FF] border-t border-[#EFEAF8] py-14 sm:py-16 px-4 sm:px-6">
+        {/* 6. Compare GEO Platforms */}
+        <section id="compare" className="w-full bg-white py-14 sm:py-16 px-4 sm:px-6">
           <div id="enomai-aio-geo-comparison-table" className="max-w-5xl mx-auto space-y-5">
             <div className="text-center sm:text-left">
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#9333EA]">
@@ -1585,15 +1737,15 @@ export default function Landing() {
                 </thead>
                 <tbody className="divide-y divide-[#EFEAF8]">
                   {[
-                    ['Multi-Model AI Prompt Probes', true, true, false],
-                    ['Multi-LLM Coverage (Gemini, ChatGPT, Claude, Copilot Benchmark)', true, false, true],
-                    ['Brand Share of Voice (SOV) Analytics', true, true, true],
-                    ['Sentiment & Hallucination Analysis', true, false, false],
-                    ['Fact-Checked 9-Language Q&A & FAQPage Schema', true, false, false],
+                    ['Automatic AI Web Builder Implementation Files (No-Fault JSON + HTML)', true, false, false],
+                    ['Multi-Model AI Probes (Gemini, OpenAI, Claude) + Static DOM Signals', true, false, false],
+                    ['Fact-Checked 9-Language Q&A with RTL/LTR & Absence-Claim Gating', true, false, false],
+                    ['Intent-Aware Subpage Crawling (/pricing, /faq, /docs) & PSI Fallback', true, true, false],
+                    ['Hallucination Defense & Honest Draft Templates for First-Party KPIs', true, false, false],
                     ['0-Token WAF Protection & /llms.txt Grounding', true, false, false],
-                    ['Citation Source Verification', true, false, true],
-                    ['Actionable Content, Code Remedies & Executive PDFs', true, true, false],
-                    ['Competitive Benchmarking', true, false, true],
+                    ['Non-Destructive Schema Merge & Visible-Content Parity Rules', true, false, false],
+                    ['10-Page Executive Brief PDFs & Verifiable Evidence JSON', true, true, false],
+                    ['Brand Entity & Knowledge Graph Grounding (Wikidata QID)', true, true, false],
                   ].map(([feature, enomaiHas, seoHas, prHas], rIdx) => (
                     <tr key={rIdx} className="hover:bg-[#FAF8FF]/70 transition-colors">
                       <td className="p-3.5 font-medium text-[#141026]">{feature}</td>
@@ -1616,10 +1768,10 @@ export default function Landing() {
             <div className="mt-8 rounded-2xl bg-gradient-to-r from-[#6D28D9] via-[#8B47C7] to-[#B868A6] p-6 sm:p-8 text-white flex flex-col md:flex-row items-center justify-between gap-6 shadow-lg shadow-[#7C3AED]/15">
               <div className="text-center md:text-left space-y-1.5">
                 <h3 className="text-xl sm:text-2xl font-extrabold tracking-tight">
-                  Ready to measure your brand’s AI Share of Voice?
+                  Ready to audit AI visibility and ship straight to your web builder?
                 </h3>
                 <p className="text-xs sm:text-sm text-white/85 max-w-xl">
-                  Start with 5 free starter credits (+1 monthly token), 0-token WAF protection, full multi-model scorecards, and vector PDF Executive Briefs.
+                  Start with 5 free starter credits (+1 monthly token), 0-token WAF protection, 10-page Executive Brief PDFs, and automatic No-Fault JSON implementation files.
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-3 shrink-0">
@@ -1716,7 +1868,7 @@ export default function Landing() {
               <li><Link to="/" className="hover:text-[#7C3AED] transition-colors">Enomai AIO — Official Homepage &amp; Core Platform</Link></li>
               <li><Link to="/journey" className="hover:text-[#7C3AED] transition-colors">Multi-Model AI Visibility &amp; GEO Journey Audit</Link></li>
               <li><Link to="/qa" className="hover:text-[#7C3AED] transition-colors">Verified AI Citation Q&amp;A &amp; FAQ Schema Generator</Link></li>
-              <li><Link to="/competitive" className="hover:text-[#7C3AED] transition-colors">AI Share of Voice &amp; Competitive Citation Tracker</Link></li>
+              <li><Link to="/pricing" className="hover:text-[#7C3AED] transition-colors">Enomai AIO Pricing &amp; Free Starter Credits</Link></li>
               <li><Link to="/help" className="hover:text-[#7C3AED] transition-colors">GEO Implementation Guide &amp; Documentation Center</Link></li>
               <li><Link to="/research/state-of-geo-2024" className="hover:text-[#7C3AED] transition-colors">State of GEO Research &amp; AI Citation Report</Link></li>
               <li><Link to="/blog" className="hover:text-[#7C3AED] transition-colors">GEO Knowledge Hub &amp; Articles</Link></li>
