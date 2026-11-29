@@ -1180,10 +1180,10 @@ export default function HelpPage() {
 
               <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/5 space-y-2">
                 <h4 className="font-bold text-slate-900 dark:text-white text-sm flex items-center gap-2">
-                  <KeyRound className="w-4 h-4 text-amber-500" /> Mandatory TOTP MFA &amp; SSO
+                  <KeyRound className="w-4 h-4 text-amber-500" /> Mandatory TOTP MFA &amp; Account Security
                 </h4>
                 <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Sign in with Google SSO, Microsoft SSO, or username/email and password. TOTP Two-Factor Authentication (via Google or Microsoft Authenticator QR code) is optional for your first 24 hours and mandatory thereafter.
+                  Sign in with your username/email and password. Optional TOTP Two-Factor Authentication (via Google or Microsoft Authenticator QR code) is available for your first 24 hours and required thereafter.
                 </p>
               </div>
 
