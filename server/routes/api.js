@@ -42,7 +42,11 @@ import { generateValidatedSocialDraft } from '../services/multiModelDraftService
 import { cleanApiKey, createOpenAIClient, formatAiError } from '../services/aiClients.js';
 
 const router = express.Router();
-const JWT_SECRET = process.env.JWT_SECRET || 'geo-optiqa-secret-key-1337';
+const JWT_SECRET = process.env.JWT_SECRET || (
+  process.env.NODE_ENV === 'production'
+    ? (() => { throw new Error('FATAL: JWT_SECRET environment variable must be set in production.'); })()
+    : crypto.randomBytes(32).toString('hex')
+);
 
 const SAFE_ENGINE_UNAVAILABLE_MESSAGE = 'Engine unavailable this run';
 
