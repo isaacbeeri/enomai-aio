@@ -1,5 +1,7 @@
 import express from 'express';
 import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
+import net from 'node:net';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { GoogleGenerativeAI } from '@google/generative-ai';
@@ -22,7 +24,7 @@ import { fetchSearchSnippet, fetchWikipediaSummary, simulateEngineSearch } from 
 import { logUserAction } from '../services/auditService.js';
 import { generateMfaSecret, verifyTotp, buildOtpAuthUrl } from '../services/mfaService.js';
 
-function buildMfaSetupPayload(userId, email, mfaSecret, username) {
+function buildMfaSetupPayload(userId, email, mfaSecret, username, mfaToken = null) {
   return {
     mfa_required: true,
     mfa_setup_required: true,
@@ -31,6 +33,7 @@ function buildMfaSetupPayload(userId, email, mfaSecret, username) {
     otpauth_url: buildOtpAuthUrl(email, mfaSecret),
     email,
     ...(username ? { username } : {}),
+    ...(mfaToken ? { mfa_token: mfaToken } : {}),
     message: 'Please scan the QR code or enter the secret key in Microsoft Authenticator or Google Authenticator and submit the 6-digit code to continue.'
   };
 }
@@ -42,7 +45,11 @@ import { generateValidatedSocialDraft } from '../services/multiModelDraftService
 import { cleanApiKey, createOpenAIClient, formatAiError } from '../services/aiClients.js';
 
 const router = express.Router();
-const JWT_SECRET = process.env.JWT_SECRET || 'REDACTED_LEGACY_JWT_SECRET';
+const JWT_SECRET = process.env.JWT_SECRET || (
+  process.env.NODE_ENV === 'production'
+    ? (() => { throw new Error('FATAL: JWT_SECRET environment variable must be set in production.'); })()
+    : crypto.randomBytes(32).toString('hex')
+);
 
 const SAFE_ENGINE_UNAVAILABLE_MESSAGE = 'Engine unavailable this run';
 
@@ -134,6 +141,143 @@ function signUserJwt(user) {
     JWT_SECRET,
     { expiresIn: '7d' }
   );
+}
+
+export function signMfaChallengeToken(user, purpose = 'mfa_challenge') {
+  return jwt.sign(
+    { id: user.id, purpose, tv: Number(user.token_version || 0) },
+    JWT_SECRET,
+    { expiresIn: '10m' }
+  );
+}
+
+export function verifyMfaChallengeToken(token, expectedUserId, expectedPurpose, expectedTv = 0) {
+  if (!token || typeof token !== 'string') return null;
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    if (!decoded || decoded.purpose !== expectedPurpose) return null;
+    if (String(decoded.id) !== String(expectedUserId)) return null;
+    if (Number(decoded.tv ?? 0) !== Number(expectedTv ?? 0)) return null;
+    return decoded;
+  } catch {
+    return null;
+  }
+}
+
+export function signSocialOauthState(provider, subType = 'default') {
+  return jwt.sign(
+    { provider, subType, nonce: crypto.randomBytes(12).toString('hex') },
+    JWT_SECRET,
+    { expiresIn: '15m' }
+  );
+}
+
+export function verifySocialOauthState(stateToken, expectedProvider) {
+  if (!stateToken || typeof stateToken !== 'string') return null;
+  try {
+    const decoded = jwt.verify(stateToken, JWT_SECRET);
+    if (!decoded || decoded.provider !== expectedProvider) return null;
+    return decoded;
+  } catch {
+    return null;
+  }
+}
+
+const authRateLimitBuckets = new Map();
+function getClientIp(req) {
+  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return fwd || req.ip || req.socket?.remoteAddress || 'unknown';
+}
+
+function enforceAuthRateLimit(req, res, key, maxAttempts, windowMs = 15 * 60 * 1000) {
+  const now = Date.now();
+  const fullKey = `${key}:${getClientIp(req)}`;
+  const prev = (authRateLimitBuckets.get(fullKey) || []).filter((ts) => now - ts < windowMs);
+  if (prev.length >= maxAttempts) {
+    const retrySec = Math.max(1, Math.ceil((windowMs - (now - prev[0])) / 1000));
+    res.setHeader('Retry-After', String(retrySec));
+    res.status(429).json({ error: `Too many attempts. Please try again in ${retrySec} seconds.` });
+    return false;
+  }
+  prev.push(now);
+  authRateLimitBuckets.set(fullKey, prev);
+  if (authRateLimitBuckets.size > 5000) {
+    for (const [k, list] of authRateLimitBuckets.entries()) {
+      if (!list.some((ts) => now - ts < windowMs)) authRateLimitBuckets.delete(k);
+    }
+  }
+  return true;
+}
+
+export function isPrivateOrReservedIp(rawIp) {
+  const ip = String(rawIp || '').trim().toLowerCase().replace(/^[|]$/g, '').split('%')[0];
+  if (!ip) return true;
+  if (ip.startsWith('::ffff:')) {
+    return isPrivateOrReservedIp(ip.slice(7));
+  }
+  const ipVersion = net.isIP(ip);
+  if (ipVersion === 4) {
+    const parts = ip.split('.').map(Number);
+    if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+    const [a, b] = parts;
+    if (a === 0) return true; // 0.0.0.0/8
+    if (a === 10) return true; // 10.0.0.0/8
+    if (a === 127) return true; // 127.0.0.0/8
+    if (a === 169 && b === 254) return true; // 169.254.0.0/16 link-local & cloud metadata
+    if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
+    if (a === 192 && b === 168) return true; // 192.168.0.0/16
+    if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 CGNAT
+    if (a >= 224) return true; // multicast / reserved
+    return false;
+  }
+  if (ipVersion === 6) {
+    if (ip === '::' || ip === '::1') return true;
+    if (ip.startsWith('fc') || ip.startsWith('fd')) return true; // fc00::/7 ULA
+    if (/^fe[89ab]/i.test(ip)) return true; // fe80::/10 link-local
+    if (ip.startsWith('ff')) return true; // multicast
+    return false;
+  }
+  return true;
+}
+
+export async function assertPublicProxyUrl(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(String(rawUrl || '').trim());
+  } catch {
+    throw Object.assign(new Error('Invalid URL'), { statusCode: 400 });
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw Object.assign(new Error('Only http/https URLs are allowed'), { statusCode: 400 });
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^[|]$/g, '');
+  if (
+    !host ||
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host === 'metadata.google.internal' ||
+    host === 'metadata'
+  ) {
+    throw Object.assign(new Error('Non-public target host blocked'), { statusCode: 403 });
+  }
+  if (net.isIP(host)) {
+    if (isPrivateOrReservedIp(host)) {
+      throw Object.assign(new Error('Private or reserved IP blocked'), { statusCode: 403 });
+    }
+    return parsed;
+  }
+  const resolved = await dns.lookup(host, { all: true });
+  if (!Array.isArray(resolved) || resolved.length === 0) {
+    throw Object.assign(new Error('Could not resolve target host'), { statusCode: 400 });
+  }
+  for (const rec of resolved) {
+    if (isPrivateOrReservedIp(rec.address)) {
+      throw Object.assign(new Error('Target resolved to a private or reserved IP'), { statusCode: 403 });
+    }
+  }
+  return parsed;
 }
 
 // Token Similarity Check helper (Jaccard Similarity)
@@ -393,7 +537,7 @@ router.post('/auth/register', async (req, res) => {
           approval_status: 'approved'
         },
         mfa_recommended: true,
-        mfa_setup: buildMfaSetupPayload(claimedUser.id, cleanEmail, inviteMfaSecret, claimedUser.username)
+        mfa_setup: buildMfaSetupPayload(claimedUser.id, cleanEmail, inviteMfaSecret, claimedUser.username, signMfaChallengeToken(claimedUser, 'mfa_setup'))
       });
     }
 
@@ -430,7 +574,7 @@ router.post('/auth/register', async (req, res) => {
         approval_status: 'approved'
       },
       mfa_recommended: true,
-      mfa_setup: buildMfaSetupPayload(result.lastID, cleanEmail, mfaSecret, cleanUsername)
+      mfa_setup: buildMfaSetupPayload(result.lastID, cleanEmail, mfaSecret, cleanUsername, signMfaChallengeToken(newUser, 'mfa_setup'))
     });
   } catch (err) {
     if (String(err.message || '').toLowerCase().includes('unique')) {
@@ -529,7 +673,7 @@ router.post('/auth/accept-invite', async (req, res) => {
         approval_status: 'approved'
       },
       mfa_recommended: true,
-      mfa_setup: buildMfaSetupPayload(updatedUser.id, cleanEmail, mfaSecret, updatedUser.username)
+      mfa_setup: buildMfaSetupPayload(updatedUser.id, cleanEmail, mfaSecret, updatedUser.username, signMfaChallengeToken(updatedUser, 'mfa_setup'))
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -544,6 +688,7 @@ router.post('/auth/login', async (req, res) => {
   }
 
   const cleanIdentifier = usernameOrEmail.trim().toLowerCase();
+  if (!enforceAuthRateLimit(req, res, `login:${cleanIdentifier}`, 15)) return;
 
   try {
     const user = await dbGet(
@@ -599,7 +744,12 @@ router.post('/auth/login', async (req, res) => {
 
     // Require MFA challenge when enabled; enforce setup after 24h grace period or when admin-enforced
     if (user.mfa_enabled === 1) {
-      return res.json({ mfa_required: true, userId: user.id, email: user.email });
+      return res.json({
+        mfa_required: true,
+        userId: user.id,
+        email: user.email,
+        mfa_token: signMfaChallengeToken(user, 'mfa_challenge')
+      });
     }
     const graceExpired = is24HourGraceExpired(user);
     if (user.mfa_enforced === 1 || graceExpired) {
@@ -608,7 +758,7 @@ router.post('/auth/login', async (req, res) => {
         await dbRun('UPDATE users SET mfa_secret = ?, mfa_enabled = 0, mfa_enforced = 1 WHERE id = ?', [mfaSecret, user.id]);
       }
       return res.json({
-        ...buildMfaSetupPayload(user.id, user.email, mfaSecret, user.username),
+        ...buildMfaSetupPayload(user.id, user.email, mfaSecret, user.username, signMfaChallengeToken(user, 'mfa_setup')),
         mfa_grace_expired: graceExpired
       });
     }
@@ -647,6 +797,7 @@ router.post('/auth/forgot-password', async (req, res) => {
   }
 
   const cleanEmail = email.trim().toLowerCase();
+  if (!enforceAuthRateLimit(req, res, `forgot:${cleanEmail}`, 5)) return;
 
   try {
     const user = await dbGet('SELECT * FROM users WHERE LOWER(email) = ? OR LOWER(username) = ?', [cleanEmail, cleanEmail]);
@@ -689,6 +840,7 @@ router.post('/auth/reset-password', async (req, res) => {
   }
 
   const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!enforceAuthRateLimit(req, res, `reset:${cleanEmail}`, 8)) return;
   const cleanCodeHash = hashResetCode(code);
 
   try {
@@ -713,15 +865,34 @@ router.post('/auth/reset-password', async (req, res) => {
 
 // Auth: Verify and Enable MFA (optional or enforced)
 router.post(['/auth/mfa/verify', '/auth/mfa/setup-verify'], async (req, res) => {
-  const { userId, code } = req.body;
+  const { userId, code, mfa_token } = req.body || {};
   if (!userId || !code) {
     return res.status(400).json({ error: 'userId and verification code are required' });
   }
+  if (!enforceAuthRateLimit(req, res, `mfa-verify:${userId}`, 8)) return;
 
   try {
     const user = await dbGet('SELECT * FROM users WHERE id = ?', [userId]);
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
+    }
+
+    let authorized = Boolean(verifyMfaChallengeToken(mfa_token, user.id, 'mfa_setup', user.token_version));
+    if (!authorized) {
+      const authHeader = req.headers.authorization;
+      if (authHeader && authHeader.startsWith('Bearer ')) {
+        try {
+          const decoded = jwt.verify(authHeader.split(' ')[1], JWT_SECRET);
+          if (decoded && String(decoded.id) === String(user.id) && Number(decoded.tv ?? 0) === Number(user.token_version || 0)) {
+            authorized = true;
+          }
+        } catch {
+          authorized = false;
+        }
+      }
+    }
+    if (!authorized) {
+      return res.status(401).json({ error: 'Invalid or expired MFA setup session. Please sign in again.' });
     }
 
     if (!user.mfa_secret) {
@@ -775,7 +946,7 @@ router.post('/auth/mfa/setup-init', authenticateUser, async (req, res) => {
     if (req.user.mfa_secret !== mfaSecret) {
       await dbRun('UPDATE users SET mfa_secret = ? WHERE id = ?', [mfaSecret, req.user.id]);
     }
-    res.json(buildMfaSetupPayload(req.user.id, req.user.email, mfaSecret, req.user.username));
+    res.json(buildMfaSetupPayload(req.user.id, req.user.email, mfaSecret, req.user.username, signMfaChallengeToken(req.user, 'mfa_setup')));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -797,15 +968,20 @@ router.post('/auth/mfa/disable', authenticateUser, async (req, res) => {
 
 // Auth: Login MFA Challenge Verification
 router.post('/auth/login-mfa', async (req, res) => {
-  const { userId, code } = req.body;
+  const { userId, code, mfa_token } = req.body || {};
   if (!userId || !code) {
     return res.status(400).json({ error: 'userId and verification code are required' });
   }
+  if (!enforceAuthRateLimit(req, res, `mfa-login:${userId}`, 8)) return;
 
   try {
     const user = await dbGet('SELECT * FROM users WHERE id = ?', [userId]);
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
+    }
+
+    if (!verifyMfaChallengeToken(mfa_token, user.id, 'mfa_challenge', user.token_version)) {
+      return res.status(401).json({ error: 'Invalid or expired MFA challenge token. Please sign in again.' });
     }
 
     const isValid = verifyTotp(code, user.mfa_secret);
@@ -855,186 +1031,11 @@ router.post('/auth/login-mfa', async (req, res) => {
   }
 });
 
-// Auth: OAuth Sign In / Register (Google / Microsoft) — immediate registration, optional 2FA
-router.post('/auth/oauth', async (req, res) => {
-  const rawEmail = req.body.email;
-  const oauthProvider = String(req.body.oauth_provider || req.body.provider || '').trim().toLowerCase();
-  const oauthId = String(req.body.oauth_id || req.body.oauthId || '').trim();
-  const password = req.body.password;
-  const agreeTc = req.body.agree_tc === true;
-  if (!rawEmail || !String(rawEmail).trim() || !oauthProvider || !oauthId) {
-    return res.status(400).json({ error: 'Email, oauth_provider, and oauth_id are required' });
-  }
-
-  const cleanOauthEmail = String(rawEmail).trim().toLowerCase();
-  if (!cleanOauthEmail.includes('@')) {
-    return res.status(400).json({ error: 'A valid email address is required' });
-  }
-
-  try {
-    const oauthBlockedDomain = await isEmailDomainBlocked(cleanOauthEmail);
-    if (oauthBlockedDomain && cleanOauthEmail !== 'isaac.beeri@gmail.com') {
-      return res.status(403).json({
-        error: `Access for domain @${oauthBlockedDomain} has been blocked by an administrator.`,
-        approval_status: 'blocked',
-        domain_blocked: oauthBlockedDomain
-      });
-    }
-
-    let user = await dbGet('SELECT * FROM users WHERE LOWER(email) = LOWER(?)', [cleanOauthEmail]);
-    if (user) {
-      const isUnclaimedInvitedUser = !user.password && Number(user.has_agreed_tc || 0) === 0;
-      if (isUnclaimedInvitedUser && (!password || String(password).length < 6 || !agreeTc)) {
-        return res.json({
-          requires_registration_completion: true,
-          email: cleanOauthEmail,
-          oauth_provider: oauthProvider,
-          oauth_id: oauthId
-        });
-      }
-      if (isUnclaimedInvitedUser && password && String(password).length >= 6 && agreeTc) {
-        const hashedOauthInvitePw = await bcrypt.hash(password, 10);
-        const inviteMfaSecret = (user.mfa_secret && user.mfa_secret.length >= 16) ? user.mfa_secret : generateMfaSecret();
-        const usernamePrefix = user.username || await generateUniqueUsername(cleanOauthEmail);
-        await dbRun(
-          `UPDATE users
-           SET username = ?, password = ?, oauth_provider = ?, oauth_id = ?,
-               mfa_secret = ?, mfa_enabled = 0, mfa_enforced = 0, has_agreed_tc = 1,
-               approval_status = 'approved', reset_code_hash = NULL, reset_code_expires = NULL,
-               created_at = CURRENT_TIMESTAMP
-           WHERE id = ?`,
-          [usernamePrefix, hashedOauthInvitePw, oauthProvider, oauthId, inviteMfaSecret, user.id]
-        );
-        const claimedOauthUser = await dbGet('SELECT * FROM users WHERE id = ?', [user.id]);
-        const token = signUserJwt(claimedOauthUser);
-        const isAdmin = checkIsAdmin(claimedOauthUser);
-        await logUserAction(claimedOauthUser.id, cleanOauthEmail, 'INVITE_ACCEPTED', { method: oauthProvider, mfa_enabled: false });
-        return res.json({
-          token,
-          user: {
-            id: claimedOauthUser.id,
-            username: claimedOauthUser.username,
-            email: claimedOauthUser.email,
-            tokens_remaining: isAdmin ? 999999 : (claimedOauthUser.tokens_remaining ?? 5),
-            is_premium: isAdmin ? 1 : (claimedOauthUser.is_premium ?? 0),
-            is_admin: isAdmin ? 1 : (claimedOauthUser.is_admin ?? 0),
-            has_agreed_tc: 1,
-            mfa_enabled: 0,
-            approval_status: 'approved'
-          },
-          mfa_recommended: true,
-          mfa_setup: buildMfaSetupPayload(claimedOauthUser.id, cleanOauthEmail, inviteMfaSecret, claimedOauthUser.username)
-        });
-      }
-      if (user.oauth_provider !== oauthProvider || !user.oauth_id) {
-        await dbRun('UPDATE users SET oauth_provider = ?, oauth_id = ? WHERE id = ?', [oauthProvider, oauthId, user.id]);
-        user.oauth_provider = oauthProvider;
-        user.oauth_id = oauthId;
-      }
-
-      if (!user.username) {
-        const usernamePrefix = await generateUniqueUsername(cleanOauthEmail);
-        await dbRun('UPDATE users SET username = ? WHERE id = ?', [usernamePrefix, user.id]);
-        user.username = usernamePrefix;
-      }
-
-      const approvalStatus = getEffectiveApprovalStatus(user);
-      if (approvalStatus === 'blocked') {
-        return res.status(403).json({
-          error: 'Your account has been blocked by an administrator.',
-          approval_status: 'blocked'
-        });
-      }
-
-      await applyMonthlyTokenGrantIfNeeded(user);
-
-      if (password && String(password).length >= 6 && !user.password) {
-        const hashedOauthPw = await bcrypt.hash(password, 10);
-        await dbRun('UPDATE users SET password = ? WHERE id = ?', [hashedOauthPw, user.id]);
-        user.password = hashedOauthPw;
-      }
-
-      if (user.mfa_enabled === 1) {
-        return res.json({ mfa_required: true, userId: user.id, email: user.email });
-      }
-      const oauthGraceExpired = is24HourGraceExpired(user);
-      if (user.mfa_enforced === 1 || oauthGraceExpired) {
-        const mfaSecret = (user.mfa_secret && user.mfa_secret.length >= 16) ? user.mfa_secret : generateMfaSecret();
-        if (user.mfa_secret !== mfaSecret || user.mfa_enforced !== 1) {
-          await dbRun('UPDATE users SET mfa_secret = ?, mfa_enabled = 0, mfa_enforced = 1 WHERE id = ?', [mfaSecret, user.id]);
-        }
-        return res.json({
-          ...buildMfaSetupPayload(user.id, user.email, mfaSecret, user.username),
-          mfa_grace_expired: oauthGraceExpired
-        });
-      }
-
-      const token = signUserJwt(user);
-      const isAdmin = checkIsAdmin(user);
-      await logUserAction(user.id, user.email, 'LOGIN', { method: oauthProvider, mfa_verified: false });
-
-      return res.json({
-        token,
-        user: {
-          id: user.id,
-          username: user.username,
-          email: user.email,
-          tokens_remaining: isAdmin ? 999999 : (user.tokens_remaining ?? 5),
-          is_premium: isAdmin ? 1 : (user.is_premium ?? 0),
-          is_admin: isAdmin ? 1 : (user.is_admin ?? 0),
-          has_agreed_tc: user.has_agreed_tc,
-          mfa_enabled: 0,
-          approval_status: 'approved'
-        }
-      });
-    } else {
-      if (!password || String(password).length < 6 || !agreeTc) {
-        return res.json({
-          requires_registration_completion: true,
-          email: cleanOauthEmail,
-          oauth_provider: oauthProvider,
-          oauth_id: oauthId
-        });
-      }
-
-      const now = new Date();
-      const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-      const mfaSecret = generateMfaSecret();
-      const usernamePrefix = await generateUniqueUsername(cleanOauthEmail);
-      const hashedPassword = await bcrypt.hash(password, 10);
-
-      const result = await dbRun(
-        `INSERT INTO users (username, email, password, oauth_provider, oauth_id, tokens_remaining, is_premium, tokens_last_reset, mfa_secret, mfa_enabled, mfa_enforced, has_agreed_tc, approval_status, token_version) 
-         VALUES (?, ?, ?, ?, ?, 5, 0, ?, ?, 0, 0, 1, 'approved', 0)`,
-        [usernamePrefix, cleanOauthEmail, hashedPassword, oauthProvider, oauthId, currentMonthStr, mfaSecret]
-      );
-
-      const newUser = await dbGet('SELECT * FROM users WHERE id = ?', [result.lastID]);
-      const token = signUserJwt(newUser);
-      const isAdmin = checkIsAdmin(newUser);
-
-      await logUserAction(result.lastID, cleanOauthEmail, 'REGISTER', { email: cleanOauthEmail, oauth_provider: oauthProvider, mfa_enabled: false, approval_status: 'approved' });
-
-      return res.json({
-        token,
-        user: {
-          id: newUser.id,
-          username: newUser.username,
-          email: newUser.email,
-          tokens_remaining: isAdmin ? 999999 : (newUser.tokens_remaining ?? 5),
-          is_premium: isAdmin ? 1 : (newUser.is_premium ?? 0),
-          is_admin: isAdmin ? 1 : (newUser.is_admin ?? 0),
-          has_agreed_tc: 1,
-          mfa_enabled: 0,
-          approval_status: 'approved'
-        },
-        mfa_recommended: true,
-        mfa_setup: buildMfaSetupPayload(result.lastID, cleanOauthEmail, mfaSecret, usernamePrefix)
-      });
-    }
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
+// Auth: OAuth Sign In disabled until verified server-side Google/Microsoft token exchange is configured
+router.post('/auth/oauth', (req, res) => {
+  return res.status(501).json({
+    error: 'OAuth sign-in is disabled until verified Google/Microsoft OAuth tokens are configured. Please sign in with your email and password.'
+  });
 });
 
 // Auth: Get Profile Context
@@ -5160,27 +5161,29 @@ This reference brief summarizes published academic findings on Generative Engine
 
 // --- LINKEDIN INTEGRATION ROUTES ---
 
-// Redirect to LinkedIn OAuth page
-router.get('/auth/linkedin', (req, res) => {
+// Redirect to LinkedIn OAuth page (Admin only, signed CSRF state)
+router.get('/auth/linkedin', authenticateUser, verifyAdmin, (req, res) => {
   const clientId = process.env.LINKEDIN_CLIENT_ID;
   const redirectUri = process.env.LINKEDIN_REDIRECT_URI;
   const type = req.query.type === 'company' ? 'company' : 'personal';
-  console.log('[LINKEDIN AUTH] Initiating redirect. Type:', type, 'Client ID:', clientId, 'Redirect URI:', redirectUri);
+  console.log('[LINKEDIN AUTH] Initiating redirect. Type:', type);
   
   // Set scopes: personal uses member social + openid for profile info; company page uses organization social
   const scope = type === 'company' 
     ? 'w_member_social,w_organization_social' 
     : 'w_member_social,openid,profile';
     
-  const state = `${type}_${Math.random().toString(36).substring(2, 15)}`;
-  const authUrl = `https://www.linkedin.com/oauth/v2/authorization?response_type=code&client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&state=${state}&scope=${scope}`;
+  const state = signSocialOauthState('linkedin', type);
+  const authUrl = `https://www.linkedin.com/oauth/v2/authorization?response_type=code&client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&state=${encodeURIComponent(state)}&scope=${scope}`;
+  if (req.headers.accept?.includes('application/json') || req.query.mode === 'json') {
+    return res.json({ redirectUrl: authUrl });
+  }
   res.redirect(authUrl);
 });
 
 // OAuth Callback handler
 router.get('/auth/linkedin/callback', async (req, res) => {
   const { code, state, error, error_description } = req.query;
-  console.log('[LINKEDIN CALLBACK] Callback hit. State:', state, 'Error:', error, 'Description:', error_description);
   
   if (error) {
     return res.redirect(`/admin?linkedin_error=${encodeURIComponent(error_description || error)}`);
@@ -5189,7 +5192,11 @@ router.get('/auth/linkedin/callback', async (req, res) => {
     return res.redirect('/admin?linkedin_error=No authorization code provided');
   }
 
-  const type = state && state.startsWith('company_') ? 'company' : 'personal';
+  const statePayload = verifySocialOauthState(state, 'linkedin');
+  if (!statePayload) {
+    return res.redirect('/admin?linkedin_error=' + encodeURIComponent('Invalid or expired OAuth state parameter'));
+  }
+  const type = statePayload.subType === 'company' ? 'company' : 'personal';
 
   try {
     const clientId = process.env.LINKEDIN_CLIENT_ID;
@@ -5284,7 +5291,7 @@ router.get('/auth/linkedin/callback', async (req, res) => {
 });
 
 // Check LinkedIn Connection Status
-router.get('/auth/linkedin/status', authenticateUser, async (req, res) => {
+router.get('/auth/linkedin/status', authenticateUser, verifyAdmin, async (req, res) => {
   try {
     const status = await getLinkedInStatus();
     res.json(status);
@@ -5294,30 +5301,39 @@ router.get('/auth/linkedin/status', authenticateUser, async (req, res) => {
 });
 
 // Trigger admin test publication
-// Facebook OAuth: Redirect to Meta Auth Dialog (no-cache headers to prevent browser 302 caching)
-router.get('/auth/facebook', (req, res) => {
+// Facebook OAuth: Redirect to Meta Auth Dialog (Admin only, signed CSRF state)
+router.get('/auth/facebook', authenticateUser, verifyAdmin, (req, res) => {
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
   res.setHeader('Pragma', 'no-cache');
   res.setHeader('Expires', '0');
   try {
-    const url = getFacebookAuthUrl();
-    console.log('[FACEBOOK AUTH] Redirecting to Meta Auth URL:', url);
+    const state = signSocialOauthState('facebook', 'page');
+    const url = getFacebookAuthUrl(state);
+    if (req.headers.accept?.includes('application/json') || req.query.mode === 'json') {
+      return res.json({ redirectUrl: url });
+    }
     res.redirect(url);
   } catch (err) {
     console.error('[FACEBOOK AUTH ERROR]:', err.message);
+    if (req.headers.accept?.includes('application/json') || req.query.mode === 'json') {
+      return res.status(500).json({ error: err.message });
+    }
     res.redirect(`/admin?facebook_error=${encodeURIComponent(err.message)}`);
   }
 });
 
 // Facebook OAuth Callback
 router.get('/auth/facebook/callback', async (req, res) => {
-  console.log('[FACEBOOK CALLBACK] Query params received:', JSON.stringify(req.query));
-  const { code, error, error_reason, error_description } = req.query;
+  const { code, state, error, error_reason, error_description } = req.query;
   
   if (error || error_reason || !code) {
     const detail = error_description || error_reason || error || 'Authorization denied';
     console.error('[FACEBOOK CALLBACK REJECTED]:', detail);
     return res.redirect(`/admin?facebook_error=${encodeURIComponent(detail)}`);
+  }
+
+  if (!verifySocialOauthState(state, 'facebook')) {
+    return res.redirect('/admin?facebook_error=' + encodeURIComponent('Invalid or expired OAuth state parameter'));
   }
 
   try {
@@ -5337,7 +5353,7 @@ router.get('/auth/facebook/callback', async (req, res) => {
 });
 
 // Check Facebook Connection Status
-router.get('/auth/facebook/status', authenticateUser, async (req, res) => {
+router.get('/auth/facebook/status', authenticateUser, verifyAdmin, async (req, res) => {
   try {
     const status = await getFacebookStatus();
     res.json(status);
@@ -5346,30 +5362,39 @@ router.get('/auth/facebook/status', authenticateUser, async (req, res) => {
   }
 });
 
-// Facebook Personal Profile OAuth: Redirect to Meta Auth Dialog
-router.get('/auth/facebook-personal', (req, res) => {
+// Facebook Personal Profile OAuth: Redirect to Meta Auth Dialog (Admin only, signed CSRF state)
+router.get('/auth/facebook-personal', authenticateUser, verifyAdmin, (req, res) => {
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
   res.setHeader('Pragma', 'no-cache');
   res.setHeader('Expires', '0');
   try {
-    const url = getFacebookPersonalAuthUrl();
-    console.log('[FB PERSONAL AUTH] Redirecting to Meta Auth URL:', url);
+    const state = signSocialOauthState('facebook_personal', 'personal');
+    const url = getFacebookPersonalAuthUrl(state);
+    if (req.headers.accept?.includes('application/json') || req.query.mode === 'json') {
+      return res.json({ redirectUrl: url });
+    }
     res.redirect(url);
   } catch (err) {
     console.error('[FB PERSONAL AUTH ERROR]:', err.message);
+    if (req.headers.accept?.includes('application/json') || req.query.mode === 'json') {
+      return res.status(500).json({ error: err.message });
+    }
     res.redirect(`/admin?facebook_error=${encodeURIComponent(err.message)}`);
   }
 });
 
 // Facebook Personal Profile OAuth Callback
 router.get('/auth/facebook-personal/callback', async (req, res) => {
-  console.log('[FB PERSONAL CALLBACK] Query params received:', JSON.stringify(req.query));
-  const { code, error, error_reason, error_description } = req.query;
+  const { code, state, error, error_reason, error_description } = req.query;
   
   if (error || error_reason || !code) {
     const detail = error_description || error_reason || error || 'Authorization denied';
     console.error('[FB PERSONAL CALLBACK REJECTED]:', detail);
     return res.redirect(`/admin?facebook_error=${encodeURIComponent(detail)}`);
+  }
+
+  if (!verifySocialOauthState(state, 'facebook_personal')) {
+    return res.redirect('/admin?facebook_error=' + encodeURIComponent('Invalid or expired OAuth state parameter'));
   }
 
   try {
@@ -5384,7 +5409,7 @@ router.get('/auth/facebook-personal/callback', async (req, res) => {
 });
 
 // Check Facebook Personal Profile Connection Status
-router.get('/auth/facebook-personal/status', authenticateUser, async (req, res) => {
+router.get('/auth/facebook-personal/status', authenticateUser, verifyAdmin, async (req, res) => {
   try {
     const status = await getFacebookPersonalStatus();
     res.json(status);
@@ -5867,21 +5892,39 @@ router.get('/system/version', (req, res) => {
 });
 
 
-// Image Proxy for CORS-safe Brand Logo embedding in PDF reports
+// Image Proxy for CORS-safe Brand Logo embedding in PDF reports (SSRF-hardened)
 router.get('/proxy-image', async (req, res) => {
   try {
     const rawUrl = String(req.query.url || '').trim();
-    if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) {
-      return res.status(400).json({ error: 'Valid http/https url required' });
+    let currentUrl = (await assertPublicProxyUrl(rawUrl)).href;
+    let imgRes = null;
+
+    for (let redirects = 0; redirects <= 2; redirects++) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      try {
+        imgRes = await fetch(currentUrl, {
+          signal: controller.signal,
+          redirect: 'manual',
+          headers: { 'User-Agent': 'Enomai-PDF-LogoFetcher/1.0' }
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+
+      if (imgRes.status >= 300 && imgRes.status < 400) {
+        const loc = imgRes.headers.get('location');
+        if (!loc || redirects === 2) {
+          return res.status(502).end();
+        }
+        const nextUrl = new URL(loc, currentUrl).href;
+        currentUrl = (await assertPublicProxyUrl(nextUrl)).href;
+        continue;
+      }
+      break;
     }
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
-    const imgRes = await fetch(rawUrl, {
-      signal: controller.signal,
-      headers: { 'User-Agent': 'Enomai-PDF-LogoFetcher/1.0' }
-    });
-    clearTimeout(timer);
-    if (!imgRes.ok) return res.status(502).end();
+
+    if (!imgRes || !imgRes.ok) return res.status(502).end();
     const contentType = imgRes.headers.get('content-type') || 'image/png';
     if (!contentType.startsWith('image/')) return res.status(415).end();
     const buf = Buffer.from(await imgRes.arrayBuffer());
@@ -5889,7 +5932,10 @@ router.get('/proxy-image', async (req, res) => {
     res.setHeader('Content-Type', contentType);
     res.setHeader('Cache-Control', 'public, max-age=3600');
     res.send(buf);
-  } catch {
+  } catch (err) {
+    if (err?.statusCode === 400 || err?.statusCode === 403) {
+      return res.status(err.statusCode).json({ error: err.message });
+    }
     res.status(502).end();
   }
 });
