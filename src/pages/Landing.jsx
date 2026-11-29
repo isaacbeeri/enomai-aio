@@ -87,14 +87,11 @@ export default function Landing() {
   const [mfaStep, setMfaStep] = useState(null);
   const [pendingOptionalAuth, setPendingOptionalAuth] = useState(null);
   const [agreeTc, setAgreeTc] = useState(false);
-  const [pendingOauthCompletion, setPendingOauthCompletion] = useState(null); // null | 'setup' | 'challenge' | 'pending_approval'
   const [mfaSecret, setMfaSecret] = useState('');
   const [mfaOtpAuthUrl, setMfaOtpAuthUrl] = useState('');
   const [mfaCode, setMfaCode] = useState('');
   const [mfaUserId, setMfaUserId] = useState(null);
-
-  // SSO authorization popup mock state
-  const [oauthPopup, setOauthPopup] = useState(null); // { provider: 'google' | 'microsoft' }
+  const [mfaToken, setMfaToken] = useState('');
 
   // Forgot / Reset Password States
   const [inviteMode, setInviteMode] = useState(false);
@@ -106,8 +103,6 @@ export default function Landing() {
   const [resetCode, setResetCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [resetSuccessMessage, setResetSuccessMessage] = useState('');
-  const [oauthEmail, setOauthEmail] = useState('');
-  const [oauthLoading, setOauthLoading] = useState(false);
 
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
   const [activeVideoId] = useState(() => {
@@ -137,7 +132,7 @@ export default function Landing() {
     setForgotMode(false);
     setMfaStep(null);
     setMfaOtpAuthUrl('');
-    setOauthPopup(null);
+    setMfaToken('');
     setError('');
     setResetSuccessMessage('');
     setMobileMenuOpen(false);
@@ -145,19 +140,15 @@ export default function Landing() {
   };
 
   useEffect(() => {
-    if (!authModalOpen && !oauthPopup) return;
+    if (!authModalOpen) return;
     const onKeyDown = (ev) => {
-      if (ev.key === 'Escape') {
-        if (oauthPopup) {
-          if (!oauthLoading) setOauthPopup(null);
-        } else if (authModalOpen && !loading) {
-          setAuthModalOpen(false);
-        }
+      if (ev.key === 'Escape' && !loading) {
+        setAuthModalOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [authModalOpen, oauthPopup, loading, oauthLoading]);
+  }, [authModalOpen, loading]);
 
   useEffect(() => {
     const fetchRecentAudits = async () => {
@@ -264,22 +255,6 @@ export default function Landing() {
     }
   }, []);
 
-  const handleOauthClick = (provider) => {
-    setError('');
-    setOauthPopup({ provider });
-    const typedEmail = isLogin ? usernameOrEmail : email;
-    if (typedEmail && typedEmail.includes('@')) {
-      setOauthEmail(typedEmail);
-    } else {
-      const savedEmail = localStorage.getItem('enomai_last_email');
-      if (savedEmail) {
-        setOauthEmail(savedEmail);
-      } else {
-        setOauthEmail('');
-      }
-    }
-  };
-
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -304,25 +279,16 @@ export default function Landing() {
       }
     }
 
-    const isOauthCompletion = !isLogin && !inviteMode && Boolean(pendingOauthCompletion);
     const endpoint = inviteMode
       ? '/api/auth/accept-invite'
       : isLogin
         ? '/api/auth/login'
-        : (isOauthCompletion ? '/api/auth/oauth' : '/api/auth/register');
+        : '/api/auth/register';
     const body = inviteMode
       ? { email: email || usernameOrEmail, password, agree_tc: agreeTc, token: inviteToken }
       : isLogin
         ? { usernameOrEmail, password }
-        : (isOauthCompletion
-            ? {
-                email: pendingOauthCompletion.email,
-                oauth_provider: pendingOauthCompletion.oauth_provider,
-                oauth_id: pendingOauthCompletion.oauth_id,
-                password,
-                agree_tc: agreeTc
-              }
-            : { email, password, agree_tc: agreeTc });
+        : { email, password, agree_tc: agreeTc };
 
     try {
       const res = await fetch(endpoint, {
@@ -335,7 +301,6 @@ export default function Landing() {
       if (!res.ok) {
         throw new Error(data.error || 'Authentication failed');
       }
-      setPendingOauthCompletion(null);
 
       if (data.invite_claim_required) {
         const targetEmail = data.email || usernameOrEmail || email;
@@ -357,20 +322,9 @@ export default function Landing() {
       setConfirmPassword('');
       setInviteNotice('');
 
-      if (data.requires_registration_completion) {
-        setPendingOauthCompletion({
-          email: data.email || cleanEmail,
-          oauth_provider: data.oauth_provider || provider,
-          oauth_id: data.oauth_id || mockId
-        });
-        setIsLogin(false);
-        setEmail(data.email || cleanEmail);
-        setPassword('');
-        setAgreeTc(false);
-        setError('');
-        setAuthModalOpen(true);
-      } else if (data.mfa_required) {
+      if (data.mfa_required) {
         setMfaUserId(data.userId);
+        setMfaToken(data.mfa_token || '');
         if (data.email) {
           setEmail(data.email);
         }
@@ -386,6 +340,7 @@ export default function Landing() {
         rememberEmail(data.user?.email || email);
         setPendingOptionalAuth({ token: data.token, user: data.user });
         setMfaUserId(data.mfa_setup.userId);
+        setMfaToken(data.mfa_setup.mfa_token || '');
         if (data.mfa_setup.email) setEmail(data.mfa_setup.email);
         setMfaSecret(data.mfa_setup.mfa_secret || '');
         setMfaOtpAuthUrl(data.mfa_setup.otpauth_url || '');
@@ -505,12 +460,14 @@ export default function Landing() {
     setError('');
 
     try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (pendingOptionalAuth?.token) {
+        headers['Authorization'] = `Bearer ${pendingOptionalAuth.token}`;
+      }
       const res = await fetch('/api/auth/mfa/verify', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ userId: mfaUserId, code: mfaCode })
+        headers,
+        body: JSON.stringify({ userId: mfaUserId, code: mfaCode, mfa_token: mfaToken })
       });
 
       const data = await res.json();
@@ -521,6 +478,7 @@ export default function Landing() {
       setMfaCode('');
       setMfaSecret('');
       setMfaOtpAuthUrl('');
+      setMfaToken('');
       if (data.pending_approval || !data.token) {
         if (data.email || data.user?.email) {
           setEmail(data.email || data.user.email);
@@ -550,7 +508,7 @@ export default function Landing() {
         headers: {
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({ userId: mfaUserId, code: mfaCode })
+        body: JSON.stringify({ userId: mfaUserId, code: mfaCode, mfa_token: mfaToken })
       });
 
       const data = await res.json();
@@ -560,6 +518,7 @@ export default function Landing() {
 
       setMfaStep(null);
       setMfaCode('');
+      setMfaToken('');
       rememberEmail(data.user?.email);
       login(data.token, data.user);
     } catch (err) {
@@ -635,72 +594,7 @@ export default function Landing() {
     }
   };
 
-  const handleOauthSubmit = async (e) => {
-    e.preventDefault();
-    const cleanEmail = oauthEmail.trim();
-    const provider = oauthPopup?.provider;
-    if (!cleanEmail || !provider) return;
 
-    setOauthLoading(true);
-    setError('');
-
-    const mockId = Math.random().toString(36).substring(2, 15);
-
-    try {
-      const res = await fetch('/api/auth/oauth', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: cleanEmail,
-          oauth_provider: provider,
-          oauth_id: mockId
-        })
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'OAuth authentication failed');
-      }
-
-      rememberEmail(data.email || data.user?.email || cleanEmail);
-      setOauthPopup(null);
-      setOauthEmail('');
-      if (data.mfa_required) {
-        setAuthModalOpen(true);
-        setMfaUserId(data.userId);
-        setEmail(data.email || cleanEmail);
-        if (data.mfa_secret) {
-          setMfaSecret(data.mfa_secret);
-          setMfaOtpAuthUrl(data.otpauth_url || '');
-          setMfaStep('setup');
-        } else {
-          setMfaOtpAuthUrl('');
-          setMfaStep('challenge');
-        }
-      } else if (data.mfa_recommended && data.mfa_setup && data.token) {
-        setAuthModalOpen(true);
-        setPendingOptionalAuth({ token: data.token, user: data.user });
-        setMfaUserId(data.mfa_setup.userId);
-        setEmail(data.mfa_setup.email || cleanEmail);
-        setMfaSecret(data.mfa_setup.mfa_secret || '');
-        setMfaOtpAuthUrl(data.mfa_setup.otpauth_url || '');
-        setMfaStep('setup');
-      } else if (data.pending_approval || !data.token) {
-        setAuthModalOpen(true);
-        setEmail(data.email || data.user?.email || cleanEmail);
-        setMfaStep('pending_approval');
-      } else {
-        setAuthModalOpen(false);
-        login(data.token, data.user);
-      }
-    } catch (err) {
-      setError(err.message);
-      setOauthPopup(null);
-      setAuthModalOpen(true);
-    } finally {
-      setOauthLoading(false);
-    }
-  };
 
   const activeRecentAudit = recentAudits.length > 0 ? recentAudits[currentAuditIndex] : null;
   const scrollToLiveAudit = () => {
@@ -2237,35 +2131,7 @@ export default function Landing() {
                   </div>
                 )}
 
-                {/* Third-Party SSO Buttons */}
-                <div className="grid grid-cols-2 gap-3 mb-4">
-                  <button
-                    type="button"
-                    onClick={() => handleOauthClick('google')}
-                    className="flex items-center justify-center bg-[#FAF8FF] hover:bg-[#F4ECFD] border border-[#E4DBF5] text-[#141026] font-semibold text-xs py-2.5 px-3 rounded-xl transition-colors cursor-pointer"
-                  >
-                    <GoogleIcon />
-                    <span>Google</span>
-                  </button>
 
-                  <button
-                    type="button"
-                    onClick={() => handleOauthClick('microsoft')}
-                    className="flex items-center justify-center bg-[#FAF8FF] hover:bg-[#F4ECFD] border border-[#E4DBF5] text-[#141026] font-semibold text-xs py-2.5 px-3 rounded-xl transition-colors cursor-pointer"
-                  >
-                    <MicrosoftIcon />
-                    <span>Microsoft</span>
-                  </button>
-                </div>
-
-                <div className="relative flex items-center justify-center my-4">
-                  <div className="absolute inset-0 flex items-center">
-                    <div className="w-full border-t border-[#EFEAF8]"></div>
-                  </div>
-                  <span className="relative bg-white px-3 text-[10px] text-[#6E6585] uppercase font-semibold tracking-wider">
-                    Or {isLogin ? 'login' : 'register'} with details
-                  </span>
-                </div>
 
                 <form onSubmit={handleSubmit} className="space-y-4">
                   {!isLogin && pendingOauthCompletion && (
@@ -2392,70 +2258,7 @@ export default function Landing() {
         </div>
       )}
 
-      {/* Light SSO Confirmation Popup */}
-      {oauthPopup && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-[#141026]/55 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl p-6 relative bg-white border border-[#E9DDFB] shadow-2xl text-[#141026]">
-            <button
-              type="button"
-              aria-label="Close SSO dialog"
-              onClick={() => setOauthPopup(null)}
-              className="absolute top-4 right-4 text-[#6E6585] hover:text-[#141026] p-1 rounded-lg cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
 
-            <div className="flex flex-col items-center text-center space-y-4">
-              <div className="w-12 h-12 rounded-xl bg-[#FAF8FF] flex items-center justify-center border border-[#E9DDFB]">
-                {oauthPopup.provider === 'google' ? <GoogleIcon /> : <MicrosoftIcon />}
-              </div>
-
-              <div className="space-y-1">
-                <h3 className="text-lg font-extrabold text-[#141026] capitalize">
-                  Authorize {oauthPopup.provider} Login
-                </h3>
-                <p className="text-xs text-[#524C66]">
-                  Enomai AIO will retrieve your email profile.
-                </p>
-              </div>
-
-              <form onSubmit={handleOauthSubmit} className="w-full space-y-4 pt-2">
-                <div className="text-left">
-                  <label className="block text-xs font-semibold text-[#524C66] mb-1.5 uppercase tracking-wide">
-                    Confirm Account Email
-                  </label>
-                  <div className="relative">
-                    <Mail className="absolute left-3 top-3 w-4 h-4 text-[#8B7FA8]" />
-                    <input
-                      type="email"
-                      required
-                      value={oauthEmail}
-                      onChange={(e) => setOauthEmail(e.target.value)}
-                      placeholder={oauthPopup.provider === 'microsoft' ? 'user@outlook.com' : 'user@gmail.com'}
-                      className="w-full bg-[#FAF8FF] border border-[#E4DBF5] rounded-xl py-2.5 pl-10 pr-4 text-sm text-[#141026] focus:outline-none focus:border-[#7C3AED]"
-                    />
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={oauthLoading}
-                  className="w-full bg-[#7C3AED] hover:bg-[#6D28D9] text-white font-semibold text-sm py-2.5 rounded-xl transition-all shadow-md shadow-[#7C3AED]/20 flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  {oauthLoading ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Connecting...</span>
-                    </>
-                  ) : (
-                    <span>Grant Permission &amp; Sign In</span>
-                  )}
-                </button>
-              </form>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

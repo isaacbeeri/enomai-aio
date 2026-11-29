@@ -6,7 +6,7 @@ import { encryptToken, decryptToken } from './linkedinService.js';
 // Meta Facebook Page Integration Service (Updated Secret Version 3)
 const GRAPH_API_VERSION = 'v19.0';
 
-export function getFacebookAuthUrl() {
+export function getFacebookAuthUrl(customState = null) {
   const appId = process.env.FACEBOOK_APP_ID;
   const redirectUri = process.env.FACEBOOK_REDIRECT_URI || 'https://enomai.com/api/auth/facebook/callback';
   
@@ -16,9 +16,9 @@ export function getFacebookAuthUrl() {
 
   const scope = 'public_profile,pages_show_list,pages_manage_posts';
   const cleanRedirectUri = redirectUri.trim();
-  const timestamp = Date.now();
+  const stateValue = customState || `fb_${Date.now()}`;
 
-  return `https://www.facebook.com/${GRAPH_API_VERSION}/dialog/oauth?client_id=${appId}&redirect_uri=${encodeURIComponent(cleanRedirectUri)}&scope=${encodeURIComponent(scope)}&response_type=code&state=fb_${timestamp}`;
+  return `https://www.facebook.com/${GRAPH_API_VERSION}/dialog/oauth?client_id=${appId}&redirect_uri=${encodeURIComponent(cleanRedirectUri)}&scope=${encodeURIComponent(scope)}&response_type=code&state=${encodeURIComponent(stateValue)}`;
 }
 
 export async function exchangeCodeForFacebookPageTokens(code) {
@@ -156,7 +156,7 @@ export async function publishToFacebook(message, link) {
 
 // --- FACEBOOK PERSONAL PROFILE INTEGRATION ---
 
-export function getFacebookPersonalAuthUrl() {
+export function getFacebookPersonalAuthUrl(customState = null) {
   const appId = (process.env.FACEBOOK_PERSONAL_APP_ID || '').trim();
   const redirectUri = (process.env.FACEBOOK_PERSONAL_REDIRECT_URI || 'https://enomai.com/api/auth/facebook-personal/callback').trim();
   
@@ -165,9 +165,9 @@ export function getFacebookPersonalAuthUrl() {
   }
 
   const scope = 'public_profile';
-  const timestamp = Date.now();
+  const stateValue = customState || `fb_p_${Date.now()}`;
 
-  return `https://www.facebook.com/${GRAPH_API_VERSION}/dialog/oauth?client_id=${appId}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=${encodeURIComponent(scope)}&response_type=code&state=fb_p_${timestamp}`;
+  return `https://www.facebook.com/${GRAPH_API_VERSION}/dialog/oauth?client_id=${appId}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=${encodeURIComponent(scope)}&response_type=code&state=${encodeURIComponent(stateValue)}`;
 }
 
 export async function exchangeCodeForFacebookPersonalToken(code) {

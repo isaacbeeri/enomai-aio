@@ -263,6 +263,26 @@ export default function AdminPage() {
     }
   }, []);
 
+  const startSocialOauth = async (endpointPath) => {
+    try {
+      const token = localStorage.getItem('geo_token');
+      const sep = endpointPath.includes('?') ? '&' : '?';
+      const res = await fetch(`${endpointPath}${sep}mode=json`, {
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Accept': 'application/json',
+        },
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.redirectUrl) {
+        throw new Error(data?.error || 'Could not initiate social authorization.');
+      }
+      window.location.href = data.redirectUrl;
+    } catch (err) {
+      alert(err?.message || 'Social authorization error.');
+    }
+  };
+
   const fetchLinkedinStatus = async () => {
     try {
       const token = localStorage.getItem('geo_token');
@@ -1641,7 +1661,7 @@ export default function AdminPage() {
                       )}
                     </div>
                     <button
-                      onClick={() => window.location.href = '/api/auth/linkedin?type=personal'}
+                      onClick={() => startSocialOauth('/api/auth/linkedin?type=personal')}
                       className={`px-3 py-1.5 text-[11px] font-bold rounded-lg transition-all ${
                         linkedinStatus.personal?.linked 
                           ? 'border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 text-slate-600 dark:text-slate-300' 
@@ -1671,7 +1691,7 @@ export default function AdminPage() {
                       )}
                     </div>
                     <button
-                      onClick={() => window.location.href = '/api/auth/linkedin?type=company'}
+                      onClick={() => startSocialOauth('/api/auth/linkedin?type=company')}
                       className={`px-3 py-1.5 text-[11px] font-bold rounded-lg transition-all ${
                         linkedinStatus.company?.linked 
                           ? 'border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 text-slate-600 dark:text-slate-300' 
@@ -1702,7 +1722,7 @@ export default function AdminPage() {
                     </div>
                     <button
                       type="button"
-                      onClick={() => window.location.href = '/api/auth/facebook'}
+                      onClick={() => startSocialOauth('/api/auth/facebook')}
                       className={`px-3 py-1.5 text-[11px] font-bold rounded-lg transition-all ${
                         facebookStatus.linked 
                           ? 'border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 text-slate-600 dark:text-slate-300' 
@@ -1733,7 +1753,7 @@ export default function AdminPage() {
                     </div>
                     <button
                       type="button"
-                      onClick={() => window.location.href = '/api/auth/facebook-personal'}
+                      onClick={() => startSocialOauth('/api/auth/facebook-personal')}
                       className={`px-3 py-1.5 text-[11px] font-bold rounded-lg transition-all ${
                         facebookPersonalStatus.linked 
                           ? 'border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 text-slate-600 dark:text-slate-300' 
