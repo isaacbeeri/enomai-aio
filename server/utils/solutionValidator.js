@@ -90,12 +90,45 @@ export function inferRankingParamId(paramId = '', actionItem = '') {
   return 'structured_schema';
 }
 
+function collectJsonLdNodes(blocks) {
+  const nodes = [];
+  for (const b of blocks) {
+    if (!b || typeof b !== 'object') continue;
+    if (Array.isArray(b['@graph'])) {
+      for (const item of b['@graph']) {
+        if (item && typeof item === 'object') nodes.push(item);
+      }
+    } else if (Array.isArray(b)) {
+      for (const item of b) {
+        if (item && typeof item === 'object') nodes.push(item);
+      }
+    } else {
+      nodes.push(b);
+    }
+  }
+  return nodes;
+}
+
+function normalizeUrlToken(u) {
+  return String(u || '').trim().toLowerCase().replace(/\/+$/, '');
+}
+
+function isGroundedValue(val, groundingCorpus) {
+  const clean = String(val || '').trim().toLowerCase();
+  if (!clean) return true;
+  if (groundingCorpus.includes(clean)) return true;
+  const noSlash = normalizeUrlToken(clean);
+  return noSlash ? groundingCorpus.includes(noSlash) : false;
+}
+
 export function validateAndVerifyActionSolution(solution, {
   paramId = '',
   actionItem = '',
   url = '',
   companyName = '',
   canonicalUrl = '',
+  entityGrounding = null,
+  detectedEntities = [],
 } = {}) {
   if (!solution || typeof solution !== 'object') {
     return { valid: false, errors: ['Missing solution payload'] };
@@ -161,12 +194,41 @@ export function validateAndVerifyActionSolution(solution, {
     }
   }
 
-  // Check forbidden dummy placeholders (intentional [ADD YOUR ...] draft slots are allowed for template drafts)
+  // Check forbidden dummy placeholders (intentional [ADD ...] / [YOUR-...] draft slots are allowed for template drafts)
   for (const re of FORBIDDEN_PLACEHOLDER_PATTERNS) {
     if (re.test(cleanedCode)) {
       errors.push(`Contains unverified placeholder matching ${re}`);
       break;
     }
+  }
+
+  // Build normalized grounding corpus from verified entity signals + detected schema snippets
+  const groundingCorpus = JSON.stringify({
+    entityGrounding: entityGrounding || {},
+    detectedEntities: Array.isArray(detectedEntities) ? detectedEntities : [],
+    canonicalUrl,
+    url,
+    companyName,
+  }).toLowerCase();
+
+  // Universal anti-fabrication checks across all parameter types
+  const ungroundedFactChecks = [
+    { re: /\b\d[\d,]*\+?\s*(?:regional offices|offices worldwide|countries|customers|clients|employees|users|team members|years of experience)\b/i, label: 'ungrounded organizational count' },
+    { re: /\bfounded\s+in\s+(?:19|20)\d{2}\b/i, label: 'ungrounded founding year' },
+    { re: /\b99\.\d+%\s*(?:uptime|sla|availability)\b/i, label: 'ungrounded SLA/uptime claim' },
+    { re: /(?:\$\d+(?:\.\d{2})?\s*\/\s*(?:mo|month|yr|year)|\bfree\s+trial\b)/i, label: 'ungrounded pricing or trial claim' },
+    { re: /\b(?:ISO\s*27001|SOC\s*2|HIPAA|PCI[\s-]DSS)\b/i, label: 'ungrounded compliance certification' },
+  ];
+  for (const { re, label } of ungroundedFactChecks) {
+    const m = cleanedCode.match(re);
+    if (m && !isGroundedValue(m[0], groundingCorpus)) {
+      errors.push(`Contains ${label} ("${m[0]}") not verified in live site grounding`);
+      break;
+    }
+  }
+
+  if (/\/assets\/analytics-bundle\.js\b/i.test(cleanedCode) && !groundingCorpus.includes('/assets/analytics-bundle.js')) {
+    errors.push('Contains fabricated script path (/assets/analytics-bundle.js)');
   }
 
   if (resolvedParamId === 'information_gain') {
@@ -175,12 +237,49 @@ export function validateAndVerifyActionSolution(solution, {
       { re: /source:\s*[^<\n]{0,80}official data/i, msg: 'Information Gain draft cannot fabricate an "official data" source line' },
       { re: /last verified\s*[:\s]/i, msg: 'Information Gain draft cannot stamp an unverified "last verified" date' },
       { re: /free trial offered on all/i, msg: 'Information Gain draft cannot invent unverified trial terms' },
-      { re: /\b\d+\+?\s*(?:regional offices|offices worldwide|countries|customers|clients|employees)\b/i, msg: 'Information Gain draft cannot invent ungrounded organizational counts' },
     ];
     for (const { re, msg } of infoGainForbiddenPatterns) {
       if (re.test(cleanedCode)) {
         errors.push(msg);
         break;
+      }
+    }
+  }
+
+  // Verify JSON-LD sensitive identity/contact/profile fields against grounding corpus
+  const jsonLdNodes = collectJsonLdNodes(jsonLdBlocks);
+  for (const node of jsonLdNodes) {
+    if (Array.isArray(node.sameAs)) {
+      for (const sUrl of node.sameAs) {
+        if (typeof sUrl === 'string' && sUrl.trim() && !isGroundedValue(sUrl, groundingCorpus)) {
+          errors.push(`JSON-LD sameAs URL "${sUrl}" is not verified in entity grounding signals`);
+          break;
+        }
+      }
+    } else if (typeof node.sameAs === 'string' && node.sameAs.trim() && !isGroundedValue(node.sameAs, groundingCorpus)) {
+      errors.push(`JSON-LD sameAs URL "${node.sameAs}" is not verified in entity grounding signals`);
+    }
+
+    for (const field of ['telephone', 'email', 'foundingDate', 'taxID', 'numberOfEmployees']) {
+      const val = node[field];
+      if (typeof val === 'string' || typeof val === 'number') {
+        if (String(val).trim() && !isGroundedValue(val, groundingCorpus)) {
+          errors.push(`JSON-LD field "${field}" ("${val}") is not verified in entity grounding signals`);
+        }
+      }
+    }
+    if (node.address && typeof node.address === 'object' && node.address.streetAddress) {
+      if (!isGroundedValue(node.address.streetAddress, groundingCorpus)) {
+        errors.push(`JSON-LD streetAddress ("${node.address.streetAddress}") is not verified in entity grounding signals`);
+      }
+    }
+    if (node.award) {
+      const awards = Array.isArray(node.award) ? node.award : [node.award];
+      for (const aw of awards) {
+        if (typeof aw === 'string' && aw.trim() && !isGroundedValue(aw, groundingCorpus)) {
+          errors.push(`JSON-LD award ("${aw}") is not verified in entity grounding signals`);
+          break;
+        }
       }
     }
   }
@@ -250,7 +349,7 @@ export function validateAndVerifyActionSolution(solution, {
   const isTemplateDraft = Boolean(
     solution.is_template_draft ||
     resolvedParamId === 'information_gain' ||
-    /\[Insert your verified|\[ADD YOUR|\[ADD OFFICIAL|\[ADD SOURCE|DRAFT TEMPLATE:/i.test(cleanedCode)
+    /\[Insert your verified|\[ADD (?:YOUR|OFFICIAL|SOURCE|VERIFIED)|\[YOUR-(?:EXISTING|VERIFIED)|DRAFT TEMPLATE:/i.test(cleanedCode)
   );
 
   const checks = [

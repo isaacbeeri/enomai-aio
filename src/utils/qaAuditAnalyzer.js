@@ -291,6 +291,7 @@ export function detectLanguageMatch(text, targetLanguage) {
 }
 
 const ABSENCE_PATTERNS = [
+  // Hebrew
   /אין מידע זמין/i,
   /לא נמצא מידע/i,
   /אין אזכור/i,
@@ -298,14 +299,30 @@ const ABSENCE_PATTERNS = [
   /אינ[הו]\s+(?:מפרסמ|מפרט|מציינ|מציג)/i,
   /לא\s+(?:מפרסמ|מפרט|מציינ|מציג|נמצא(?:ו)?\s+בדפים\s+שנסרקו|מופיע\s+באתר)/i,
   /אין\s+מידע\s+על\s+מחיר/i,
+  /(?:מחיר|מחירים|תמחור|תעריף|תעריפים|עלות|עלויות)\s+(?:אינ[הו]|אינם|לא)\s+(?:מפורסמ|מפורט|זמינ|מופיע|מוצג)/i,
+  /(?:ללא|אין)\s+(?:מחיר|מחירים|תמחור|מחירון)(?:\s+(?:פומבי|גלוי|זמין|באתר))?/i,
+  // English
   /no (?:available )?information (?:is )?(?:available|found|provided|indicates)/i,
   /not mentioned on (?:the )?(?:website|site)/i,
   /could not find information/i,
-  /\b(?:does not|doesn't|do not|don't)\s+(?:list|publish|disclose|display|provide|specify|state|mention|show|offer)\b/i,
-  /\bnot (?:listed|published|disclosed|specified|found|confirmed|available) (?:on|in) (?:the |its )?(?:site|website|crawled pages|pages crawled|public pages)\b/i,
+  /\b(?:has|have|offers?|provides?)\s+no\s+(?:public(?:ly)?\s+)?(?:pricing|prices?|price\s+list|fee\s+schedule|plans?)\b/i,
+  /\b(?:no|without)\s+(?:public(?:ly)?\s+)?(?:pricing|price|cost|fee)\s+(?:information|details|listed|available|disclosed|published|provided)\b/i,
+  /\b(?:pricing|prices?|costs?|fees?|rates?)\s+(?:is|are)\s+(?:not\s+(?:publicly\s+)?(?:listed|published|available|disclosed|shown|provided|displayed|specified|mentioned)|unavailable|undisclosed|missing|omitted)\b/i,
+  /\b(?:does not|doesn't|do not|don't)\s+(?:publicly\s+)?(?:list|publish|disclose|display|provide|specify|state|mention|show|offer|include|have)\b/i,
+  /\b(?:not|never)\s+(?:publicly\s+)?(?:listed|published|disclosed|specified|found|confirmed|available|displayed|shown|mentioned|provided)\s+(?:on|in)\s+(?:the\s+|its\s+)?(?:site|website|page|pages|crawled|public|excerpt)/i,
   /\bnot found in (?:the )?crawled pages\b/i,
   /\bno exact pricing\b/i,
-  /\bpricing (?:is )?not (?:listed|published|available|disclosed)\b/i,
+  /\b(?:unable to find|no mention of|not specified on)\b/i,
+  // Mandarin Chinese
+  /(?:未|没有|并未|暂无|不)(?:公开|列出|提供|公布|显示|说明|包含|披露).{0,10}(?:价格|定价|收费|费用|方案|报价|信息)/,
+  /(?:价格|定价|收费|费用|资费|报价).{0,8}(?:未公开|未列出|未公布|未提供|未知|不可用|暂无|没有公布|没有列出)/,
+  /(?:抓取|爬取|当前).{0,8}(?:页面|网页).{0,8}(?:未找到|没有找到|未包含|不包含)/,
+  // Japanese, Arabic, Spanish, French, German
+  /(?:価格|料金).{0,8}(?:公開されていません|記載されていません|掲載されていません|見つかりません)/,
+  /(?:لا\s+(?:ينشر|يعرض|يذكر|يوفر)|غير\s+(?:معلن|متوفر|مدرج)).{0,15}(?:الأسعار|السعر|التسعير)/,
+  /\b(?:no\s+publica|no\s+muestra|no\s+indica|no\s+incluye)\s+(?:precios|tarifas)\b/i,
+  /\b(?:ne\s+publie\s+pas|n'affiche\s+pas|n'indique\s+pas)\s+(?:de\s+|les\s+)?(?:prix|tarifs)\b/i,
+  /\b(?:keine\s+preise|preise\s+(?:sind|werden)\s+nicht\s+(?:veröffentlicht|angegeben|aufgeführt))\b/i,
 ];
 
 export function detectAbsenceClaim(answer) {

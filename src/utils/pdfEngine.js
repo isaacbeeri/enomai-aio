@@ -1,4 +1,7 @@
 import { jsPDF } from 'jspdf';
+import { redactSensitiveProviderErrors } from './errorRedactor.js';
+
+export { redactSensitiveProviderErrors };
 
 const A4_WIDTH = 595.28;
 const A4_HEIGHT = 841.89;
@@ -235,7 +238,7 @@ export function detectTextDirection(text, forcedDir = 'auto') {
  */
 export function sanitizePdfText(input) {
   if (input === null || input === undefined) return '';
-  let s = String(input)
+  let s = redactSensitiveProviderErrors(String(input))
     .replace(/\u00A0/g, ' ')
     .replace(/[\u200B-\u200F\u202A-\u202E\uFEFF]/g, '')
     .replace(/[“”]/g, '"')

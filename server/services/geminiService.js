@@ -1,6 +1,6 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { cleanApiKey } from './aiClients.js';
-import { getCandidateGeminiModels } from './modelRegistry.js';
+import { getCandidateGeminiModels, blacklistModel, isModelNotFoundError } from './modelRegistry.js';
 import dotenv from 'dotenv';
 dotenv.config();
 
@@ -204,15 +204,10 @@ export function resolveBrandProfileContext(cleanHost = '', brand = '', liveSigna
     ? eg.knows_about
     : (Array.isArray(eg.inferred_topics) && eg.inferred_topics.length > 0
       ? eg.inferred_topics
-      : [
-          `${brand} Core Products & Services`,
-          `${brand} Customer Solutions & Support`,
-          `Official ${brand} Documentation & Policies`,
-          `${brand} Industry Standards & Operations`
-        ]);
+      : []);
   const existingSameAs = Array.isArray(eg.same_as_links) && eg.same_as_links.length > 0
     ? eg.same_as_links
-    : [`https://www.linkedin.com/company/${h.split('.')[0]}`];
+    : [];
 
   const rawDesc = (liveSignals?.description || '').trim();
   const aioDef = rawDesc.length >= 50
@@ -241,11 +236,11 @@ export function resolveBrandProfileContext(cleanHost = '', brand = '', liveSigna
     qaPairs: [
       {
         q: `What products and services does ${brand} provide?`,
-        a: `${brand} provides official solutions, verified customer resources, and direct service offerings through its primary platform at ${baseOrigin}/. Visitors can explore complete specifications, pricing, and support documentation directly on ${h}.`
+        a: `[ADD VERIFIED SUMMARY OF ${brand}'s PRIMARY OFFERINGS FROM ${baseOrigin}/]`
       },
       {
-        q: `Where can customers find official support and policies for ${brand}?`,
-        a: `Official customer support, service terms, and verified frequently asked questions for ${brand} are published directly on ${baseOrigin}/ with structured Schema.org markup for fast verification.`
+        q: `Where can customers find official support and resources for ${brand}?`,
+        a: `Official information, customer resources, and support channels for ${brand} are published on ${baseOrigin}/.`
       }
     ],
     navLinks: [
@@ -478,8 +473,8 @@ ${profile.aioTableRows.map(r => `      <tr>
         legalName: profile.legalName,
         url: `${baseOrigin}/`,
         ...(profile.iataCode ? { iataCode: profile.iataCode, icaoCode: profile.icaoCode } : {}),
-        sameAs: profile.sameAs,
-        knowsAbout: profile.knowsAbout
+        ...(Array.isArray(profile.sameAs) && profile.sameAs.length > 0 ? { sameAs: profile.sameAs } : {}),
+        ...(Array.isArray(profile.knowsAbout) && profile.knowsAbout.length > 0 ? { knowsAbout: profile.knowsAbout } : {})
       };
       example_snippet = `<script type="application/ld+json">
 ${JSON.stringify(schemaExampleObj, null, 2)}
@@ -580,7 +575,7 @@ ${JSON.stringify(faqSchemaObj, null, 2)}
         { label: 'Google Web.dev: CSS content-visibility for Rendering Performance', url: 'https://web.dev/articles/content-visibility' }
       ];
       example_snippet = `<!-- 1. Defer non-critical scripts in <head> to protect main-thread INP (< 200ms) -->
-<script src="${baseOrigin}/assets/analytics-bundle.js" defer></script>
+<script src="[YOUR-EXISTING-SCRIPT-URL]" defer></script>
 
 <!-- 2. Add CSS layout containment for below-the-fold sections -->
 <style>
@@ -592,7 +587,7 @@ ${JSON.stringify(faqSchemaObj, null, 2)}
 
 <!-- 3. Reserve explicit width/height dimensions on images for zero CLS -->
 <img
-  src="${liveSignals?.logo_url || `${baseOrigin}/logo.png`}"
+  src="${liveSignals?.logo_url || '[YOUR-VERIFIED-IMAGE-URL]'}"
   alt="${displayBrand} Official Logo"
   width="160"
   height="48"
@@ -787,20 +782,21 @@ ${discoveredSamples.slice(0, 4).map((s, idx) => `    {
         { label: 'Schema.org knowsAbout Property Specification', url: 'https://schema.org/knowsAbout' },
         { label: 'MDN Web Docs: Heading Elements (H1–H6) Hierarchy Best Practices', url: 'https://developer.mozilla.org/en-US/docs/Web/HTML/Element/Heading_Elements' }
       ];
+      const kvSchemaObj = {
+        '@context': 'https://schema.org',
+        '@type': safeSchemaType,
+        '@id': `${baseOrigin}/#organization`,
+        name: displayBrand,
+        url: `${baseOrigin}/`,
+        ...(Array.isArray(profile.knowsAbout) && profile.knowsAbout.length > 0 ? { knowsAbout: profile.knowsAbout } : {})
+      };
       example_snippet = `<!-- 1. Semantic Heading Hierarchy Example for ${baseOrigin} -->
-<h1>${aio.h1_text || `${displayBrand} — ${profile.knowsAbout[0] || 'Official Platform & Services'}`}</h1>
-<h2>${profile.knowsAbout[1] || `Core Services & Capabilities of ${displayBrand}`}</h2>
+<h1>${aio.h1_text || `${displayBrand} — ${profile.knowsAbout[0] || '[ADD PRIMARY TOPIC]'}`}</h1>
+<h2>${profile.knowsAbout[1] || `[ADD SECONDARY VERIFIED TOPIC FOR ${displayBrand}]`}</h2>
 
-<!-- 2. Add "knowsAbout" inside your ${safeSchemaType} JSON-LD in <head> -->
+<!-- 2. Add verified "knowsAbout" topics inside your ${safeSchemaType} JSON-LD in <head> -->
 <script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "${safeSchemaType}",
-  "@id": "${baseOrigin}/#organization",
-  "name": "${displayBrand}",
-  "url": "${baseOrigin}/",
-  "knowsAbout": ${JSON.stringify(profile.knowsAbout, null, 4).replace(/\n/g, '\n  ')}
-}
+${JSON.stringify(kvSchemaObj, null, 2)}
 </script>`;
       break;
     }
@@ -835,7 +831,7 @@ ${discoveredSamples.slice(0, 4).map((s, idx) => `    {
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 
 <img
-  src="${liveSignals?.logo_url || `${baseOrigin}/logo.png`}"
+  src="${liveSignals?.logo_url || '[YOUR-VERIFIED-IMAGE-URL]'}"
   alt="${displayBrand} — Official Brand Logo and Primary Service Portal"
   width="180"
   height="60"
@@ -881,8 +877,8 @@ ${discoveredSamples.slice(0, 4).map((s, idx) => `    {
             legalName: profile.legalName,
             url: `${baseOrigin}/`,
             ...(profile.iataCode ? { iataCode: profile.iataCode, icaoCode: profile.icaoCode } : {}),
-            sameAs: profile.sameAs,
-            knowsAbout: profile.knowsAbout
+            ...(Array.isArray(profile.sameAs) && profile.sameAs.length > 0 ? { sameAs: profile.sameAs } : {}),
+            ...(Array.isArray(profile.knowsAbout) && profile.knowsAbout.length > 0 ? { knowsAbout: profile.knowsAbout } : {})
           },
           {
             '@type': 'WebSite',
@@ -1194,10 +1190,15 @@ function safeParseJson(rawText) {
   }
 }
 
-async function generateContentWithGeminiFallback(genAI, config, prompt, fallbackModels = null, timeoutMs = 28000) {
+async function generateContentWithGeminiFallback(genAI, config, prompt, fallbackModels = null, timeoutMs = 28000, opts = {}) {
   if (!Array.isArray(fallbackModels) || fallbackModels.length === 0) {
-    fallbackModels = await getCandidateGeminiModels();
+    fallbackModels = await getCandidateGeminiModels(undefined, opts.tier || 'fast');
   }
+  if (!fallbackModels || fallbackModels.length === 0) {
+    throw new Error('No live Gemini models available');
+  }
+  const maxTimeoutFailures = opts.maxTimeoutFailures ?? 1;
+  let timeoutFailures = 0;
   let lastError = null;
   for (const modelName of fallbackModels) {
     let timer;
@@ -1219,16 +1220,28 @@ async function generateContentWithGeminiFallback(genAI, config, prompt, fallback
     } catch (err) {
       lastError = err;
       const msg = String(err?.message || '');
-      if (msg.includes('402') || msg.includes('Payment Required') || msg.includes('credits are depleted') || msg.includes('API_KEY_INVALID') || msg.includes('API key not valid')) {
+      if (msg.includes('402') || msg.includes('Payment Required') || msg.includes('credits are depleted') || msg.includes('API_KEY_INVALID') || msg.includes('API key not valid') || msg.includes('reported as leaked')) {
         console.warn(`[GEMINI SERVICE] Project/Key level error on ${modelName} (${msg.slice(0, 120)}). Failing fast to multi-engine fallback.`);
         throw err;
+      }
+      if (isModelNotFoundError(err)) {
+        blacklistModel('gemini', modelName);
+        console.warn(`[GEMINI SERVICE] Model ${modelName} returned 404/unavailable; blacklisted for 60m. Trying next live candidate...`);
+        continue;
+      }
+      if (msg.includes('timed out after')) {
+        timeoutFailures += 1;
+        if (timeoutFailures > maxTimeoutFailures) {
+          console.warn(`[GEMINI SERVICE] Timeout threshold reached (${timeoutFailures} live models timed out on ${modelName}). Failing fast to multi-engine fallback.`);
+          throw err;
+        }
       }
       console.warn(`[GEMINI SERVICE] Model ${modelName} failed: ${msg}. Trying next fallback candidate...`);
     } finally {
       if (timer) clearTimeout(timer);
     }
   }
-  throw lastError;
+  throw lastError || new Error('All live Gemini models failed');
 }
 
 export async function runGeminiGeoAudit(url, companyName, crawlingIssues = [], liveSignals = {}) {
@@ -1409,13 +1422,13 @@ export async function generateGeminiQA(url, companyName, numQuestions, focusArea
   Rules:
   - Generate EXACTLY ${numQuestions} distinct, high-value Q&A pairs.
   - Answers must be direct, citable, factual, and 2-3 sentences long. Never invent Stripe, SaaS, or unverified pricing boilerplate unless explicitly present in the website evidence above.
-  - NEVER ASSERT SITE-WIDE ABSENCE: Never claim "${companyName} does not list exact pricing", "does not publish", or "does not offer" something on its site unless a crawled quote explicitly states that policy. If the crawled pages do not contain the answer, state honestly in ${language}: "Not found in the crawled pages." (or in Hebrew: "לא נמצא בדפים שנסרקו.").
+  - NEVER GENERATE UNPROMPTED PRICING OR ABSENCE Q&AS: Do NOT create questions about pricing, fees, plans, or discounts unless verified pricing passages explicitly appear in VERIFIED WEBSITE EVIDENCE (or the user explicitly asked for it in TARGET QUESTIONS). NEVER claim "${companyName} has no pricing", "does not list/publish/disclose pricing", or lacks a feature/service. If a user-supplied TARGET QUESTION asks about something not present in the sampled excerpts, do NOT claim the company lacks it—state neutrally in ${language} that current details should be confirmed directly on ${url}.
   - CRITICAL TARGET QUERIES RULE: If TARGET QUESTIONS are listed above, you MUST answer EVERY ONE of them explicitly (translating each question naturally into ${language} if ${language} differs from English) BEFORE adding additional unique domain Q&As up to ${numQuestions}.
   - CRITICAL BILINGUAL RULE: Write "question", "answer", and "category" 100% in natural ${language} (NEVER leave English sentences inside "answer" when ${language} is not English). Copy "source_quote" verbatim in its original language from VERIFIED WEBSITE EVIDENCE alongside its exact "source_url".
   - Return JSON matching the schema.
   `;
 
-  const result = await generateContentWithGeminiFallback(genAI, config, prompt);
+  const result = await generateContentWithGeminiFallback(genAI, config, prompt, null, 32000, { maxTimeoutFailures: 1 });
   const parsed = safeParseJson(result.response.text());
   const pairs = parsed.qa_pairs || [];
   if (result.__modelUsed) pairs.__modelUsed = result.__modelUsed;
@@ -1494,8 +1507,9 @@ MANDATORY ACCURACY & DEPLOYABILITY RULES:
 
 2. ZERO DUMMY PLACEHOLDERS & ZERO UNVERIFIED CLAIMS (CRITICAL):
    - You MUST NEVER output placeholders like "YOUR_LOGO_PATH.png", "YOUR_HERO_IMAGE.jpg", "YOUR_PHONE", "YOUR_NAME", or "YOUR_CITY".
-   - If a logo is needed, use the verified logo URL: "${logoUrl}". If none is provided, OMIT the logo property entirely from the code.
-   - If an optional field (like phone, headquarters/address, market claims, or social link) is NOT explicitly present in Existing Entity Grounding Signals or Detected Schema Snippets, OMIT IT cleanly from the code instead of inventing facts or outputting plain-text labels like "Wikidata" or "Contact Points" without a real URL.
+   - NEVER invent founding dates (e.g. "founded in 2015"), street addresses, telephone numbers, contact emails, customer/office/employee counts, SLA/uptime percentages (e.g. "99.9% uptime"), pricing/free-trial terms, certifications (ISO 27001, SOC 2, HIPAA, PCI-DSS), unverified sameAs social/LinkedIn/Wikidata URLs, or unverified script/image asset paths (such as "/assets/analytics-bundle.js" or "/logo.png") unless literally present in Existing Entity Grounding Signals or Detected Schema Snippets.
+   - If a logo is needed, use the verified logo URL: "${logoUrl}". If none is provided, OMIT the logo property from JSON-LD (or use "[YOUR-VERIFIED-IMAGE-URL]" in HTML draft templates).
+   - If an optional field (like phone, headquarters/address, foundingDate, sameAs, knowsAbout, taxID, or award) is NOT explicitly present in Existing Entity Grounding Signals or Detected Schema Snippets, OMIT IT cleanly from JSON-LD instead of fabricating values.
    - INFORMATION GAIN DRAFT TEMPLATE RULE: If the action item relates to "Information Gain", "Original Data", or "Benchmark", NEVER invent statistics, office counts, customer counts, trial terms, SLA numbers, or "Source: ... official data" / "Last Verified:" claims. Only emit facts explicitly present in Existing Entity Grounding Signals with their exact URL; otherwise emit a clean HTML <aside> draft template containing explicit empty placeholders ([ADD YOUR VERIFIED METRIC], [ADD YOUR FIGURE], [ADD OFFICIAL SOURCE URL & DATE]) and NO "Verified" wording in the heading, aria-label, title, or source line.
    - The generated code must be directly copy-pasteable into production without breaking rich results or introducing 404 image errors.
 
@@ -1568,6 +1582,61 @@ export async function validateGeminiQAPair(url, companyName, question, answer, e
 
   const result = await generateContentWithGeminiFallback(genAI, config, prompt);
   return safeParseJson(result.response.text());
+}
+
+export async function validateGeminiQAPairBatch(url, companyName, items = []) {
+  if (!Array.isArray(items) || items.length === 0) return [];
+  const genAI = getGenAI();
+  const config = {
+    generationConfig: {
+      temperature: 0.1,
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: 'object',
+        properties: {
+          results: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                index: { type: 'integer' },
+                is_valid: { type: 'boolean' },
+                reasoning: { type: 'string' },
+                sources_found: { type: 'boolean' },
+                domain_match: { type: 'boolean' },
+                company_match: { type: 'boolean' },
+                unsupported_claims: { type: 'array', items: { type: 'string' } },
+                sanitized_answer: { type: 'string' }
+              },
+              required: ['index', 'is_valid', 'reasoning', 'sources_found', 'domain_match', 'company_match', 'unsupported_claims', 'sanitized_answer']
+            }
+          }
+        },
+        required: ['results']
+      }
+    }
+  };
+
+  const itemsBlock = items.map((it) => {
+    const ev = it.sourceQuote
+      ? `CRAWLED EVIDENCE (${it.sourceUrl || url}): "${String(it.sourceQuote).slice(0, 450)}"`
+      : (it.evidenceDigest ? `CRAWLED CONTEXT: ${String(it.evidenceDigest).slice(0, 450)}` : 'No crawled passage supplied.');
+    return `[Item ${it.index}]
+Question: ${it.question}
+Answer: ${it.answer}
+Evidence: ${ev}`;
+  }).join('\n\n');
+
+  const prompt = `Validate each Q&A item below about "${companyName}" at website ${url}.
+Cross-Lingual Rule: Q&As may be localized/translated while the crawled passage is in its original language.
+STRICT CLAIM-LEVEL RULE: Verify EVERY factual claim, capability, and qualifier in each Answer against its supplied Evidence. If ANY claim lacks support, list it in "unsupported_claims", set "is_valid": false, and provide a "sanitized_answer" keeping only supported facts. Otherwise set "unsupported_claims": [] and "sanitized_answer": "".
+ABSENCE-CLAIM RULE: If an Answer asserts the brand has no pricing or does not list/publish/disclose something or says info was not found in crawled pages, set "is_valid": false and record it in "unsupported_claims" unless explicitly stated verbatim in Evidence.
+Return JSON with "results" containing one object per item with its exact integer "index":
+${itemsBlock}`;
+
+  const result = await generateContentWithGeminiFallback(genAI, config, prompt, null, 30000, { maxTimeoutFailures: 1 });
+  const parsed = safeParseJson(result.response.text());
+  return Array.isArray(parsed?.results) ? parsed.results : [];
 }
 
 export async function checkEngineReferral(url, companyName, question) {

@@ -5,23 +5,25 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import {
-  dbRun, dbAll, dbGet, deductTokenAtomic, refundTokenAtomic,
+  dbRun, dbAll, dbGet, dbTransaction, deductTokenAtomic, refundTokenAtomic,
   recordTokenLedger, deductTokenWithLedger, refundTokenWithLedger,
   getIdempotencyRecord, claimIdempotencyKey, completeIdempotencyKey, failIdempotencyKey,
   findRecentCompletedIdempotency
 } from '../db.js';
 import { scrapeWebsiteMeta } from '../scraper.js';
 import { runGeoJourneyEvidenceProbes } from '../services/geoEvidenceProbeService.js';
-import { runGeminiGeoAudit, runGeminiGoogleAudit, normalizeGoogleAuditResult, CANONICAL_GOOGLE_PARAMETERS, generateGeminiQA, generateActionSolution, validateGeminiQAPair, checkEngineReferral,
+import { runGeminiGeoAudit, runGeminiGoogleAudit, normalizeGoogleAuditResult, CANONICAL_GOOGLE_PARAMETERS, generateGeminiQA, generateActionSolution, validateGeminiQAPair, validateGeminiQAPairBatch, checkEngineReferral,
   probeRealEngineReferral, resolveBrandProfileContext, resolveSafeSchemaOrgType, stampAuditDateOnSolution } from '../services/geminiService.js';
-import { runOpenAIGeoAudit, runOpenAIGoogleAudit, runOpenAICrossEngineAudit, validateQAPair, checkOpenAIEngineReferral, generateOpenAIActionSolution } from '../services/openaiService.js';
+import { runOpenAIGeoAudit, runOpenAIGoogleAudit, runOpenAICrossEngineAudit, validateQAPair, validateQAPairBatch, checkOpenAIEngineReferral, generateOpenAIActionSolution } from '../services/openaiService.js';
 import { generateMultiEngineQA, isProviderCreditOrAuthError } from '../services/qaService.js';
 import { classifyQaItem, detectAbsenceClaim, detectLanguageMatch, resolveLanguageMeta } from '../utils/qaAuditAnalyzer.js';
 import { inferRankingParamId, validateAndVerifyActionSolution } from '../utils/solutionValidator.js';
-import { runClaudeGeoAudit, runClaudeGoogleAudit, CLAUDE_FALLBACK_MODELS, createClaudeMessage, validateClaudeQAPair } from '../services/claudeService.js';
+import { runClaudeGeoAudit, runClaudeGoogleAudit, createClaudeMessage, validateClaudeQAPair, validateClaudeQAPairBatch } from '../services/claudeService.js';
+import { getCandidateGeminiModels } from '../services/modelRegistry.js';
 import { fetchSearchSnippet, fetchWikipediaSummary, simulateEngineSearch } from '../services/searchService.js';
 import { logUserAction } from '../services/auditService.js';
 import { generateMfaSecret, verifyTotp, buildOtpAuthUrl } from '../services/mfaService.js';
+import { getJaccardSimilarity } from '../utils/textDedup.js';
 
 function buildMfaSetupPayload(userId, email, mfaSecret, username, mfaToken = null) {
   return {
@@ -51,6 +53,11 @@ const JWT_SECRET = process.env.JWT_SECRET || (
 );
 
 const SAFE_ENGINE_UNAVAILABLE_MESSAGE = 'Engine unavailable this run';
+const RAW_PROVIDER_ERROR_RE = /\[GoogleGenerativeAI Error\]|generativelanguage\.googleapis\.com|api\s*key\s*(?:was\s+)?reported\s+as\s+leaked|API_KEY_INVALID|API_KEY_SERVICE_BLOCKED|invalid\s+x-api-key|AIza[0-9A-Za-z_-]{16,}|sk-[A-Za-z0-9_-]{16,}|credit balance is too low|insufficient_quota|403\s+Forbidden[^\n]{0,120}(?:api|key|gemini|generativelanguage|anthropic|openai)/i;
+
+function containsRawProviderError(input) {
+  return RAW_PROVIDER_ERROR_RE.test(String(input || ''));
+}
 
 function sanitizePublicEngineError() {
   return SAFE_ENGINE_UNAVAILABLE_MESSAGE;
@@ -64,10 +71,11 @@ function sanitizeEngineTelemetry(rawTelemetry) {
       sanitized[k] = entry;
       continue;
     }
-    if (entry.status === 'unavailable') {
+    const hasRawErr = containsRawProviderError(entry.error) || containsRawProviderError(entry.reason) || containsRawProviderError(entry.message);
+    if (entry.status === 'unavailable' || hasRawErr) {
       sanitized[k] = {
-        status: 'unavailable',
-        model: null,
+        status: entry.status === 'unavailable' || hasRawErr ? 'unavailable' : entry.status,
+        model: entry.status === 'unavailable' || hasRawErr ? null : (entry.model || null),
         error: SAFE_ENGINE_UNAVAILABLE_MESSAGE,
         reason: SAFE_ENGINE_UNAVAILABLE_MESSAGE,
         latency_ms: Number(entry.latency_ms) || 0,
@@ -233,18 +241,7 @@ export async function assertPublicProxyUrl(rawUrl) {
   return url;
 }
 
-// Token Similarity Check helper (Jaccard Similarity)
-function getJaccardSimilarity(str1, str2) {
-  const normalize = (s) => s.toLowerCase().replace(/[^a-z0-9\s]/g, '').split(/\s+/).filter(Boolean);
-  const words1 = new Set(normalize(str1));
-  const words2 = new Set(normalize(str2));
-  
-  const intersection = new Set([...words1].filter(x => words2.has(x)));
-  const union = new Set([...words1, ...words2]);
-  
-  if (union.size === 0) return 0;
-  return intersection.size / union.size;
-}
+// Unicode-aware getJaccardSimilarity is imported from ../utils/textDedup.js
 
 // Helper to simulate/fallback scores for cross-validation when API key fails or lacks credit
 const cleanEnvKey = (name) => cleanApiKey(process.env[name]);
@@ -1912,7 +1909,7 @@ async function executeJourneyAuditJob({ user, url, forceRefresh = false, idempot
           }
           try {
             const out = await runGeminiGeoAudit(url, meta.company_name, meta.crawling_issues, meta.live_signals);
-            engineTelemetry.gemini = { status: 'live_api', model: out?.__modelUsed || 'gemini-2.5-flash', latency_ms: Date.now() - t0 };
+            engineTelemetry.gemini = { status: 'live_api', model: out?.__modelUsed || 'gemini', latency_ms: Date.now() - t0 };
             onProgress?.('Cross-validating OpenAI GPT & Anthropic Claude...', 'OpenAI GPT');
             return out;
           } catch (e) {
@@ -1977,7 +1974,7 @@ async function executeJourneyAuditJob({ user, url, forceRefresh = false, idempot
           }
           try {
             const out = await runClaudeGeoAudit(url, meta.company_name, meta.crawling_issues, meta.live_signals);
-            engineTelemetry.claude = { status: 'live_api', model: out?.__modelUsed || CLAUDE_FALLBACK_MODELS[0], latency_ms: Date.now() - t0 };
+            engineTelemetry.claude = { status: 'live_api', model: out?.__modelUsed || 'claude', latency_ms: Date.now() - t0 };
             return out;
           } catch (e) {
             console.warn('Claude cross-audit failed:', e.message);
@@ -2568,11 +2565,14 @@ ${JSON.stringify(faqSchemaObj, null, 2)}
     }
     case 'core_web_vitals':
       return {
-        title: `Verified Main-Thread INP & CSS Content-Visibility Optimization for ${brand}`,
-        description: `Optimizes Interaction to Next Paint (INP < 200ms) and Cumulative Layout Shift (CLS < 0.1) on ${cleanCanonical} by deferring non-critical scripts, applying CSS layout containment to below-the-fold sections, and reserving explicit image dimensions.`,
+        title: `Main-Thread INP & CSS Content-Visibility Draft Template for ${brand}`,
+        description: `Draft optimization template for ${cleanCanonical} showing how to defer non-critical scripts, apply CSS layout containment to below-the-fold sections, and reserve explicit image dimensions. Replace bracketed script/image URLs with your actual asset paths.`,
         solution_type: 'code',
-        code_content: `<!-- 1. Defer non-critical third-party scripts in <head> to protect main-thread INP (< 200ms) -->
-<script src="${cleanCanonical}/assets/analytics-bundle.js" defer></script>
+        is_template_draft: true,
+        grounding_status: 'template_draft',
+        code_content: `<!-- DRAFT TEMPLATE: Replace [YOUR-EXISTING-SCRIPT-URL]${logoUrl ? '' : ' and [YOUR-VERIFIED-IMAGE-URL]'} with verified asset URLs on ${cleanCanonical} -->
+<!-- 1. Defer non-critical third-party scripts in <head> to protect main-thread INP (< 200ms) -->
+<script src="[YOUR-EXISTING-SCRIPT-URL]" defer></script>
 
 <!-- 2. Apply CSS layout & rendering containment to below-the-fold sections -->
 <style>
@@ -2584,7 +2584,7 @@ ${JSON.stringify(faqSchemaObj, null, 2)}
 
 <!-- 3. Reserve explicit width/height dimensions on all images for zero CLS -->
 <img
-  src="${logoUrl || `${cleanCanonical}/logo.png`}"
+  src="${logoUrl || '[YOUR-VERIFIED-IMAGE-URL]'}"
   alt="${brand} Official Logo"
   width="160"
   height="48"
@@ -2635,24 +2635,28 @@ Sitemap: ${cleanCanonical}/sitemap.xml
         ]
       };
     case 'keyword_entity_vectors': {
+      const hasVerifiedTopics = Array.isArray(profile.knowsAbout) && profile.knowsAbout.length > 0;
       const knowsSchemaObj = {
         '@context': 'https://schema.org',
         '@type': safeSchemaType,
         '@id': `${cleanCanonical}/#organization`,
         name: brand,
         url: `${cleanCanonical}/`,
-        knowsAbout: profile.knowsAbout
+        ...(hasVerifiedTopics ? { knowsAbout: profile.knowsAbout } : {})
       };
       return {
-        title: `Verified H1–H3 Semantic Hierarchy & Schema.org knowsAbout Entity Vectors for ${brand}`,
-        description: `Aligns your visible H1–H3 heading hierarchy with explicit Schema.org 'knowsAbout' topic vectors so LLM vector embeddings associate ${brand} with its core industry categories.`,
+        title: hasVerifiedTopics
+          ? `Verified H1–H3 Semantic Hierarchy & Schema.org knowsAbout Entity Vectors for ${brand}`
+          : `H1–H3 Semantic Hierarchy & Entity Vectors Draft Template for ${brand}`,
+        description: `Aligns your visible H1–H3 heading hierarchy with Schema.org ${safeSchemaType} entity metadata on ${cleanCanonical}.${hasVerifiedTopics ? '' : ' Add your verified knowsAbout topics before publishing.'}`,
         solution_type: 'code',
+        ...(hasVerifiedTopics ? {} : { is_template_draft: true, grounding_status: 'template_draft' }),
         code_content: `<!-- PART 1: Single Primary <h1> & Topic-Aligned <h2>/<h3> Hierarchy -->
-<h1>${brand} — ${profile.knowsAbout[0] || 'Official Platform & Core Services'}</h1>
-<h2>${profile.knowsAbout[1] || `Core Solutions & Capabilities of ${brand}`}</h2>
-<h3>${profile.knowsAbout[2] || `Verified Customer Programs & Standards`}</h3>
+<h1>${brand} — ${profile.knowsAbout[0] || '[ADD VERIFIED PRIMARY TOPIC]'}</h1>
+<h2>${profile.knowsAbout[1] || '[ADD VERIFIED SECONDARY TOPIC]'}</h2>
+<h3>${profile.knowsAbout[2] || '[ADD VERIFIED SUPPORTING TOPIC]'}</h3>
 
-<!-- PART 2: Explicit "knowsAbout" Entity Vectors in Schema.org ${safeSchemaType} JSON-LD -->
+<!-- PART 2: Schema.org ${safeSchemaType} JSON-LD (add verified "knowsAbout" topics as needed) -->
 <script type="application/ld+json">
 ${JSON.stringify(knowsSchemaObj, null, 2)}
 </script>`,
@@ -2665,15 +2669,18 @@ ${JSON.stringify(knowsSchemaObj, null, 2)}
     }
     case 'mobile_usability':
       return {
-        title: `Verified Mobile Viewport, Zero-CLS Aspect-Ratio & Multimodal Alt Markup for ${brand}`,
-        description: `Enforces responsive viewport sizing, explicit width/height image aspect ratios to prevent Cumulative Layout Shift (CLS), and entity-rich alt attributes for multimodal AI visual indexing on ${cleanCanonical}.`,
+        title: logoUrl
+          ? `Verified Mobile Viewport, Zero-CLS Aspect-Ratio & Multimodal Alt Markup for ${brand}`
+          : `Mobile Viewport & Zero-CLS Image Draft Template for ${brand}`,
+        description: `Enforces responsive viewport sizing, explicit width/height image aspect ratios to prevent Cumulative Layout Shift (CLS), and entity-rich alt attributes on ${cleanCanonical}.`,
         solution_type: 'code',
+        ...(logoUrl ? {} : { is_template_draft: true, grounding_status: 'template_draft' }),
         code_content: `<!-- 1. Responsive Viewport Meta Tag in <head> on ${cleanCanonical} -->
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 
 <!-- 2. Multimodal Accessible Image Markup with Explicit Dimensions (Zero CLS) -->
 <img
-  src="${logoUrl || `${cleanCanonical}/logo.png`}"
+  src="${logoUrl || '[YOUR-VERIFIED-IMAGE-URL]'}"
   alt="${brand} — Official Brand Logo and Primary Service Portal"
   width="180"
   height="60"
@@ -2705,8 +2712,8 @@ ${JSON.stringify(knowsSchemaObj, null, 2)}
         url: `${cleanCanonical}/`,
         ...(logoUrl ? { logo: logoUrl } : {}),
         ...(profile.iataCode ? { iataCode: profile.iataCode, icaoCode: profile.icaoCode } : {}),
-        sameAs: profile.sameAs,
-        knowsAbout: profile.knowsAbout
+        ...(Array.isArray(profile.sameAs) && profile.sameAs.length > 0 ? { sameAs: profile.sameAs } : {}),
+        ...(Array.isArray(profile.knowsAbout) && profile.knowsAbout.length > 0 ? { knowsAbout: profile.knowsAbout } : {})
       };
       return {
         title: `Verified ${safeSchemaType} E-E-A-T & Knowledge Graph JSON-LD for ${brand}`,
@@ -2734,8 +2741,8 @@ ${JSON.stringify(knowsSchemaObj, null, 2)}
             url: `${cleanCanonical}/`,
             ...(logoUrl ? { logo: logoUrl } : {}),
             ...(profile.iataCode ? { iataCode: profile.iataCode, icaoCode: profile.icaoCode } : {}),
-            sameAs: profile.sameAs,
-            knowsAbout: profile.knowsAbout
+            ...(Array.isArray(profile.sameAs) && profile.sameAs.length > 0 ? { sameAs: profile.sameAs } : {}),
+            ...(Array.isArray(profile.knowsAbout) && profile.knowsAbout.length > 0 ? { knowsAbout: profile.knowsAbout } : {})
           },
           {
             '@type': 'WebSite',
@@ -2812,6 +2819,8 @@ router.post(['/journey/generate-solution', '/journey/solution'], authenticateUse
           url,
           companyName,
           canonicalUrl,
+          entityGrounding,
+          detectedEntities,
         })
       : { valid: false, errors: ['No AI solution returned'] };
 
@@ -2836,6 +2845,8 @@ router.post(['/journey/generate-solution', '/journey/solution'], authenticateUse
         url,
         companyName,
         canonicalUrl,
+        entityGrounding,
+        detectedEntities,
       });
     }
 
@@ -2964,7 +2975,10 @@ router.get('/journey/history', authenticateUser, async (req, res) => {
       const crossValidation = safeJsonParse(j.cross_validation, null);
       const engineTelemetry = sanitizeEngineTelemetry(safeJsonParse(j.telemetry_json, null));
       const rawGoogleParams = safeJsonParse(j.google_parameters, []);
-      const parsedMeta = safeJsonParse(j.meta_json, null);
+      const rawParsedMeta = safeJsonParse(j.meta_json, null);
+      const parsedMeta = rawParsedMeta && typeof rawParsedMeta === 'object' && rawParsedMeta.engine_telemetry
+        ? { ...rawParsedMeta, engine_telemetry: sanitizeEngineTelemetry(rawParsedMeta.engine_telemetry) }
+        : rawParsedMeta;
       const isPsiFallback = j.crawl_status === 'psi_fallback' || Boolean(parsedMeta?.verified_psi_extracted);
       const isBlocked = !isPsiFallback && (j.crawl_status === 'blocked' || Boolean(parsedMeta?.crawl_blocked) || Boolean((parsedMeta?.is_bot_protected || parsedMeta?.is_unreachable) && parsedMeta?.verified_dom_extracted === false));
       const isInsufficient = !isBlocked && !isPsiFallback && (j.crawl_status === 'insufficient_data' || Boolean(parsedMeta?.crawl_insufficient));
@@ -3120,6 +3134,47 @@ async function verifyQaPairWithAi({ url, companyName, question, answer, sourceUr
     }
   }
   return validation;
+}
+
+async function verifyQaBatchWithAi({ url, companyName, items = [], skippedProviders = new Set(), validationErrors = [] }) {
+  const byIndex = new Map();
+  if (!items.length) return byIndex;
+
+  let batchRows = null;
+  if (cleanEnvKey('OPENAI_API_KEY') && !skippedProviders.has('openai')) {
+    try {
+      batchRows = await validateQAPairBatch(url, companyName, items);
+    } catch (e) {
+      console.warn('[qa/validate-batch] OpenAI batch error:', formatAiError(e));
+      validationErrors.push(`openai: ${formatAiError(e)}`);
+      if (isProviderCreditOrAuthError(e)) skippedProviders.add('openai');
+    }
+  }
+  if ((!Array.isArray(batchRows) || batchRows.length === 0) && cleanEnvKey('GEMINI_API_KEY') && !skippedProviders.has('gemini')) {
+    try {
+      batchRows = await validateGeminiQAPairBatch(url, companyName, items);
+    } catch (e) {
+      console.warn('[qa/validate-batch] Gemini batch error:', formatAiError(e));
+      validationErrors.push(`gemini: ${formatAiError(e)}`);
+      if (isProviderCreditOrAuthError(e)) skippedProviders.add('gemini');
+    }
+  }
+  if ((!Array.isArray(batchRows) || batchRows.length === 0) && cleanEnvKey('ANTHROPIC_API_KEY') && !skippedProviders.has('claude')) {
+    try {
+      batchRows = await validateClaudeQAPairBatch(url, companyName, items);
+    } catch (e) {
+      console.warn('[qa/validate-batch] Claude batch error:', formatAiError(e));
+      validationErrors.push(`claude: ${formatAiError(e)}`);
+      if (isProviderCreditOrAuthError(e)) skippedProviders.add('claude');
+    }
+  }
+
+  for (const row of (Array.isArray(batchRows) ? batchRows : [])) {
+    if (row && typeof row === 'object' && Number.isInteger(Number(row.index))) {
+      byIndex.set(Number(row.index), row);
+    }
+  }
+  return byIndex;
 }
 
 async function executeQaGenerateJob({
@@ -3434,22 +3489,61 @@ async function executeQaGenerateJob({
         .sort((a, b) => (b.score - a.score) || (a.orderIdx - b.orderIdx));
       return ranked.slice(0, 6).map(({ ps }) => `[${ps.url}]: ${ps.text}`).join(' | ');
     };
-    const referralStartTime = Date.now();
     const validationErrors = [];
+    reportProgress(`Fact-checking ${deduplicatedPairs.length} Q&As in batches...`, 'Validator');
 
-    reportProgress(`Fact-checking ${deduplicatedPairs.length} Q&As & verifying AI engine referrals...`, 'Validator');
-    const validationResults = await mapWithConcurrency(deduplicatedPairs, 6, async (pair, idx) => {
-      let validation = await verifyQaPairWithAi({
-        url,
-        companyName: meta.company_name,
+    const VAL_CHUNK_SIZE = 8;
+    const validationChunks = [];
+    for (let start = 0; start < deduplicatedPairs.length; start += VAL_CHUNK_SIZE) {
+      const slice = deduplicatedPairs.slice(start, start + VAL_CHUNK_SIZE).map((pair, offset) => ({
+        index: start + offset,
         question: pair.question,
         answer: pair.answer,
         sourceUrl: pair.source_url,
         sourceQuote: pair.source_quote,
         evidenceDigest: selectRelevantEvidenceDigest(pair),
+      }));
+      validationChunks.push(slice);
+    }
+
+    const batchMaps = await mapWithConcurrency(validationChunks, 3, (chunk) =>
+      verifyQaBatchWithAi({
+        url,
+        companyName: meta.company_name,
+        items: chunk,
         skippedProviders,
-        validationErrors
-      });
+        validationErrors,
+      })
+    );
+    const validationByIndex = new Map();
+    for (const m of batchMaps) {
+      for (const [k, v] of m.entries()) validationByIndex.set(k, v);
+    }
+
+    const maxReferralProbes = deduplicatedPairs.length > 15 ? 6 : Math.min(8, deduplicatedPairs.length);
+    const referralStartTime = Date.now();
+    reportProgress(`Checking live AI citations (up to ${maxReferralProbes} queries)...`, 'Referral Probe');
+
+    const withTimeout = (promise, ms) => Promise.race([
+      promise,
+      new Promise((_, reject) => setTimeout(() => reject(new Error(`Timed out after ${ms}ms`)), ms))
+    ]);
+
+    const validationResults = await mapWithConcurrency(deduplicatedPairs, 4, async (pair, idx) => {
+      let validation = validationByIndex.get(idx) || null;
+      if (!validation) {
+        validation = await verifyQaPairWithAi({
+          url,
+          companyName: meta.company_name,
+          question: pair.question,
+          answer: pair.answer,
+          sourceUrl: pair.source_url,
+          sourceQuote: pair.source_quote,
+          evidenceDigest: selectRelevantEvidenceDigest(pair),
+          skippedProviders,
+          validationErrors
+        });
+      }
 
       const isGroundedEvidence = pair.grounding_status === 'site_grounded' || pair.grounding_status === 'search_cited';
       const hasSourceQuote = Boolean(pair.source_quote && String(pair.source_quote).trim().length > 0);
@@ -3497,17 +3591,17 @@ async function executeQaGenerateJob({
         alert_message: 'Live citation simulation unavailable (provider unavailable or skipped in batch mode).',
         simulated_response: ''
       };
-      const withinReferralBudget = idx < 12 && (Date.now() - referralStartTime < 22000);
+      const withinReferralBudget = idx < maxReferralProbes && (Date.now() - referralStartTime < 15000);
       if (withinReferralBudget && cleanEnvKey('GEMINI_API_KEY') && !skippedProviders.has('gemini')) {
         try {
-          referral = await probeRealEngineReferral(url, meta.company_name, pair.question, fetchSearchSnippet);
+          referral = await withTimeout(probeRealEngineReferral(url, meta.company_name, pair.question, fetchSearchSnippet), 8000);
         } catch (e) {
           if (isProviderCreditOrAuthError(e)) skippedProviders.add('gemini');
         }
       }
       if (withinReferralBudget && referral.simulated_response === '' && cleanEnvKey('OPENAI_API_KEY') && !skippedProviders.has('openai')) {
         try {
-          referral = await checkOpenAIEngineReferral(url, meta.company_name, pair.question);
+          referral = await withTimeout(checkOpenAIEngineReferral(url, meta.company_name, pair.question), 8000);
         } catch (e2) {
           if (isProviderCreditOrAuthError(e2)) skippedProviders.add('openai');
         }
@@ -3528,49 +3622,66 @@ async function executeQaGenerateJob({
     reportProgress('Saving verified Q&A pairs to database...', 'Database');
     const canonicalFallbackUrl = meta?.canonical_url || (url.startsWith('http') ? url : `https://${url}`);
     const resolvedUrlCache = new Map();
-    const insertPromises = validationResults.map(async (resItem) => {
-      const { pair, validation, referral } = resItem;
-      const isValidInt = validation.is_valid ? 1 : 0;
-      const note = validation.reasoning || (isValidInt ? 'Matched retrieved site passage' : 'Unverified draft — review required');
-      const verifiedSourceUrl = pair.source_url
-        ? await verifyUrlResolves(pair.source_url, canonicalFallbackUrl, resolvedUrlCache)
-        : null;
-      const dbResult = await dbRun(
-        `INSERT INTO qa_pairs (user_id, question, answer, website_url, category, search_intent, keywords, language, referral_check, validated, validation_note, source_url, source_quote, grounding_status, ai_provider)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          user.id,
-          pair.question,
-          pair.answer,
-          url,
-          pair.category || 'general',
-          pair.search_intent || 'informational',
-          JSON.stringify(pair.keywords || []),
-          pair.language || 'english',
-          JSON.stringify(referral),
+    const preparedRows = await Promise.all(
+      validationResults.map(async (resItem) => {
+        const { pair, validation, referral } = resItem;
+        const isValidInt = validation.is_valid ? 1 : 0;
+        const note = validation.reasoning || (isValidInt ? 'Matched retrieved site passage' : 'Unverified draft — review required');
+        const verifiedSourceUrl = pair.source_url
+          ? await verifyUrlResolves(pair.source_url, canonicalFallbackUrl, resolvedUrlCache)
+          : null;
+        return {
+          pair,
+          referral,
           isValidInt,
           note,
           verifiedSourceUrl,
-          pair.source_quote || null,
-          pair.grounding_status || (isValidInt ? 'site_grounded' : 'unverified_draft'),
-          pair.ai_provider || Array.from(usedProviders)[0] || null
-        ]
-      );
-      return {
-        id: dbResult.lastID,
-        ...pair,
-        website_url: url,
-        validated: Boolean(isValidInt),
-        validation_note: note,
-        source_url: verifiedSourceUrl,
-        source_quote: pair.source_quote || null,
-        grounding_status: pair.grounding_status || (isValidInt ? 'site_grounded' : 'unverified_draft'),
-        ai_provider: pair.ai_provider || Array.from(usedProviders)[0] || null,
-        referral_check: referral
-      };
-    });
+          groundingStatus: pair.grounding_status || (isValidInt ? 'site_grounded' : 'unverified_draft'),
+          aiProvider: pair.ai_provider || Array.from(usedProviders)[0] || null,
+        };
+      })
+    );
 
-    const finalPairs = await Promise.all(insertPromises);
+    const finalPairs = await dbTransaction(async (txRun) => {
+      const inserted = [];
+      for (const item of preparedRows) {
+        const { pair, referral, isValidInt, note, verifiedSourceUrl, groundingStatus, aiProvider } = item;
+        const dbResult = await txRun(
+          `INSERT INTO qa_pairs (user_id, question, answer, website_url, category, search_intent, keywords, language, referral_check, validated, validation_note, source_url, source_quote, grounding_status, ai_provider)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            user.id,
+            pair.question,
+            pair.answer,
+            url,
+            pair.category || 'general',
+            pair.search_intent || 'informational',
+            JSON.stringify(pair.keywords || []),
+            pair.language || 'english',
+            JSON.stringify(referral),
+            isValidInt,
+            note,
+            verifiedSourceUrl,
+            pair.source_quote || null,
+            groundingStatus,
+            aiProvider,
+          ]
+        );
+        inserted.push({
+          id: dbResult.lastID,
+          ...pair,
+          website_url: url,
+          validated: Boolean(isValidInt),
+          validation_note: note,
+          source_url: verifiedSourceUrl,
+          source_quote: pair.source_quote || null,
+          grounding_status: groundingStatus,
+          ai_provider: aiProvider,
+          referral_check: referral,
+        });
+      }
+      return inserted;
+    });
 
     let tokensRemainingAfter = (await dbGet('SELECT tokens_remaining FROM users WHERE id = ?', [user.id]))?.tokens_remaining;
     let tokensCharged = 0;
@@ -5697,7 +5808,8 @@ router.post('/brand-safety/suggest', authenticateUser, async (req, res) => {
 
     const geminiKey = cleanEnvKey('GEMINI_API_KEY');
     const genAI = geminiKey ? new GoogleGenerativeAI(geminiKey) : null;
-    const model = genAI ? genAI.getGenerativeModel({ model: "gemini-2.5-flash" }) : null;
+    const liveGeminiModels = geminiKey ? await getCandidateGeminiModels(geminiKey, 'fast') : [];
+    const model = genAI && liveGeminiModels[0] ? genAI.getGenerativeModel({ model: liveGeminiModels[0] }) : null;
 
     const prompt = `You are an expert brand analyst. Based on the following website content for ${url} (${meta.company_name}), generate 3 specific "Ground Truth" facts that a customer might ask about the brand.
 These will be used to test if AI engines hallucinate. Good topics: Core pricing, primary feature, headquarters/location, or main value proposition.
@@ -5766,12 +5878,13 @@ router.post('/brand-safety/run', authenticateUser, async (req, res) => {
     const bsOpenaiKey = cleanEnvKey('OPENAI_API_KEY');
     const bsAnthropicKey = cleanEnvKey('ANTHROPIC_API_KEY');
     const enginesToRun = [];
-    if (bsGeminiKey) enginesToRun.push({ name: 'Gemini 2.5 Flash', type: 'gemini' });
+    const liveBsGeminiModels = bsGeminiKey ? await getCandidateGeminiModels(bsGeminiKey, 'fast') : [];
+    if (bsGeminiKey && liveBsGeminiModels[0]) enginesToRun.push({ name: `Google Gemini (${liveBsGeminiModels[0]})`, type: 'gemini' });
     if (OpenAI && bsOpenaiKey) enginesToRun.push({ name: 'ChatGPT (GPT-4o)', type: 'openai' });
     if (Anthropic && bsAnthropicKey) enginesToRun.push({ name: 'Anthropic Claude', type: 'anthropic' });
 
     const genAI = bsGeminiKey ? new GoogleGenerativeAI(bsGeminiKey) : null;
-    const geminiModel = genAI ? genAI.getGenerativeModel({ model: "gemini-2.5-flash" }) : null;
+    const geminiModel = genAI && liveBsGeminiModels[0] ? genAI.getGenerativeModel({ model: liveBsGeminiModels[0] }) : null;
 
     // Build probe tasks for parallel execution across all facts and engines
     const probeTasks = [];

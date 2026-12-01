@@ -2,13 +2,56 @@ import crypto from 'node:crypto';
 import { cleanApiKey } from './aiClients.js';
 
 const CACHE_TTL_MS = 15 * 60 * 1000;
-const geminiModelsCache = new Map();
-const openaiModelsCache = new Map();
+const MODEL_BLACKLIST_TTL_MS = 60 * 60 * 1000;
 
-export const GEMINI_FALLBACK_FAST = ['gemini-2.5-flash', 'gemini-2.5-pro'];
-export const GEMINI_FALLBACK_PRO = ['gemini-2.5-pro', 'gemini-2.5-flash'];
-export const OPENAI_FALLBACK_FAST = ['gpt-4.1-mini', 'gpt-4o-mini', 'gpt-4.1', 'gpt-4o'];
-export const OPENAI_FALLBACK_PRO = ['gpt-4.1', 'gpt-4o', 'gpt-4.1-mini', 'gpt-4o-mini'];
+const geminiModelsCache = new Map();
+const geminiLastKnownGood = new Map();
+const openaiModelsCache = new Map();
+const openaiLastKnownGood = new Map();
+const modelBlacklist = new Map();
+
+export function blacklistModel(provider, modelId, ttlMs = MODEL_BLACKLIST_TTL_MS) {
+  const prov = String(provider || '').trim().toLowerCase();
+  const id = String(modelId || '').replace(/^models\//, '').trim();
+  if (!prov || !id) return;
+  modelBlacklist.set(`${prov}:${id}`, Date.now() + Math.max(1000, Number(ttlMs) || MODEL_BLACKLIST_TTL_MS));
+}
+
+export function isModelBlacklisted(provider, modelId) {
+  const prov = String(provider || '').trim().toLowerCase();
+  const id = String(modelId || '').replace(/^models\//, '').trim();
+  if (!prov || !id) return false;
+  const key = `${prov}:${id}`;
+  const expiresAt = modelBlacklist.get(key);
+  if (!expiresAt) return false;
+  if (Date.now() >= expiresAt) {
+    modelBlacklist.delete(key);
+    return false;
+  }
+  return true;
+}
+
+export function isModelNotFoundError(err) {
+  const status = err?.status ?? err?.statusCode ?? err?.response?.status;
+  if (status === 404) return true;
+  const msg = String(err?.message || err || '').toLowerCase();
+  return (
+    msg.includes('404') ||
+    msg.includes('not_found_error') ||
+    msg.includes('model_not_found') ||
+    msg.includes('no longer available') ||
+    msg.includes('does not exist') ||
+    (msg.includes('not found') && msg.includes('model'))
+  );
+}
+
+export function clearModelRegistryCaches() {
+  geminiModelsCache.clear();
+  geminiLastKnownGood.clear();
+  openaiModelsCache.clear();
+  openaiLastKnownGood.clear();
+  modelBlacklist.clear();
+}
 
 function parseVersionTuple(id) {
   const m = String(id || '').match(/(\d+)(?:\.(\d+))?(?:\.(\d+))?/);
@@ -18,6 +61,7 @@ function parseVersionTuple(id) {
 
 const PUBLIC_GA_GEMINI_RE = /^gemini-\d+(?:\.\d+)?-(?:flash|pro|flash-lite)(?:-\d{3})?$/i;
 const EXCLUDED_GEMINI_RE = /argon|bison|gecko|unicorn|preview|exp|custom|tuned|thinking|audio|live|tts|imagen|veo|embedding|aqa|robotics|computer-use|latest/i;
+const NON_TEXT_GEMINI_RE = /argon|bison|gecko|unicorn|audio|live|tts|imagen|veo|embedding|aqa|robotics|computer-use/i;
 
 export function isRecognizedPublicGeminiModelId(id) {
   const clean = String(id || '').replace(/^models\//, '').trim();
@@ -26,7 +70,6 @@ export function isRecognizedPublicGeminiModelId(id) {
 
 function scoreGeminiModel(id, tier = 'fast') {
   const s = String(id || '').toLowerCase();
-  if (!isRecognizedPublicGeminiModelId(s)) return -10000;
   const [maj, min] = parseVersionTuple(s.replace(/^gemini-/, ''));
   let score = maj * 1000 + min * 100;
   if (tier === 'pro') {
@@ -37,63 +80,72 @@ function scoreGeminiModel(id, tier = 'fast') {
     else if (s.includes('pro')) score += 20;
   }
   if (s.includes('lite')) score -= 15;
+  if (/preview|exp/i.test(s)) score -= 50;
   return score;
 }
 
 export function selectPublicGeminiModels(rawModelEntries = [], tier = 'fast') {
-  const fallback = tier === 'pro' ? [...GEMINI_FALLBACK_PRO] : [...GEMINI_FALLBACK_FAST];
-  const eligible = [];
-  for (const entry of rawModelEntries) {
+  const preferred = [];
+  const secondary = [];
+
+  for (const entry of (Array.isArray(rawModelEntries) ? rawModelEntries : [])) {
     const id = typeof entry === 'string'
       ? entry.replace(/^models\//, '').trim()
       : String(entry?.name || '').replace(/^models\//, '').trim();
+    if (!id || isModelBlacklisted('gemini', id)) continue;
     const methods = typeof entry === 'string'
       ? ['generateContent']
       : (Array.isArray(entry?.supportedGenerationMethods) ? entry.supportedGenerationMethods : []);
-    if (methods.includes('generateContent') && isRecognizedPublicGeminiModelId(id)) {
-      eligible.push(id);
+    if (!methods.includes('generateContent')) continue;
+
+    if (isRecognizedPublicGeminiModelId(id)) {
+      preferred.push(id);
+    } else if (/^gemini-/i.test(id) && !NON_TEXT_GEMINI_RE.test(id)) {
+      secondary.push(id);
     }
   }
-  if (eligible.length === 0) return fallback;
-  const eligibleSet = new Set(eligible);
-  const preferredCurated = fallback.filter((id) => eligibleSet.has(id));
-  const sortedOther = [...eligibleSet]
-    .filter((id) => !preferredCurated.includes(id))
-    .sort((a, b) => scoreGeminiModel(b, tier) - scoreGeminiModel(a, tier));
-  return [...new Set([...preferredCurated, ...sortedOther.slice(0, 3), ...fallback])];
+
+  const pool = preferred.length > 0 ? [...new Set(preferred)] : [...new Set(secondary)];
+  return pool
+    .sort((a, b) => scoreGeminiModel(b, tier) - scoreGeminiModel(a, tier))
+    .slice(0, 5);
 }
 
-export async function getCandidateGeminiModels(rawKey = process.env.GEMINI_API_KEY, tier = 'fast') {
-  const fallback = tier === 'pro' ? [...GEMINI_FALLBACK_PRO] : [...GEMINI_FALLBACK_FAST];
+export async function getCandidateGeminiModels(rawKey = process.env.GEMINI_API_KEY, tier = 'fast', opts = {}) {
   const apiKey = cleanApiKey(rawKey);
-  if (!apiKey) return fallback;
+  if (!apiKey) return [];
 
-  const keyHash = `${tier}:${crypto.createHash('sha256').update(apiKey).digest('hex').slice(0, 12)}`;
+  const fetchFn = typeof opts.fetchFn === 'function' ? opts.fetchFn : globalThis.fetch;
+  const keyHash = crypto.createHash('sha256').update(apiKey).digest('hex').slice(0, 12);
   const cached = geminiModelsCache.get(keyHash);
   if (cached && Date.now() < cached.expiresAt) {
-    return cached.models;
+    return selectPublicGeminiModels(cached.entries, tier);
   }
 
   try {
-    const res = await globalThis.fetch(
+    const res = await fetchFn(
       `https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key=${encodeURIComponent(apiKey)}`,
-      { signal: AbortSignal.timeout(4000) }
+      { signal: AbortSignal.timeout(5000) }
     );
     if (res.ok) {
       const body = await res.json();
-      const models = Array.isArray(body?.models) ? body.models : [];
-      const merged = selectPublicGeminiModels(models, tier);
-      if (merged.length > 0) {
-        geminiModelsCache.set(keyHash, { models: merged, expiresAt: Date.now() + CACHE_TTL_MS });
-        return merged;
+      const entries = Array.isArray(body?.models) ? body.models : [];
+      const selected = selectPublicGeminiModels(entries, tier);
+      if (selected.length > 0) {
+        geminiModelsCache.set(keyHash, { entries, expiresAt: Date.now() + CACHE_TTL_MS });
+        geminiLastKnownGood.set(keyHash, entries);
+        return selected;
       }
     }
   } catch {
-    // Fall back to curated defaults
+    // Fall through to lastKnownGood if available
   }
 
-  geminiModelsCache.set(keyHash, { models: fallback, expiresAt: Date.now() + 60_000 });
-  return fallback;
+  const lastEntries = geminiLastKnownGood.get(keyHash);
+  if (Array.isArray(lastEntries) && lastEntries.length > 0) {
+    return selectPublicGeminiModels(lastEntries, tier);
+  }
+  return [];
 }
 
 function scoreOpenAIModel(id, tier = 'fast') {
@@ -113,46 +165,59 @@ function scoreOpenAIModel(id, tier = 'fast') {
   return score;
 }
 
-export async function getCandidateOpenAIModels(rawKey = process.env.OPENAI_API_KEY, tier = 'fast') {
-  const fallback = tier === 'pro' ? [...OPENAI_FALLBACK_PRO] : [...OPENAI_FALLBACK_FAST];
-  const apiKey = cleanApiKey(rawKey);
-  if (!apiKey) return fallback;
+function filterAndSortOpenAIModels(ids = [], tier = 'fast') {
+  const eligible = (Array.isArray(ids) ? ids : []).filter((id) =>
+    /^gpt-(?:4o|4\.[1-9]|5)/i.test(id) &&
+    !/realtime|audio|transcribe|tts|image|search|codex|instruct|preview|chat-latest/i.test(id) &&
+    !isModelBlacklisted('openai', id)
+  );
+  return [...new Set(eligible)]
+    .sort((a, b) => scoreOpenAIModel(b, tier) - scoreOpenAIModel(a, tier))
+    .slice(0, 4);
+}
 
-  const keyHash = `${tier}:${crypto.createHash('sha256').update(apiKey).digest('hex').slice(0, 12)}`;
+export async function getCandidateOpenAIModels(rawKey = process.env.OPENAI_API_KEY, tier = 'fast', opts = {}) {
+  const apiKey = cleanApiKey(rawKey);
+  if (!apiKey) return [];
+
+  const fetchFn = typeof opts.fetchFn === 'function' ? opts.fetchFn : globalThis.fetch;
+  const keyHash = crypto.createHash('sha256').update(apiKey).digest('hex').slice(0, 12);
   const cached = openaiModelsCache.get(keyHash);
   if (cached && Date.now() < cached.expiresAt) {
-    return cached.models;
+    return filterAndSortOpenAIModels(cached.ids, tier);
   }
 
   try {
-    const res = await globalThis.fetch('https://api.openai.com/v1/models', {
+    const res = await fetchFn('https://api.openai.com/v1/models', {
       headers: { Authorization: `Bearer ${apiKey}` },
-      signal: AbortSignal.timeout(4000),
+      signal: AbortSignal.timeout(5000),
     });
     if (res.ok) {
       const body = await res.json();
       const ids = Array.isArray(body?.data) ? body.data.map((m) => m?.id).filter(Boolean) : [];
-      const eligible = ids.filter((id) =>
-        /^gpt-(?:4o|4\.[1-9]|5)/i.test(id) &&
-        !/realtime|audio|transcribe|tts|image|search|codex|instruct|preview|chat-latest/i.test(id)
-      );
-      if (eligible.length > 0) {
-        const sorted = [...new Set(eligible)].sort((a, b) => scoreOpenAIModel(b, tier) - scoreOpenAIModel(a, tier));
-        const merged = [...new Set([...sorted.slice(0, 4), ...fallback])];
-        openaiModelsCache.set(keyHash, { models: merged, expiresAt: Date.now() + CACHE_TTL_MS });
-        return merged;
+      const selected = filterAndSortOpenAIModels(ids, tier);
+      if (selected.length > 0) {
+        openaiModelsCache.set(keyHash, { ids, expiresAt: Date.now() + CACHE_TTL_MS });
+        openaiLastKnownGood.set(keyHash, ids);
+        return selected;
       }
     }
   } catch {
-    // Fall back to curated defaults
+    // Fall through to lastKnownGood if available
   }
 
-  openaiModelsCache.set(keyHash, { models: fallback, expiresAt: Date.now() + 60_000 });
-  return fallback;
+  const lastIds = openaiLastKnownGood.get(keyHash);
+  if (Array.isArray(lastIds) && lastIds.length > 0) {
+    return filterAndSortOpenAIModels(lastIds, tier);
+  }
+  return [];
 }
 
-export async function chatCompletionWithOpenAIFallback(openai, params, tier = 'fast') {
-  const candidates = await getCandidateOpenAIModels(undefined, tier);
+export async function chatCompletionWithOpenAIFallback(openai, params, tier = 'fast', opts = {}) {
+  const candidates = await getCandidateOpenAIModels(opts.apiKey ?? openai?.apiKey, tier, opts);
+  if (candidates.length === 0) {
+    throw new Error('No live OpenAI models available');
+  }
   let lastErr = null;
   for (const modelId of candidates) {
     try {
@@ -160,12 +225,16 @@ export async function chatCompletionWithOpenAIFallback(openai, params, tier = 'f
       return { completion, modelUsed: modelId };
     } catch (err) {
       lastErr = err;
+      if (isModelNotFoundError(err)) {
+        blacklistModel('openai', modelId);
+        continue;
+      }
       const msg = String(err?.message || '').toLowerCase();
-      if (err?.status === 404 || msg.includes('model') || msg.includes('does not exist') || msg.includes('not found')) {
+      if (msg.includes('model')) {
         continue;
       }
       throw err;
     }
   }
-  throw lastErr || new Error('All OpenAI candidate models failed');
+  throw lastErr || new Error('All live OpenAI models failed');
 }

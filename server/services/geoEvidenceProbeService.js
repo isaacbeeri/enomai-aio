@@ -1,6 +1,6 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { cleanApiKey, createOpenAIClient, formatAiError } from './aiClients.js';
-import { getCandidateGeminiModels, chatCompletionWithOpenAIFallback } from './modelRegistry.js';
+import { getCandidateGeminiModels, chatCompletionWithOpenAIFallback, blacklistModel, isModelNotFoundError } from './modelRegistry.js';
 import { createClaudeMessage, getCandidateClaudeModels } from './claudeService.js';
 
 function extractCleanDomain(url) {
@@ -156,17 +156,24 @@ STRICT RULES:
   if (cleanGemini && llmCategories.length === 0) {
     try {
       const models = await getCandidateGeminiModels(cleanGemini, 'fast');
-      const genAI = new GoogleGenerativeAI(cleanGemini);
-      const model = genAI.getGenerativeModel({
-        model: models[0] || 'gemini-2.5-flash',
-        generationConfig: { temperature: 0, responseMimeType: 'application/json' },
-      });
-      const resp = await Promise.race([
-        model.generateContent(prompt),
-        new Promise((_, rej) => setTimeout(() => rej(new Error('Category extract timeout')), 6000)),
-      ]);
-      llmCategories = parseCatResp(resp?.response?.text?.() || '');
-    } catch {}
+      if (models.length > 0) {
+        const genAI = new GoogleGenerativeAI(cleanGemini);
+        const model = genAI.getGenerativeModel({
+          model: models[0],
+          generationConfig: { temperature: 0, responseMimeType: 'application/json' },
+        });
+        const resp = await Promise.race([
+          model.generateContent(prompt),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('Category extract timeout')), 6000)),
+        ]);
+        llmCategories = parseCatResp(resp?.response?.text?.() || '');
+      }
+    } catch (err) {
+      if (isModelNotFoundError(err)) {
+        const models = await getCandidateGeminiModels(cleanGemini, 'fast').catch(() => []);
+        if (models[0]) blacklistModel('gemini', models[0]);
+      }
+    }
   }
 
   const cleanOpenAI = cleanApiKey(openaiKey);
@@ -412,8 +419,9 @@ async function probeWithGemini(tasks, apiKey) {
   const cleanKey = cleanApiKey(apiKey);
   if (!cleanKey) return [];
   const models = await getCandidateGeminiModels(cleanKey, 'fast');
+  if (!models.length) return [];
   const genAI = new GoogleGenerativeAI(cleanKey);
-  const modelId = models[0] || 'gemini-2.5-flash';
+  const modelId = models[0];
   const model = genAI.getGenerativeModel({ model: modelId });
   const groundedModel = genAI.getGenerativeModel({ model: modelId, tools: [{ googleSearch: {} }] });
 
@@ -451,6 +459,7 @@ async function probeWithGemini(tasks, apiKey) {
         const text = resp?.response?.text?.() || '';
         return { taskObj: t, raw: text, modelId, citationBasis: 'parametric_model_output', groundedUrls: [], ok: true };
       } catch (err) {
+        if (isModelNotFoundError(err)) blacklistModel('gemini', modelId);
         return { taskObj: t, raw: '', modelId, ok: false, error: formatAiError(err) };
       }
     })

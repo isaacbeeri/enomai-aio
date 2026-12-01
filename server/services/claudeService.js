@@ -1,21 +1,15 @@
 import Anthropic from '@anthropic-ai/sdk';
 import crypto from 'node:crypto';
 import { cleanApiKey } from './aiClients.js';
+import { blacklistModel, isModelBlacklisted, isModelNotFoundError } from './modelRegistry.js';
 import dotenv from 'dotenv';
 dotenv.config();
 
 import { geoResponseSchema, normalizeGoogleAuditResult, formatPsiPromptBlock } from './geminiService.js';
 
-export const CLAUDE_FALLBACK_MODELS = [
-  'claude-sonnet-5-5',
-  'claude-sonnet-4-6',
-  'claude-sonnet-4-5',
-  'claude-haiku-5-5',
-  'claude-haiku-4-5',
-];
-
 const MODEL_CACHE_TTL_MS = 15 * 60 * 1000;
 const discoveredModelsCache = new Map();
+const lastKnownGoodClaude = new Map();
 
 function scoreModelPriority(id) {
   const s = String(id || '').toLowerCase();
@@ -31,22 +25,23 @@ function scoreModelPriority(id) {
  * Discovers active Claude model IDs from Anthropic /v1/models (cached for 15 min)
  * so audits never fail solely on retired hardcoded model snapshots.
  */
-export async function getCandidateClaudeModels(rawKey = process.env.ANTHROPIC_API_KEY) {
+export async function getCandidateClaudeModels(rawKey = process.env.ANTHROPIC_API_KEY, opts = {}) {
   const apiKey = cleanApiKey(rawKey);
-  if (!apiKey) return [...CLAUDE_FALLBACK_MODELS];
+  if (!apiKey) return [];
 
+  const fetchFn = typeof opts.fetchFn === 'function' ? opts.fetchFn : globalThis.fetch;
   const keyHash = crypto.createHash('sha256').update(apiKey).digest('hex').slice(0, 16);
   const cached = discoveredModelsCache.get(keyHash);
   if (cached && Date.now() < cached.expiresAt) {
-    return cached.models;
+    return cached.models.filter((id) => !isModelBlacklisted('claude', id));
   }
 
   let liveIds = [];
   for (const apiVer of ['2023-06-01', '2026-10-21']) {
     try {
-      const res = await globalThis.fetch('https://api.anthropic.com/v1/models?limit=30', {
+      const res = await fetchFn('https://api.anthropic.com/v1/models?limit=30', {
         headers: { 'x-api-key': apiKey, 'anthropic-version': apiVer },
-        signal: AbortSignal.timeout(4000),
+        signal: AbortSignal.timeout(5000),
       });
       if (!res.ok) continue;
       const body = await res.json();
@@ -56,24 +51,20 @@ export async function getCandidateClaudeModels(rawKey = process.env.ANTHROPIC_AP
         break;
       }
     } catch {
-      // Ignore model discovery error and use curated fallback IDs
+      // Try next header version or cached lastKnownGood
     }
   }
 
-  let candidates;
-  if (liveIds.length > 0) {
-    const liveSet = new Set(liveIds);
-    const preferredLive = CLAUDE_FALLBACK_MODELS.filter(id => liveSet.has(id));
-    const remainingLive = liveIds
-      .filter(id => !preferredLive.includes(id))
-      .sort((a, b) => scoreModelPriority(a) - scoreModelPriority(b));
-    candidates = [...preferredLive, ...remainingLive];
-  } else {
-    candidates = [...CLAUDE_FALLBACK_MODELS];
-  }
+  const sourceIds = liveIds.length > 0 ? liveIds : (lastKnownGoodClaude.get(keyHash) || []);
+  const sorted = [...new Set(sourceIds)]
+    .filter((id) => !isModelBlacklisted('claude', id))
+    .sort((a, b) => scoreModelPriority(a) - scoreModelPriority(b));
 
-  discoveredModelsCache.set(keyHash, { models: candidates, expiresAt: Date.now() + MODEL_CACHE_TTL_MS });
-  return candidates;
+  if (liveIds.length > 0) {
+    discoveredModelsCache.set(keyHash, { models: sorted, expiresAt: Date.now() + MODEL_CACHE_TTL_MS });
+    lastKnownGoodClaude.set(keyHash, liveIds);
+  }
+  return sorted;
 }
 
 const getClaude = (rawKey = process.env.ANTHROPIC_API_KEY) => {
@@ -102,6 +93,9 @@ function withClaudeFallback(client, apiKey) {
   return {
     create: async (params) => {
       const candidates = await getCandidateClaudeModels(apiKey);
+      if (candidates.length === 0) {
+        throw new Error('No live Anthropic Claude models available');
+      }
       let lastErr;
       for (const modelId of candidates) {
         try {
@@ -113,12 +107,16 @@ function withClaudeFallback(client, apiKey) {
         } catch (err) {
           lastErr = err;
           console.warn(`[CLAUDE SERVICE] Model ${modelId} failed: ${err?.message}`);
+          if (isModelNotFoundError(err)) {
+            blacklistModel('claude', modelId);
+            continue;
+          }
           if (isFatalAuthOrBillingError(err)) {
             throw err;
           }
         }
       }
-      throw lastErr;
+      throw lastErr || new Error('All live Claude models failed');
     },
   };
 }
@@ -166,7 +164,6 @@ export async function runClaudeGeoAudit(url, companyName, crawlingIssues = [], l
   `;
 
   const completion = await createClaudeMessage({
-    model: CLAUDE_FALLBACK_MODELS[0],
     max_tokens: 4000,
     system: `You are an expert GEO auditor. Evaluate the website GEO metrics. 
     You must output a single, raw JSON object matching the following structure. Do NOT include markdown blocks, backticks, or preamble. Just return the raw JSON text.
@@ -247,7 +244,6 @@ export async function runClaudeGoogleAudit(url, companyName, liveSignals = {}, c
   `;
 
   const completion = await createClaudeMessage({
-    model: CLAUDE_FALLBACK_MODELS[0],
     max_tokens: 4000,
     system: `You are an expert Google & AI Overview ranking auditor. Return ONLY a raw JSON object (no markdown formatting) with keys: overall_google_score (0-100), aio_readiness_score (0-100), information_gain_score (0-100), summary_insight (string), and parameters (array of 10 objects with name, score (0-10), explanation, recommendation, remedy_title).`,
     messages: [{ role: 'user', content: prompt }],
@@ -294,11 +290,10 @@ export async function generateClaudeQA(url, companyName, numQuestions, focusArea
 
   Rules:
   - Answers must be direct, factual, and 2-3 sentences grounded in the evidence above.
-  - NEVER ASSERT SITE-WIDE ABSENCE: Never claim "${companyName} does not list exact pricing", "does not publish", or "does not offer" something on its site unless a crawled quote explicitly states that policy. If the crawled pages do not contain the answer, state honestly in ${language}: "Not found in the crawled pages (${crawledPagesList.slice(0, 3).join(', ') || url})." (or in Hebrew: "לא נמצא בדפים שנסרקו (${crawledPagesList.slice(0, 3).join(', ') || url}).").
+  - NEVER GENERATE UNPROMPTED PRICING OR ABSENCE Q&AS: Do NOT invent questions about pricing, fees, plans, or discounts unless verified pricing passages explicitly appear in VERIFIED WEBSITE EVIDENCE (or the user explicitly requested it in MANDATORY TARGET QUESTIONS). NEVER claim "${companyName} has no pricing", "does not list/publish/disclose pricing", or lacks a service. If a mandatory target question asks about details absent from the sampled excerpts, do NOT claim absence—state neutrally in ${language} that current details should be confirmed directly on ${url}.
   - CRITICAL LANGUAGE RULE: Write "question", "answer", and "category" 100% in natural ${language}, while copying "source_quote" verbatim in its original language + matching "source_url".`;
 
   const completion = await createClaudeMessage({
-    model: CLAUDE_FALLBACK_MODELS[0],
     max_tokens: 4500,
     system: `You are an expert GEO strategist generating citable Q&A pairs. Return ONLY a raw JSON object (no markdown formatting) with key "qa_pairs" containing an array of objects with keys: question (string), answer (string), category (string), search_intent (string), keywords (array of strings), source_url (string), source_quote (string).`,
     messages: [{ role: 'user', content: prompt }],
@@ -325,7 +320,6 @@ export async function validateClaudeQAPair(url, companyName, question, answer, e
   Answer: ${answer}`;
 
   const completion = await createClaudeMessage({
-    model: CLAUDE_FALLBACK_MODELS[0],
     max_tokens: 700,
     system: 'You are an expert Q&A validator. Return ONLY a raw JSON object (no markdown formatting) with keys: is_valid (boolean), reasoning (string), sources_found (boolean), domain_match (boolean), company_match (boolean), unsupported_claims (string[]), sanitized_answer (string).',
     messages: [{ role: 'user', content: prompt }],
@@ -333,4 +327,33 @@ export async function validateClaudeQAPair(url, companyName, question, answer, e
   });
 
   return parseClaudeJson(completion.content[0].text);
+}
+
+export async function validateClaudeQAPairBatch(url, companyName, items = []) {
+  if (!Array.isArray(items) || items.length === 0) return [];
+  const itemsBlock = items.map((it) => {
+    const ev = it.sourceQuote
+      ? `VERIFIED PASSAGE (${it.sourceUrl || url}): "${String(it.sourceQuote).slice(0, 450)}"`
+      : (it.evidenceDigest ? `CRAWLED CONTEXT: ${String(it.evidenceDigest).slice(0, 450)}` : 'No crawled passage supplied.');
+    return `[Item ${it.index}]
+Question: ${it.question}
+Answer: ${it.answer}
+Evidence: ${ev}`;
+  }).join('\n\n');
+
+  const prompt = `Validate each Q&A item below about "${companyName}" at website ${url}.
+Cross-Lingual Rule: Q&As may be translated while the crawled quote is in its original language.
+ABSENCE-CLAIM RULE: If an Answer asserts the brand has no pricing, does not list/publish/disclose something, or says info was not found in crawled pages, set is_valid=false and include it in unsupported_claims unless stated verbatim in Evidence.
+CLAIM-LEVEL RULE: List any unsupported detail in unsupported_claims, set is_valid=false, and provide sanitized_answer removing unsupported details.
+${itemsBlock}`;
+
+  const completion = await createClaudeMessage({
+    max_tokens: 2200,
+    system: 'You are an expert batch Q&A validator. Return ONLY raw JSON (no markdown) with key "results": array of { index (integer), is_valid (boolean), reasoning (string), sources_found (boolean), domain_match (boolean), company_match (boolean), unsupported_claims (string[]), sanitized_answer (string) }.',
+    messages: [{ role: 'user', content: prompt }],
+    temperature: 0.1
+  });
+
+  const parsed = parseClaudeJson(completion.content[0].text);
+  return Array.isArray(parsed?.results) ? parsed.results : [];
 }

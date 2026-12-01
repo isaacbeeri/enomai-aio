@@ -152,6 +152,72 @@ export async function validateQAPair(url, companyName, question, answer, evidenc
   return JSON.parse(completion.choices[0].message.content);
 }
 
+export async function validateQAPairBatch(url, companyName, items = []) {
+  if (!Array.isArray(items) || items.length === 0) return [];
+  const openai = getOpenAI();
+  const host = new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`).hostname;
+
+  const itemsBlock = items.map((it) => {
+    const ev = it.sourceQuote
+      ? `VERIFIED PASSAGE (${it.sourceUrl || url}): "${String(it.sourceQuote).slice(0, 450)}"`
+      : (it.evidenceDigest ? `CRAWLED CONTEXT: ${String(it.evidenceDigest).slice(0, 450)}` : 'No crawled passage supplied.');
+    return `[Item ${it.index}]
+Question: ${it.question}
+Answer: ${it.answer}
+Evidence: ${ev}`;
+  }).join('\n\n');
+
+  const prompt = `Validate each Q&A item below about "${companyName}" at domain ${host}.
+Strict domain rule: Evaluate ONLY against https://${host}/ and each item's supplied crawled evidence.
+Cross-Lingual Rule: Questions/answers may be translated (e.g., Mandarin, Hebrew, Arabic) while the crawled quote is in English/original language. Set is_valid=true if the answer accurately conveys facts in the evidence for "${companyName}" without invented numbers or competitor confusion.
+ABSENCE-CLAIM RULE: If an Answer asserts the brand "does not list", "does not publish", "has no pricing", or says info was "not found in the crawled pages", set is_valid=false and include it in unsupported_claims unless the supplied evidence explicitly states that policy verbatim.
+CLAIM-LEVEL RULE: If any detail in an Answer is NOT supported by its evidence, list exact unsupported phrases in unsupported_claims, set is_valid=false, and provide sanitized_answer removing ONLY unsupported details. Otherwise set unsupported_claims: [] and sanitized_answer: "".
+
+Return strict JSON with "results" containing ONE entry per input Item matching its exact integer "index":
+${itemsBlock}`;
+
+  const batchSchema = makeSchemaStrict({
+    type: 'object',
+    properties: {
+      results: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            index: { type: 'integer' },
+            is_valid: { type: 'boolean' },
+            reasoning: { type: 'string' },
+            sources_found: { type: 'boolean' },
+            domain_match: { type: 'boolean' },
+            company_match: { type: 'boolean' },
+            unsupported_claims: { type: 'array', items: { type: 'string' } },
+            sanitized_answer: { type: 'string' }
+          }
+        }
+      }
+    }
+  });
+
+  const completion = await createDynamicCompletion(openai, {
+    messages: [
+      { role: 'system', content: 'You are an expert batch Q&A fact-checker. Validate every item accurately against its supplied evidence and return strict JSON.' },
+      { role: 'user', content: prompt }
+    ],
+    response_format: {
+      type: 'json_schema',
+      json_schema: {
+        name: 'qa_validation_batch',
+        schema: batchSchema,
+        strict: true
+      }
+    },
+    temperature: 0.1
+  });
+
+  const parsed = JSON.parse(completion.choices[0].message.content);
+  return Array.isArray(parsed?.results) ? parsed.results : [];
+}
+
 export async function checkOpenAIEngineReferral(url, companyName, question) {
   const openai = getOpenAI();
   const host = url.replace(/^(https?:\/\/)?(www\.)?/, '').split('/')[0];
@@ -365,7 +431,7 @@ TARGET BRAND PROFILE:
 
 MANDATORY ACCURACY & DEPLOYABILITY RULES:
 1. CANONICAL DOMAIN INTEGRITY: Always use the exact canonical domain (${canonicalUrl}). If Brand Name looks like a long page title/tagline (e.g. contains ":" or "|"), use the concise short brand name rather than the full title string.
-2. ZERO DUMMY PLACEHOLDERS & ZERO UNVERIFIED CLAIMS (CRITICAL): NEVER output placeholders like "YOUR_LOGO_PATH.png", "YOUR_PHONE", "YOUR_NAME", or "YOUR_CITY". Use verified logo "${logoUrl}" (omit if empty). NEVER invent unverified headquarters/addresses, metrics, or plain-text reference labels (like "Wikidata" without a real URL) that are not present in Existing Entity Grounding Signals or Detected Schema Snippets.
+2. ZERO DUMMY PLACEHOLDERS & ZERO UNVERIFIED CLAIMS (CRITICAL): NEVER output placeholders like "YOUR_LOGO_PATH.png", "YOUR_PHONE", "YOUR_NAME", or "YOUR_CITY". Use verified logo "${logoUrl}" (omit from JSON-LD if empty, or use "[YOUR-VERIFIED-IMAGE-URL]" in HTML draft templates). NEVER invent founding dates, street addresses, telephone numbers, contact emails, customer/office/employee counts, SLA/uptime percentages, pricing/free trials, certifications (ISO 27001, SOC 2, HIPAA, PCI-DSS), unverified sameAs/LinkedIn/Wikidata URLs, knowsAbout topics, or fabricated script/image paths (like "/assets/analytics-bundle.js" or "/logo.png") that are not literally present in Existing Entity Grounding Signals or Detected Schema Snippets. Omit unverified optional fields cleanly.
 3. CLEAN FORMATTING, PUBLIC COPY & NON-DESTRUCTIVE ADDITIVE ENRICHMENT: Format HTML and JSON-LD with clean multi-line indentation (never single-line minified HTML), avoid hardcoded inline style="..." colors/borders so the host website's CSS applies cleanly, and NEVER write internal meta-phrases like "as stated in official schema" or "per GEO audit" inside visible public HTML text. Output complete, copy-pasteable JSON-LD or HTML/CSS snippet ready for production deployment.
    - If the item relates to "AI Overview" or "Extractability": generate an exact HTML <section class="aio-answer-block"> containing a 45-word direct answer definition for ${companyName} followed by a structured HTML comparison <table> or <ol> list.
    - If the item relates to "Information Gain" or "Original Data": NEVER invent statistics, office counts, customer counts, trial terms, SLA numbers, or "Source: ... official data" / "Last Verified:" claims. Only emit facts explicitly present in Existing Entity Grounding Signals with their exact URL; otherwise emit a clean HTML <aside> draft template with explicit empty placeholders ([ADD YOUR VERIFIED METRIC], [ADD YOUR FIGURE], [ADD OFFICIAL SOURCE URL & DATE]) and NO "Verified" wording in the heading, aria-label, title, or source line.
@@ -451,7 +517,7 @@ export async function generateOpenAIQA(url, companyName, numQuestions, focusArea
   Strict Rules:
   - Output EXACTLY ${numQuestions} unique items in qa_pairs.
   - Answers must be direct, factual, citable (2-3 sentences), grounded ONLY in the verified evidence above for "${companyName}". Never invent unverified prices, features, or competitor claims.
-  - NEVER ASSERT SITE-WIDE ABSENCE: Never claim "${companyName} does not list exact pricing", "does not publish", or "does not offer" something on its site unless a crawled quote explicitly states that policy. If the crawled pages do not contain the answer, state honestly in ${language}: "Not found in the crawled pages (${crawledPagesList.slice(0, 3).join(', ') || url})." (or in Hebrew: "לא נמצא בדפים שנסרקו (${crawledPagesList.slice(0, 3).join(', ') || url}).").
+  - NEVER GENERATE UNPROMPTED PRICING OR ABSENCE Q&AS: Do NOT invent questions about pricing, fees, plans, or discounts unless verified pricing passages explicitly appear in VERIFIED WEBSITE EVIDENCE (or the user explicitly requested it in MANDATORY TARGET QUESTIONS). NEVER claim "${companyName} has no pricing", "does not list/publish/disclose pricing", or lacks a service. If a mandatory target question asks about details absent from the sampled excerpts, do NOT claim absence—state neutrally in ${language} that current details should be confirmed directly on ${url}.
   - CRITICAL LANGUAGE RULE: Write "question", "answer", and "category" 100% in natural ${language} (if ${language} is Hebrew, write fluent Hebrew—NEVER leave English sentences inside "answer"). Copy "source_quote" verbatim in its original source language from VERIFIED WEBSITE EVIDENCE and set "source_url" to the matching passage URL.
   - Return strict JSON matching the schema.`;
 

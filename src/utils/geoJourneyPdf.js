@@ -1,4 +1,5 @@
 import { ensurePdfFonts, PdfReportBuilder, fetchLogoPairForPdf } from './pdfEngine.js';
+import { redactSensitiveProviderErrors } from './errorRedactor.js';
 
 function cleanDomain(url) {
   return String(url || '')
@@ -233,14 +234,16 @@ export const generateGeoJourneyPdf = async ({
 
   if (isUnscoredDiagnostic) {
     const isBlockedCase = isCrawlBlocked && !isCrawlInsufficient;
-    const blockReason = isBlockedCase
-      ? (result.crawl_block_reason ||
-        result.meta?.crawling_issues?.join(', ') ||
-        'Target origin returned an Edge WAF / bot challenge or refused direct crawler extraction.')
-      : (result.crawl_insufficient_reason ||
-        result.meta?.crawl_insufficient_reason ||
-        result.meta?.crawling_issues?.join(', ') ||
-        'Target returned minimal crawlable static HTML or a login/auth wall.');
+    const blockReason = redactSensitiveProviderErrors(
+      isBlockedCase
+        ? (result.crawl_block_reason ||
+          result.meta?.crawling_issues?.join(', ') ||
+          'Target origin returned an Edge WAF / bot challenge or refused direct crawler extraction.')
+        : (result.crawl_insufficient_reason ||
+          result.meta?.crawl_insufficient_reason ||
+          result.meta?.crawling_issues?.join(', ') ||
+          'Target returned minimal crawlable static HTML or a login/auth wall.')
+    );
 
     const metrics = result.crawl_metrics || result.meta?.crawl_metrics || {};
     const metricLine = metrics.word_count !== undefined
@@ -661,7 +664,7 @@ export const generateGeoJourneyPdf = async ({
           ep.entity_correct || (ep.correct_company ? 'Observed' : 'Not observed'),
           ep.answer_useful || (ep.useful_answer ? 'Useful' : 'Not observed'),
           citedList,
-          String(ep.answer_excerpt || ep.response_excerpt || 'Not observed').slice(0, 110),
+          redactSensitiveProviderErrors(String(ep.answer_excerpt || ep.response_excerpt || 'Not observed')).slice(0, 110),
         ];
       }),
     });
@@ -942,7 +945,7 @@ export const generateGeoJourneyPdf = async ({
       ],
       rows: googleParams.slice(0, 12).map((p) => {
         const paramLabel = relabelStaticHtmlParamName(p.name || p.parameter || '', { cwvMeasuredByPsi });
-        const rawNote = sanitizeCausalLanguage(p.explanation || p.reason || p.recommendation || '-');
+        const rawNote = redactSensitiveProviderErrors(sanitizeCausalLanguage(p.explanation || p.reason || p.recommendation || '-'));
         const suppressScore = isInconclusiveCrawl && !/entity|schema/i.test(paramLabel);
         return [
           { text: paramLabel, bold: true },

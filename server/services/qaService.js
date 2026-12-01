@@ -1,8 +1,8 @@
 import { generateGeminiQA } from './geminiService.js';
 import { generateOpenAIQA } from './openaiService.js';
-import { generateClaudeQA, CLAUDE_FALLBACK_MODELS } from './claudeService.js';
+import { generateClaudeQA } from './claudeService.js';
 import { formatAiError } from './aiClients.js';
-import { detectLanguageMatch, resolveLanguageMeta } from '../utils/qaAuditAnalyzer.js';
+import { detectAbsenceClaim, detectLanguageMatch, resolveLanguageMeta } from '../utils/qaAuditAnalyzer.js';
 
 const SKIP_BOILERPLATE_RE = /(?:skip to (?:main |primary )?content|skip navigation|cookie policy|accept all cookies|דלג לתוכן|מדיניות עוגיות)/i;
 
@@ -365,63 +365,52 @@ export async function generateMultiEngineQA({
   const providerErrors = [];
   const disabledProviders = new Set();
 
-  const BATCH_SIZE = 10;
-  const maxBatches = Math.min(5, Math.ceil(count / BATCH_SIZE) + 1);
+  const BATCH_SIZE = 8;
+  const maxWaves = Math.min(4, Math.ceil(count / BATCH_SIZE) + 1);
+  const validEvidenceUrls = new Set(evidencePassages.map((ep) => String(ep?.url || '').trim()).filter(Boolean));
+  let batchCounter = 0;
 
-  for (let batchIdx = 0; batchIdx < maxBatches && cleanGrounded.length < count; batchIdx++) {
-    const remaining = count - cleanGrounded.length;
-    const batchAskCount = remaining > 4 ? Math.min(12, remaining + 2) : remaining;
+  const executeBatch = async (batchIdx, batchAskCount, focusSlice, targetsForBatch, avoidSnapshot) => {
     const rotatedPassages = rotatePassagesForBatch(evidencePassages, batchIdx);
     const enrichedBatchContext = enrichLiveContextWithPassages(liveContext, rotatedPassages);
-
-    const avoidSample = [...existingSet].slice(-28);
-    const avoidClause = avoidSample.length > 0
-      ? `AVOID REPEATING THESE ALREADY COVERED QUESTIONS: ${avoidSample.join(' || ')}`
+    const avoidClause = avoidSnapshot.length > 0
+      ? `AVOID REPEATING THESE ALREADY COVERED QUESTIONS: ${avoidSnapshot.join(' || ')}`
       : '';
-
     const passagesDigest = rotatedPassages
       .slice(0, 18)
       .map((p, idx) => `[${idx + 1}] (${p.url}) [${p.section || 'Section'}]: ${p.text}`)
       .join(' | ');
-
     const effectiveFocusAreas = [
-      ...(Array.isArray(focusAreas) ? focusAreas : []),
+      ...focusSlice,
       groundedInstruction,
       avoidClause,
       passagesDigest ? `SITE EVIDENCE EXCERPTS: ${passagesDigest.slice(0, 3600)}` : '',
     ].filter(Boolean);
 
-    const batchTargets = batchIdx === 0 ? exampleList : [];
-
     const runEngineAttempt = async (engineName) => {
       if (engineName === 'gemini') {
-        const res = await generateGeminiQA(url, companyName, batchAskCount, effectiveFocusAreas, [language], batchTargets, enrichedBatchContext);
+        const res = await generateGeminiQA(url, companyName, batchAskCount, effectiveFocusAreas, [language], targetsForBatch, enrichedBatchContext);
         const rawList = Array.isArray(res) ? res : (Array.isArray(res?.qa_pairs) ? res.qa_pairs : []);
-        return { pairs: rawList.filter(p => p && typeof p === 'object'), modelLabel: res?.__modelUsed || 'gemini-2.5-flash' };
+        return { pairs: rawList.filter(p => p && typeof p === 'object'), modelLabel: res?.__modelUsed || 'gemini' };
       }
       if (engineName === 'openai') {
-        const res = await generateOpenAIQA(url, companyName, batchAskCount, effectiveFocusAreas, [language], batchTargets, enrichedBatchContext);
+        const res = await generateOpenAIQA(url, companyName, batchAskCount, effectiveFocusAreas, [language], targetsForBatch, enrichedBatchContext);
         const rawList = Array.isArray(res) ? res : (Array.isArray(res?.qa_pairs) ? res.qa_pairs : []);
-        return { pairs: rawList, modelLabel: res?.__modelUsed || 'gpt-4o-mini' };
+        return { pairs: rawList, modelLabel: res?.__modelUsed || 'openai' };
       }
-      const res = await generateClaudeQA(url, companyName, batchAskCount, effectiveFocusAreas, [language], batchTargets, enrichedBatchContext);
+      const res = await generateClaudeQA(url, companyName, batchAskCount, effectiveFocusAreas, [language], targetsForBatch, enrichedBatchContext);
       const rawList = Array.isArray(res) ? res : (Array.isArray(res?.qa_pairs) ? res.qa_pairs : []);
-      return { pairs: rawList, modelLabel: res?.__modelUsed || CLAUDE_FALLBACK_MODELS[0] };
+      return { pairs: rawList, modelLabel: res?.__modelUsed || 'claude' };
     };
 
-    let batchPairs = [];
-    let batchModel = null;
     for (const engineName of ['gemini', 'openai', 'claude']) {
       if (disabledProviders.has(engineName)) continue;
       try {
         const { pairs, modelLabel } = await runEngineAttempt(engineName);
         if (Array.isArray(pairs) && pairs.length > 0) {
-          // Enforce script language compliance (reject English answers to Hebrew/Arabic/CJK requests)
           const localizedPairs = pairs.filter(p => matchesRequestedScript(p?.question, language) && matchesRequestedScript(p?.answer, language));
           if (localizedPairs.length > 0) {
-            batchPairs = localizedPairs;
-            batchModel = modelLabel;
-            break;
+            return { batchPairs: localizedPairs, batchModel: modelLabel };
           }
           providerErrors.push(`${engineName}: output did not match requested ${language} script`);
         }
@@ -434,48 +423,86 @@ export async function generateMultiEngineQA({
         }
       }
     }
+    return { batchPairs: [], batchModel: null };
+  };
 
-    if (batchPairs.length === 0) break;
+  for (let waveIdx = 0; waveIdx < maxWaves && cleanGrounded.length < count; waveIdx++) {
+    const remaining = count - cleanGrounded.length;
+    const concurrency = remaining > BATCH_SIZE ? 2 : 1;
+    const avoidSnapshot = [...existingSet].slice(-28);
+    const baseFocus = Array.isArray(focusAreas) ? focusAreas : [];
 
-    chosenProviders.add(batchModel);
-    let addedInBatch = 0;
-
-    const validEvidenceUrls = new Set(evidencePassages.map((ep) => String(ep?.url || '').trim()).filter(Boolean));
-    for (const p of batchPairs) {
-      if (cleanGrounded.length >= count) break;
-      const q = String(p?.question || '').trim();
-      const a = String(p?.answer || '').trim();
-      if (!q || !a) continue;
-      const qKey = q.toLowerCase();
-      if (existingSet.has(qKey)) continue;
-      if (isMenuBoilerplate(a) || isGenericSaaSHallucination(a, fullCorpusText) || isGenericSaaSHallucination(q, fullCorpusText)) {
-        continue;
-      }
-
-      const match = findBestSupportingPassage(`${a} ${p.source_quote || ''}`, p.source_quote, evidencePassages, p.source_url);
-      const groundingStatus = match
-        ? (match.passage.sourceType === 'search' ? 'search_cited' : 'site_grounded')
-        : 'unverified_draft';
-      const verifiedSourceUrl = match
-        ? match.passage.url
-        : (p.source_url && validEvidenceUrls.has(String(p.source_url).trim()) ? p.source_url : url);
-
-      existingSet.add(qKey);
-      addedInBatch++;
-      cleanGrounded.push({
-        ...p,
-        question: q,
-        answer: a,
-        language: p.language || language,
-        ai_provider: p.ai_provider || batchModel || 'ai_engine',
-        source_url: verifiedSourceUrl || null,
-        source_quote: match ? match.passage.text : (p.source_quote || null),
-        grounding_status: groundingStatus,
-        _overlap_score: match ? match.overlap : 0,
+    const waveSpecs = [];
+    let planned = 0;
+    for (let slot = 0; slot < concurrency && planned < remaining; slot++) {
+      const bIdx = batchCounter++;
+      const slotAsk = Math.min(BATCH_SIZE, remaining - planned);
+      planned += slotAsk;
+      const rotatedFocus = baseFocus.length > 1 && slot > 0
+        ? [...baseFocus.slice(slot % baseFocus.length), ...baseFocus.slice(0, slot % baseFocus.length)]
+        : baseFocus;
+      const angleHint = slot > 0
+        ? [`BATCH DIVERSITY ANGLE #${bIdx + 1}: Focus on distinct technical capabilities, architecture, deployment, or support details not covered in earlier questions.`]
+        : [];
+      waveSpecs.push({
+        bIdx,
+        slotAsk,
+        focusSlice: [...rotatedFocus, ...angleHint],
+        targetsForBatch: bIdx === 0 ? exampleList : [],
       });
     }
 
-    if (addedInBatch === 0) break;
+    const waveResults = await Promise.all(
+      waveSpecs.map((spec) => executeBatch(spec.bIdx, spec.slotAsk, spec.focusSlice, spec.targetsForBatch, avoidSnapshot))
+    );
+
+    let addedInWave = 0;
+    for (const { batchPairs, batchModel } of waveResults) {
+      if (!batchPairs.length) continue;
+      if (batchModel) chosenProviders.add(batchModel);
+      for (const p of batchPairs) {
+        if (cleanGrounded.length >= count) break;
+        const q = String(p?.question || '').trim();
+        const a = String(p?.answer || '').trim();
+        if (!q || !a) continue;
+        const qKey = q.toLowerCase();
+        if (existingSet.has(qKey)) continue;
+        if (isMenuBoilerplate(a) || isGenericSaaSHallucination(a, fullCorpusText) || isGenericSaaSHallucination(q, fullCorpusText)) {
+          continue;
+        }
+        const isExplicitTargetQ = exampleList.some((tq) => {
+          const cleanTq = String(tq || '').trim().toLowerCase();
+          return cleanTq && (qKey === cleanTq || qKey.includes(cleanTq) || cleanTq.includes(qKey));
+        });
+        if (!isExplicitTargetQ && detectAbsenceClaim(a).isAbsenceClaim) {
+          continue;
+        }
+
+        const match = findBestSupportingPassage(`${a} ${p.source_quote || ''}`, p.source_quote, evidencePassages, p.source_url);
+        const groundingStatus = match
+          ? (match.passage.sourceType === 'search' ? 'search_cited' : 'site_grounded')
+          : 'unverified_draft';
+        const verifiedSourceUrl = match
+          ? match.passage.url
+          : (p.source_url && validEvidenceUrls.has(String(p.source_url).trim()) ? p.source_url : url);
+
+        existingSet.add(qKey);
+        addedInWave++;
+        cleanGrounded.push({
+          ...p,
+          question: q,
+          answer: a,
+          language: p.language || language,
+          ai_provider: p.ai_provider || batchModel || 'ai_engine',
+          source_url: verifiedSourceUrl || null,
+          source_quote: match ? match.passage.text : (p.source_quote || null),
+          grounding_status: groundingStatus,
+          _overlap_score: match ? match.overlap : 0,
+        });
+      }
+    }
+
+    if (addedInWave === 0) break;
   }
 
   if (cleanGrounded.length > 0) {

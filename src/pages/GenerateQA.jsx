@@ -62,6 +62,8 @@ export default function GenerateQA() {
   
   const [loading, setLoading] = useState(false);
   const [progressStep, setProgressStep] = useState(0);
+  const [liveStage, setLiveStage] = useState('');
+  const [liveEngine, setLiveEngine] = useState('');
   const [qas, setQas] = useState([]);
   const [editingId, setEditingId] = useState(null);
   const [skippedQuestions, setSkippedQuestions] = useState([]);
@@ -264,6 +266,8 @@ export default function GenerateQA() {
       : `qa-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
     setLoading(true);
+    setLiveStage('Initializing Q&A workspace...');
+    setLiveEngine('');
     setQas([]);
     setError('');
     setShortfallNote('');
@@ -328,9 +332,24 @@ export default function GenerateQA() {
         if (!jobId) {
           throw new Error('Q&A job failed to initialize.');
         }
-        const pollDeadline = Date.now() + 240000;
+        if (startData.stage) setLiveStage(startData.stage);
+        if (startData.engine) setLiveEngine(startData.engine);
+        const hardCapDeadline = Date.now() + 360000;
+        let pollDeadline = Date.now() + 240000;
+        let lastSeenStage = startData.stage || '';
         let consecutivePollErrors = 0;
-        while (Date.now() < pollDeadline) {
+
+        const mapBackendStageToStep = (stageText = '', engineText = '') => {
+          const s = String(stageText || '').toLowerCase();
+          const eng = String(engineText || '').toLowerCase();
+          if (s.includes('saving') || eng.includes('database')) return 7;
+          if (s.includes('citation') || s.includes('fact-check') || eng.includes('validator') || eng.includes('referral')) return 6;
+          if (s.includes('drafting') || eng.includes('multi-engine')) return 4;
+          if (s.includes('grounding') || s.includes('evidence') || eng.includes('grounding')) return 2;
+          return null;
+        };
+
+        while (Date.now() < Math.min(pollDeadline, hardCapDeadline)) {
           await new Promise((r) => setTimeout(r, 1800));
           let pollRes;
           let pollData;
@@ -350,10 +369,23 @@ export default function GenerateQA() {
           if (!pollRes.ok) {
             throw new Error(pollData.error || 'Failed to check Q&A generation status');
           }
+          if (pollData.stage) {
+            setLiveStage(pollData.stage);
+            if (pollData.stage !== lastSeenStage) {
+              lastSeenStage = pollData.stage;
+              pollDeadline = Math.min(hardCapDeadline, Math.max(pollDeadline, Date.now() + 90000));
+            }
+          }
+          if (pollData.engine) setLiveEngine(pollData.engine);
+          const mappedStep = mapBackendStageToStep(pollData.stage, pollData.engine);
+          if (mappedStep !== null) {
+            setProgressStep((prev) => Math.max(prev, mappedStep));
+          }
           if (pollData.status === 'failed') {
             throw new Error(pollData.error || pollData.result?.error || 'Q&A generation failed');
           }
           if (pollData.status === 'completed') {
+            setProgressStep(progressStates.length - 1);
             data = pollData.result || {};
             break;
           }
@@ -390,6 +422,8 @@ export default function GenerateQA() {
     } finally {
       inFlightRef.current = false;
       setLoading(false);
+      setLiveStage('');
+      setLiveEngine('');
     }
   };
 
@@ -1019,7 +1053,20 @@ export default function GenerateQA() {
                   </div>
                   
                   <div className="w-full text-left border border-[#EAE2F8] dark:border-white/5 bg-[#FAF8FF] dark:bg-slate-900/40 p-5 rounded-2xl shadow-sm">
-                    <h4 className="text-[10px] font-bold text-[#6E6585] dark:text-slate-500 uppercase tracking-widest mb-3">Generation Pipeline Status</h4>
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                      <h4 className="text-[10px] font-bold text-[#6E6585] dark:text-slate-500 uppercase tracking-widest">Generation Pipeline Status</h4>
+                      {liveEngine && (
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
+                          {liveEngine}
+                        </span>
+                      )}
+                    </div>
+                    {liveStage && (
+                      <div className="mb-3 px-3 py-2 rounded-xl bg-white dark:bg-slate-900/80 border border-primary/20 text-xs font-medium text-slate-800 dark:text-slate-200 flex items-center gap-2">
+                        <Loader2 className="w-3.5 h-3.5 text-primary animate-spin shrink-0" />
+                        <span>{liveStage}</span>
+                      </div>
+                    )}
                     <div className="space-y-3">
                       {progressStates.map((state, idx) => {
                         const isCompleted = idx < progressStep;
