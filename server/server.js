@@ -81,6 +81,7 @@ const allowedOrigins = isProd
       'http://localhost:5173'
     ];
 app.use(cors({
+  credentials: true,
   origin: function (origin, callback) {
     if (!origin || allowedOrigins.indexOf(origin) !== -1) {
       callback(null, true);

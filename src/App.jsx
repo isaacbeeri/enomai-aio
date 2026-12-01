@@ -412,32 +412,30 @@ function App() {
   });
 
   useEffect(() => {
-    const token = localStorage.getItem('geo_token');
-    if (token) {
-      fetch('/api/auth/me', {
-        headers: { 'Authorization': `Bearer ${token}` }
+    const legacyToken = localStorage.getItem('geo_token');
+    const headers = legacyToken ? { 'Authorization': `Bearer ${legacyToken}` } : {};
+    fetch('/api/auth/me', {
+      credentials: 'same-origin',
+      headers,
+    })
+      .then(res => {
+        if (res.ok) return res.json();
+        throw new Error('Session expired');
       })
-        .then(res => {
-          if (res.ok) return res.json();
-          throw new Error('Session expired');
-        })
-        .then(data => {
-          if (data && data.user) {
-            setUser(data.user);
-            localStorage.setItem('geo_user', JSON.stringify(data.user));
-          }
-        })
-        .catch(() => {
-          localStorage.removeItem('geo_token');
-          localStorage.removeItem('geo_user');
-          setUser(null);
-        })
-        .finally(() => {
-          setLoading(false);
-        });
-    } else {
-      setLoading(false);
-    }
+      .then(data => {
+        if (data && data.user) {
+          setUser(data.user);
+          localStorage.setItem('geo_user', JSON.stringify(data.user));
+        }
+      })
+      .catch(() => {
+        localStorage.removeItem('geo_token');
+        localStorage.removeItem('geo_user');
+        setUser(null);
+      })
+      .finally(() => {
+        setLoading(false);
+      });
   }, []);
 
   // Theme Sync effect
@@ -479,9 +477,8 @@ function App() {
     let token = typeof arg1 === 'string' ? arg1 : (typeof arg2 === 'string' ? arg2 : null);
     let userData = typeof arg1 === 'object' && arg1 !== null ? arg1 : (typeof arg2 === 'object' && arg2 !== null ? arg2 : null);
 
-    if (token) {
-      localStorage.setItem('geo_token', token);
-    }
+    // Session JWT is stored in an HttpOnly cookie by the server; remove any legacy localStorage token
+    localStorage.removeItem('geo_token');
     if (userData) {
       if (String(userData.email || '').toLowerCase().trim() === 'isaac.beeri@gmail.com') {
         userData.is_admin = 1;
@@ -495,6 +492,7 @@ function App() {
   };
 
   const logout = () => {
+    fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
     localStorage.removeItem('geo_token');
     localStorage.removeItem('geo_user');
     setUser(null);
@@ -532,9 +530,8 @@ function App() {
 
   // Log Auth State Changes safely without re-render loop
   useEffect(() => {
-    const token = localStorage.getItem('geo_token');
     const isAdmin = isAdminUser(user);
-    const msg = `Auth state update: user=${user?.email || 'Guest'}, isAdmin=${isAdmin}, token=${token ? 'Present' : 'None'}`;
+    const msg = `Auth state update: user=${user?.email || 'Guest'}, isAdmin=${isAdmin}, session=${user ? 'HttpOnly Cookie' : 'None'}`;
     const timestamp = new Date().toLocaleTimeString();
     const logItem = { id: Date.now() + Math.random(), timestamp, msg, type: isAdmin ? 'success' : 'info' };
     setDebugLogs(prev => [logItem, ...prev].slice(0, 50));
@@ -555,7 +552,7 @@ function App() {
         <MandatoryMfaEnrollmentModal
           user={user}
           onComplete={(data) => {
-            if (data.token) localStorage.setItem('geo_token', data.token);
+            localStorage.removeItem('geo_token');
             const updated = { ...(data.user || user), mfa_enabled: 1, mfa_enrollment_required: false };
             localStorage.setItem('geo_user', JSON.stringify(updated));
             setUser(updated);
@@ -681,7 +678,7 @@ function App() {
                     <div><span className="text-slate-500">User Email:</span> <span className="text-amber-300 font-bold">{user?.email || 'Not logged in'}</span></div>
                     <div><span className="text-slate-500">Admin Role:</span> <span className={isAdminUser(user) ? 'text-emerald-400 font-bold' : 'text-slate-400'}>{isAdminUser(user) ? 'YES (Super Admin)' : 'NO (Standard User)'}</span></div>
                     <div><span className="text-slate-500">Tokens Remaining:</span> <span className="text-cyan-300 font-bold">{user?.tokens_remaining ?? 'N/A'}</span></div>
-                    <div><span className="text-slate-500">JWT Token:</span> <span className={localStorage.getItem('geo_token') ? 'text-emerald-400' : 'text-rose-400'}>{localStorage.getItem('geo_token') ? 'Present (valid)' : 'Missing / Cleared'}</span></div>
+                    <div><span className="text-slate-500">Session Auth:</span> <span className={user ? 'text-emerald-400' : 'text-rose-400'}>{user ? 'HttpOnly Cookie (Active)' : 'Signed Out'}</span></div>
                   </div>
 
                   <div className="p-3 max-h-56 overflow-y-auto space-y-2 text-[10px] bg-slate-950">

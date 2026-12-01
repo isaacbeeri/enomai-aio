@@ -1,6 +1,7 @@
 import express from 'express';
 import crypto from 'node:crypto';
 import { isPrivateOrReservedIp, assertPublicUrl, createPinnedLookup } from '../utils/ssrfGuard.js';
+import { encryptField, decryptField, isEncryptedField } from '../utils/cryptoVault.js';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { GoogleGenerativeAI } from '@google/generative-ai';
@@ -46,6 +47,113 @@ import { generateValidatedSocialDraft } from '../services/multiModelDraftService
 import { cleanApiKey, createOpenAIClient, formatAiError } from '../services/aiClients.js';
 
 const router = express.Router();
+
+const SESSION_COOKIE_NAME = 'enomai_session';
+
+function parseCookiesHeader(req) {
+  const out = {};
+  const raw = String(req.headers.cookie || '');
+  if (!raw) return out;
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    if (k) {
+      try { out[k] = decodeURIComponent(v); } catch { out[k] = v; }
+    }
+  }
+  return out;
+}
+
+function appendSetCookie(res, cookieStr) {
+  const existing = res.getHeader('Set-Cookie');
+  if (!existing) {
+    res.setHeader('Set-Cookie', [cookieStr]);
+  } else if (Array.isArray(existing)) {
+    res.setHeader('Set-Cookie', [...existing, cookieStr]);
+  } else {
+    res.setHeader('Set-Cookie', [String(existing), cookieStr]);
+  }
+}
+
+function setSessionCookie(res, token) {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  appendSetCookie(
+    res,
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${7 * 24 * 60 * 60}${secure}`
+  );
+}
+
+function clearSessionCookie(res) {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  appendSetCookie(
+    res,
+    `${SESSION_COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure}`
+  );
+}
+
+function extractAuthToken(req) {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const candidate = authHeader.slice(7).trim();
+    if (candidate && candidate !== 'null' && candidate !== 'undefined') {
+      return candidate;
+    }
+  }
+  const cookies = parseCookiesHeader(req);
+  return cookies[SESSION_COOKIE_NAME] || null;
+}
+
+function resolvePlainMfaSecret(stored) {
+  if (!stored) return generateMfaSecret();
+  try {
+    const plain = decryptField(stored);
+    if (plain && String(plain).length >= 16) return String(plain);
+  } catch {
+    // Regenerate if corrupted
+  }
+  return generateMfaSecret();
+}
+
+// Defense-in-depth CSRF Origin/Referer check for cookie-authenticated state-changing requests
+const TRUSTED_CSRF_ORIGINS = new Set(
+  process.env.NODE_ENV === 'production'
+    ? ['https://enomai.com', 'https://www.enomai.com']
+    : ['https://enomai.com', 'https://www.enomai.com', 'http://localhost:3000', 'http://localhost:3001', 'http://localhost:5173']
+);
+router.use((req, res, next) => {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+    return next();
+  }
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const candidate = authHeader.slice(7).trim();
+    if (candidate && candidate !== 'null' && candidate !== 'undefined') {
+      return next(); // Explicit Bearer header is immune to CSRF
+    }
+  }
+  const cookies = parseCookiesHeader(req);
+  if (!cookies[SESSION_COOKIE_NAME]) {
+    return next(); // No session cookie attached
+  }
+  const rawOrigin = req.headers.origin;
+  const rawReferer = req.headers.referer;
+  let requestOrigin = null;
+  if (rawOrigin) {
+    requestOrigin = String(rawOrigin).trim().toLowerCase();
+  } else if (rawReferer) {
+    try {
+      requestOrigin = new URL(String(rawReferer)).origin.toLowerCase();
+    } catch {
+      requestOrigin = null;
+    }
+  }
+  if (!requestOrigin || !TRUSTED_CSRF_ORIGINS.has(requestOrigin)) {
+    return res.status(403).json({ error: 'Cross-site request blocked by CSRF protection.' });
+  }
+  return next();
+});
 const JWT_SECRET = process.env.JWT_SECRET || (
   process.env.NODE_ENV === 'production'
     ? (() => { throw new Error('FATAL: JWT_SECRET environment variable must be set in production.'); })()
@@ -344,12 +452,10 @@ async function applyMonthlyTokenGrantIfNeeded(user) {
 }
 
 const authenticateUser = async (req, res, next) => {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+  const token = extractAuthToken(req);
+  if (!token) {
     return res.status(401).json({ error: 'No authorization token provided' });
   }
-
-  const token = authHeader.split(' ')[1];
   let decoded;
   try {
     decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
@@ -462,11 +568,12 @@ router.post('/auth/register', async (req, res) => {
     const result = await dbRun(
       `INSERT INTO users (username, email, password, tokens_remaining, is_premium, tokens_last_reset, mfa_secret, mfa_enabled, mfa_enforced, has_agreed_tc, approval_status, token_version) 
        VALUES (?, ?, ?, 5, 0, ?, ?, 0, 0, 1, 'approved', 0)`,
-      [cleanUsername, cleanEmail, hashedPassword, currentMonthStr, mfaSecret]
+      [cleanUsername, cleanEmail, hashedPassword, currentMonthStr, encryptField(mfaSecret)]
     );
 
     const newUser = await dbGet('SELECT * FROM users WHERE id = ?', [result.lastID]);
     const token = signUserJwt(newUser);
+    setSessionCookie(res, token);
     const isAdmin = checkIsAdmin(newUser);
 
     await logUserAction(result.lastID, cleanEmail, 'REGISTER', { email: cleanEmail, mfa_enabled: false, approval_status: 'approved' });
@@ -546,7 +653,7 @@ router.post('/auth/accept-invite', async (req, res) => {
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
-    const mfaSecret = (user.mfa_secret && user.mfa_secret.length >= 16) ? user.mfa_secret : generateMfaSecret();
+    const mfaSecret = resolvePlainMfaSecret(user.mfa_secret);
     const cleanUsername = user.username || await generateUniqueUsername(cleanEmail);
     const now = new Date();
     const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -558,11 +665,12 @@ router.post('/auth/accept-invite', async (req, res) => {
            approval_status = 'approved', reset_code_hash = NULL, reset_code_expires = NULL,
            created_at = CURRENT_TIMESTAMP
        WHERE id = ?`,
-      [cleanUsername, hashedPassword, currentMonthStr, mfaSecret, user.id]
+      [cleanUsername, hashedPassword, currentMonthStr, encryptField(mfaSecret), user.id]
     );
 
     const updatedUser = await dbGet('SELECT * FROM users WHERE id = ?', [user.id]);
     const jwtToken = signUserJwt(updatedUser);
+    setSessionCookie(res, jwtToken);
     const isAdmin = checkIsAdmin(updatedUser);
 
     await logUserAction(updatedUser.id, cleanEmail, 'INVITE_ACCEPTED', {
@@ -662,9 +770,10 @@ router.post('/auth/login', async (req, res) => {
     }
     const graceExpired = is24HourGraceExpired(user);
     if (user.mfa_enforced === 1 || graceExpired) {
-      const mfaSecret = (user.mfa_secret && user.mfa_secret.length >= 16) ? user.mfa_secret : generateMfaSecret();
-      if (user.mfa_secret !== mfaSecret || user.mfa_enforced !== 1) {
-        await dbRun('UPDATE users SET mfa_secret = ?, mfa_enabled = 0, mfa_enforced = 1 WHERE id = ?', [mfaSecret, user.id]);
+      const mfaSecret = resolvePlainMfaSecret(user.mfa_secret);
+      const encryptedMfa = encryptField(mfaSecret);
+      if (!isEncryptedField(user.mfa_secret) || user.mfa_enforced !== 1) {
+        await dbRun('UPDATE users SET mfa_secret = ?, mfa_enabled = 0, mfa_enforced = 1 WHERE id = ?', [encryptedMfa, user.id]);
       }
       return res.json({
         ...buildMfaSetupPayload(user.id, user.email, mfaSecret, user.username, signMfaChallengeToken(user, 'mfa_setup')),
@@ -677,6 +786,7 @@ router.post('/auth/login', async (req, res) => {
     }
 
     const token = signUserJwt(user);
+    setSessionCookie(res, token);
     const isAdmin = checkIsAdmin(user);
 
     res.json({
@@ -791,10 +901,10 @@ router.post(['/auth/mfa/verify', '/auth/mfa/setup-verify'], async (req, res) => 
 
     let authorized = Boolean(verifyMfaChallengeToken(mfa_token, user.id, 'mfa_setup', user.token_version));
     if (!authorized) {
-      const authHeader = req.headers.authorization;
-      if (authHeader && authHeader.startsWith('Bearer ')) {
+      const fallbackToken = extractAuthToken(req);
+      if (fallbackToken) {
         try {
-          const decoded = jwt.verify(authHeader.split(' ')[1], JWT_SECRET, { algorithms: ['HS256'] });
+          const decoded = jwt.verify(fallbackToken, JWT_SECRET, { algorithms: ['HS256'] });
           if (decoded && String(decoded.id) === String(user.id) && Number(decoded.tv ?? 0) === Number(user.token_version || 0)) {
             authorized = true;
           }
@@ -811,7 +921,7 @@ router.post(['/auth/mfa/verify', '/auth/mfa/setup-verify'], async (req, res) => 
       return res.status(400).json({ error: 'Authenticator secret is not initialized. Please try again.' });
     }
 
-    const isValid = verifyTotp(code, user.mfa_secret);
+    const isValid = verifyTotp(code, decryptField(user.mfa_secret));
     if (!isValid) {
       return res.status(400).json({ error: 'Invalid verification code. Please check Microsoft or Google Authenticator.' });
     }
@@ -828,6 +938,7 @@ router.post(['/auth/mfa/verify', '/auth/mfa/setup-verify'], async (req, res) => 
 
     await applyMonthlyTokenGrantIfNeeded(user);
     const token = signUserJwt(user);
+    setSessionCookie(res, token);
     await logUserAction(user.id, user.email, 'MFA_ENABLED', { method: user.oauth_provider || 'local', mfa_verified: true });
 
     res.json({ 
@@ -855,11 +966,9 @@ router.post('/auth/mfa/setup-init', authenticateUser, async (req, res) => {
     if (req.user.mfa_enabled === 1) {
       return res.status(400).json({ error: 'Two-Factor Authentication is already enabled on this account.' });
     }
-    const mfaSecret = (req.user.mfa_secret && req.user.mfa_secret.length >= 16)
-      ? req.user.mfa_secret
-      : generateMfaSecret();
-    if (req.user.mfa_secret !== mfaSecret) {
-      await dbRun('UPDATE users SET mfa_secret = ? WHERE id = ?', [mfaSecret, req.user.id]);
+    const mfaSecret = resolvePlainMfaSecret(req.user.mfa_secret);
+    if (!req.user.mfa_secret || !isEncryptedField(req.user.mfa_secret)) {
+      await dbRun('UPDATE users SET mfa_secret = ? WHERE id = ?', [encryptField(mfaSecret), req.user.id]);
     }
     res.json(buildMfaSetupPayload(req.user.id, req.user.email, mfaSecret, req.user.username, signMfaChallengeToken(req.user, 'mfa_setup')));
   } catch (err) {
@@ -899,7 +1008,7 @@ router.post('/auth/login-mfa', async (req, res) => {
       return res.status(401).json({ error: 'Invalid or expired MFA challenge token. Please sign in again.' });
     }
 
-    const isValid = verifyTotp(code, user.mfa_secret);
+    const isValid = verifyTotp(code, decryptField(user.mfa_secret));
     if (!isValid) {
       return res.status(400).json({ error: 'Invalid authentication code. Please check your Authenticator app.' });
     }
@@ -924,6 +1033,7 @@ router.post('/auth/login-mfa', async (req, res) => {
 
     await applyMonthlyTokenGrantIfNeeded(user);
     const token = signUserJwt(user);
+    setSessionCookie(res, token);
     await logUserAction(user.id, user.email, 'LOGIN', { method: user.oauth_provider || 'local', mfa_verified: true });
 
     const isAdmin = checkIsAdmin(user);
@@ -1091,7 +1201,7 @@ async function completeVerifiedOauthLogin({ provider, oauthId, email, req, res }
     }
     const isUnclaimedInvite = !user.password && Boolean(user.reset_code_hash);
     if (isUnclaimedInvite) {
-      const mfaSecret = (user.mfa_secret && user.mfa_secret.length >= 16) ? user.mfa_secret : generateMfaSecret();
+      const mfaSecret = resolvePlainMfaSecret(user.mfa_secret);
       const username = user.username || await generateUniqueUsername(cleanEmail);
       const now = new Date();
       const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -1101,7 +1211,7 @@ async function completeVerifiedOauthLogin({ provider, oauthId, email, req, res }
              mfa_secret = ?, has_agreed_tc = 1, approval_status = 'approved',
              reset_code_hash = NULL, reset_code_expires = NULL
          WHERE id = ?`,
-        [username, provider, String(oauthId), currentMonthStr, mfaSecret, user.id]
+        [username, provider, String(oauthId), currentMonthStr, encryptField(mfaSecret), user.id]
       );
       user = await dbGet('SELECT * FROM users WHERE id = ?', [user.id]);
       isNewUser = true;
@@ -1123,7 +1233,7 @@ async function completeVerifiedOauthLogin({ provider, oauthId, email, req, res }
     const result = await dbRun(
       `INSERT INTO users (username, email, password, oauth_provider, oauth_id, tokens_remaining, is_premium, tokens_last_reset, mfa_secret, mfa_enabled, mfa_enforced, has_agreed_tc, approval_status, token_version)
        VALUES (?, ?, NULL, ?, ?, 5, 0, ?, ?, 0, 0, 1, 'approved', 0)`,
-      [cleanUsername, cleanEmail, provider, String(oauthId), currentMonthStr, mfaSecret]
+      [cleanUsername, cleanEmail, provider, String(oauthId), currentMonthStr, encryptField(mfaSecret)]
     );
     user = await dbGet('SELECT * FROM users WHERE id = ?', [result.lastID]);
     isNewUser = true;
@@ -1142,9 +1252,9 @@ async function completeVerifiedOauthLogin({ provider, oauthId, email, req, res }
   } else {
     const graceExpired = is24HourGraceExpired(user);
     if (user.mfa_enforced === 1 || graceExpired) {
-      const mfaSecret = (user.mfa_secret && user.mfa_secret.length >= 16) ? user.mfa_secret : generateMfaSecret();
-      if (user.mfa_secret !== mfaSecret || user.mfa_enforced !== 1) {
-        await dbRun('UPDATE users SET mfa_secret = ?, mfa_enabled = 0, mfa_enforced = 1 WHERE id = ?', [mfaSecret, user.id]);
+      const mfaSecret = resolvePlainMfaSecret(user.mfa_secret);
+      if (!isEncryptedField(user.mfa_secret) || user.mfa_enforced !== 1) {
+        await dbRun('UPDATE users SET mfa_secret = ?, mfa_enabled = 0, mfa_enforced = 1 WHERE id = ?', [encryptField(mfaSecret), user.id]);
       }
       authPayload = {
         ...buildMfaSetupPayload(user.id, user.email, mfaSecret, user.username, signMfaChallengeToken(user, 'mfa_setup')),
@@ -1153,6 +1263,7 @@ async function completeVerifiedOauthLogin({ provider, oauthId, email, req, res }
     } else {
       const token = signUserJwt(user);
       const isAdmin = checkIsAdmin(user);
+      const plainSetupSecret = resolvePlainMfaSecret(user.mfa_secret);
       authPayload = {
         token,
         user: {
@@ -1168,7 +1279,7 @@ async function completeVerifiedOauthLogin({ provider, oauthId, email, req, res }
         },
         ...(isNewUser ? {
           mfa_recommended: true,
-          mfa_setup: buildMfaSetupPayload(user.id, user.email, user.mfa_secret, user.username, signMfaChallengeToken(user, 'mfa_setup')),
+          mfa_setup: buildMfaSetupPayload(user.id, user.email, plainSetupSecret, user.username, signMfaChallengeToken(user, 'mfa_setup')),
         } : {}),
       };
       await logUserAction(user.id, user.email, isNewUser ? 'REGISTER' : 'LOGIN', { method: provider, oauth_verified: true });
@@ -1214,6 +1325,9 @@ router.post('/auth/oauth/exchange', (req, res) => {
   }
   if (!timingSafeEqualHex(entry.exchangeBind, cookies.enomai_oauth_exch || '')) {
     return res.status(401).json({ error: 'Invalid OAuth browser binding. Please try signing in again.' });
+  }
+  if (entry.payload?.token) {
+    setSessionCookie(res, entry.payload.token);
   }
   return res.json(entry.payload);
 });
@@ -1405,6 +1519,12 @@ router.post('/auth/oauth', (_req, res) => {
   return res.status(410).json({
     error: 'Direct unverified OAuth is disabled. Use /api/auth/google or /api/auth/microsoft.'
   });
+});
+
+// Auth: Logout (clears HttpOnly session cookie)
+router.post('/auth/logout', (_req, res) => {
+  clearSessionCookie(res);
+  return res.json({ success: true });
 });
 
 // Auth: Get Profile Context
@@ -5057,13 +5177,13 @@ router.post('/admin/users/invite', authenticateUser, verifyAdmin, async (req, re
       if (isAlreadyClaimed) {
         return res.status(400).json({ error: 'An active account with this email has already been set up.' });
       }
-      const mfaSecret = (existing.mfa_secret && existing.mfa_secret.length >= 16) ? existing.mfa_secret : generateMfaSecret();
+      const mfaSecret = resolvePlainMfaSecret(existing.mfa_secret);
       await dbRun(
         `UPDATE users
          SET mfa_secret = ?, mfa_enabled = 0, mfa_enforced = 0, approval_status = 'approved',
              reset_code_hash = ?, reset_code_expires = ?, created_at = CURRENT_TIMESTAMP
          WHERE id = ?`,
-        [mfaSecret, tokenHash, tokenExpires, existing.id]
+        [encryptField(mfaSecret), tokenHash, tokenExpires, existing.id]
       );
       await sendInvitationEmail(cleanEmail, inviteLink);
       await logUserAction(req.user.id, req.user.email, 'ADMIN_USER_INVITE_RESEND', {
@@ -5087,7 +5207,7 @@ router.post('/admin/users/invite', authenticateUser, verifyAdmin, async (req, re
     const result = await dbRun(
       `INSERT INTO users (username, email, tokens_remaining, is_premium, tokens_last_reset, mfa_secret, mfa_enabled, mfa_enforced, has_agreed_tc, approval_status, reset_code_hash, reset_code_expires)
        VALUES (?, ?, 5, 0, ?, ?, 0, 0, 0, 'approved', ?, ?)`,
-      [usernamePrefix, cleanEmail, currentMonthStr, mfaSecret, tokenHash, tokenExpires]
+      [usernamePrefix, cleanEmail, currentMonthStr, encryptField(mfaSecret), tokenHash, tokenExpires]
     );
 
     await sendInvitationEmail(cleanEmail, inviteLink);

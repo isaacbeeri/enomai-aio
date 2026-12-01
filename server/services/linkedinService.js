@@ -1,49 +1,14 @@
-import crypto from 'crypto';
 import { dbGet, dbRun, dbAll } from '../db.js';
+import { encryptTokenParts, decryptTokenParts } from '../utils/cryptoVault.js';
 
-const ALGORITHM = 'aes-256-gcm';
-
-// Retrieve encryption key derived from JWT_SECRET (never use a hardcoded secret in production)
-let devEphemeralKeySecret = null;
-const getEncryptionKey = () => {
-  let secret = process.env.JWT_SECRET;
-  if (!secret) {
-    if (process.env.NODE_ENV === 'production') {
-      throw new Error('FATAL: JWT_SECRET environment variable must be set in production.');
-    }
-    if (!devEphemeralKeySecret) {
-      devEphemeralKeySecret = crypto.randomBytes(32).toString('hex');
-    }
-    secret = devEphemeralKeySecret;
-  }
-  return crypto.scryptSync(secret, 'salt', 32);
-};
-
-// Encrypt Access Token
+// Encrypt Access Token (uses dedicated TOKEN_ENCRYPTION_KEY with seamless fallback)
 export function encryptToken(token) {
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv(ALGORITHM, getEncryptionKey(), iv);
-  let encrypted = cipher.update(token, 'utf8', 'hex');
-  encrypted += cipher.final('hex');
-  const authTag = cipher.getAuthTag().toString('hex');
-  
-  return {
-    encryptedData: encrypted,
-    iv: iv.toString('hex'),
-    authTag: authTag
-  };
+  return encryptTokenParts(token);
 }
 
 // Decrypt Access Token
 export function decryptToken(encryptedData, ivHex, authTagHex) {
-  const iv = Buffer.from(ivHex, 'hex');
-  const authTag = Buffer.from(authTagHex, 'hex');
-  const decipher = crypto.createDecipheriv(ALGORITHM, getEncryptionKey(), iv);
-  decipher.setAuthTag(authTag);
-  
-  let decrypted = decipher.update(encryptedData, 'hex', 'utf8');
-  decrypted += decipher.final('utf8');
-  return decrypted;
+  return decryptTokenParts(encryptedData, ivHex, authTagHex);
 }
 
 // Save or Update LinkedIn Credentials

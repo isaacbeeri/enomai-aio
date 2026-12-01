@@ -2,6 +2,7 @@
 import sqlite3 from 'sqlite3';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { encryptField, isEncryptedField } from './utils/cryptoVault.js';
 import { createSerializedTransaction } from './utils/dbTransaction.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -734,6 +735,23 @@ export const initDb = async () => {
       console.log('[DB] Super Admin verified.');
     } catch (e) {
       console.error('[DB ERROR] Failed to set admin status:', e.message);
+    }
+    // Migrate any legacy plaintext MFA secrets to AES-256-GCM at rest
+    try {
+      const mfaRows = await dbAll("SELECT id, mfa_secret FROM users WHERE mfa_secret IS NOT NULL AND mfa_secret != ''");
+      let migratedMfa = 0;
+      for (const row of (mfaRows || [])) {
+        if (!isEncryptedField(row.mfa_secret)) {
+          const enc = encryptField(row.mfa_secret);
+          await dbRun('UPDATE users SET mfa_secret = ? WHERE id = ?', [enc, row.id]);
+          migratedMfa++;
+        }
+      }
+      if (migratedMfa > 0) {
+        console.log(`[DB] Encrypted ${migratedMfa} legacy MFA secret(s) at rest.`);
+      }
+    } catch (mfaMigErr) {
+      console.warn('[DB WARNING] MFA secret encryption migration skipped:', mfaMigErr.message);
     }
     console.log('Database tables verified/created successfully.');
 };

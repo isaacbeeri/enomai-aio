@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { isPrivateOrReservedIp, assertPublicUrl } from './ssrfGuard.js';
 import { generateMfaSecret, verifyTotp } from '../services/mfaService.js';
+import { encryptField, decryptField, isEncryptedField, encryptTokenParts, decryptTokenParts } from './cryptoVault.js';
 
 function base32DecodeForTest(base32) {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -120,4 +121,19 @@ test('verifyTotp accepts valid 6-digit code once and rejects immediate replay', 
   const code = generateCurrentTotp(secret);
   assert.equal(verifyTotp(code, secret), true);
   assert.equal(verifyTotp(code, secret), false);
+});
+
+test('cryptoVault encrypts and decrypts MFA fields at rest with backwards-compatible plaintext read', () => {
+  const plain = 'JBSWY3DPEHPK3PXP';
+  assert.equal(isEncryptedField(plain), false);
+  assert.equal(decryptField(plain), plain);
+
+  const enc = encryptField(plain);
+  assert.equal(isEncryptedField(enc), true);
+  assert.notEqual(enc, plain);
+  assert.equal(decryptField(enc), plain);
+  assert.equal(encryptField(enc), enc);
+
+  const parts = encryptTokenParts('oauth-access-token-sample');
+  assert.equal(decryptTokenParts(parts.encryptedData, parts.iv, parts.authTag), 'oauth-access-token-sample');
 });
