@@ -946,10 +946,464 @@ router.post('/auth/login-mfa', async (req, res) => {
   }
 });
 
-// Auth: OAuth Sign In disabled until verified server-side Google/Microsoft token exchange is configured
-router.post('/auth/oauth', (req, res) => {
-  return res.status(501).json({
-    error: 'OAuth sign-in is disabled until verified Google/Microsoft OAuth tokens are configured. Please sign in with your email and password.'
+// Auth: Real Server-Side Google & Microsoft OAuth 2.0 + OIDC (PKCE S256 + CSRF State + Cookie Binding + Single-Use Exchange)
+const pendingOauthFlows = new Map();
+const pendingOauthExchanges = new Map();
+const OAUTH_FLOW_TTL_MS = 10 * 60 * 1000;
+const OAUTH_EXCHANGE_TTL_MS = 2 * 60 * 1000;
+
+function parseCookies(req) {
+  const out = {};
+  const raw = String(req.headers.cookie || '');
+  if (!raw) return out;
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    if (k) out[k] = decodeURIComponent(v);
+  }
+  return out;
+}
+
+function pruneMapByExpiry(map, maxEntries) {
+  const now = Date.now();
+  for (const [k, v] of map.entries()) {
+    if (!v || v.expiresAt <= now) map.delete(k);
+  }
+  if (map.size > maxEntries) {
+    const excess = map.size - maxEntries;
+    let i = 0;
+    for (const k of map.keys()) {
+      map.delete(k);
+      if (++i >= excess) break;
+    }
+  }
+}
+
+function getOauthPublicOrigin(req) {
+  if (process.env.NODE_ENV === 'production') {
+    return 'https://enomai.com';
+  }
+  const proto = req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
+  const host = req.headers.host || `localhost:${process.env.PORT || 3001}`;
+  return `${proto}://${host}`;
+}
+
+function getGoogleOauthConfig(req) {
+  const clientId = String(process.env.GOOGLE_CLIENT_ID || '').trim();
+  const clientSecret = String(process.env.GOOGLE_CLIENT_SECRET || '').trim();
+  const redirectUri = String(process.env.GOOGLE_REDIRECT_URI || '').trim() || `${getOauthPublicOrigin(req)}/api/auth/google/callback`;
+  return { configured: Boolean(clientId && clientSecret), clientId, clientSecret, redirectUri };
+}
+
+function getMicrosoftOauthConfig(req) {
+  const clientId = String(process.env.MICROSOFT_CLIENT_ID || '').trim();
+  const clientSecret = String(process.env.MICROSOFT_CLIENT_SECRET || '').trim();
+  const tenantId = String(process.env.MICROSOFT_TENANT_ID || 'common').trim() || 'common';
+  const redirectUri = String(process.env.MICROSOFT_REDIRECT_URI || '').trim() || `${getOauthPublicOrigin(req)}/api/auth/microsoft/callback`;
+  return { configured: Boolean(clientId && clientSecret), clientId, clientSecret, tenantId, redirectUri };
+}
+
+function setOauthCookie(res, name, value, path, maxAgeSeconds) {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  const cookie = `${name}=${encodeURIComponent(value)}; HttpOnly; SameSite=Lax; Path=${path}; Max-Age=${maxAgeSeconds}${secure}`;
+  const existing = res.getHeader('Set-Cookie');
+  if (!existing) {
+    res.setHeader('Set-Cookie', [cookie]);
+  } else if (Array.isArray(existing)) {
+    res.setHeader('Set-Cookie', [...existing, cookie]);
+  } else {
+    res.setHeader('Set-Cookie', [String(existing), cookie]);
+  }
+}
+
+function startOauthFlow(provider, req, res) {
+  const flowId = crypto.randomBytes(16).toString('hex');
+  const codeVerifier = crypto.randomBytes(32).toString('base64url');
+  const codeChallenge = crypto.createHash('sha256').update(codeVerifier).digest('base64url');
+  const nonce = crypto.randomBytes(16).toString('hex');
+  const browserBindId = crypto.randomBytes(16).toString('hex');
+
+  pruneMapByExpiry(pendingOauthFlows, 1000);
+  pendingOauthFlows.set(flowId, {
+    provider,
+    codeVerifier,
+    nonce,
+    browserBindId,
+    expiresAt: Date.now() + OAUTH_FLOW_TTL_MS,
+  });
+
+  const state = jwt.sign(
+    { flowId, provider, nonce, purpose: 'user_oauth_state' },
+    JWT_SECRET,
+    { algorithm: 'HS256', expiresIn: '10m' }
+  );
+
+  setOauthCookie(res, 'enomai_oauth_bind', browserBindId, '/api/auth', 600);
+  return { state, codeChallenge, nonce };
+}
+
+function consumeOauthFlow(expectedProvider, stateToken, req, res) {
+  setOauthCookie(res, 'enomai_oauth_bind', '', '/api/auth', 0);
+  if (!stateToken || typeof stateToken !== 'string') return null;
+  let decoded;
+  try {
+    decoded = jwt.verify(stateToken, JWT_SECRET, { algorithms: ['HS256'] });
+  } catch {
+    return null;
+  }
+  if (!decoded || decoded.purpose !== 'user_oauth_state' || decoded.provider !== expectedProvider || !decoded.flowId) {
+    return null;
+  }
+  const flow = pendingOauthFlows.get(decoded.flowId);
+  pendingOauthFlows.delete(decoded.flowId);
+  if (!flow || flow.expiresAt <= Date.now() || flow.provider !== expectedProvider) {
+    return null;
+  }
+  if (!timingSafeEqualHex(flow.nonce, decoded.nonce)) {
+    return null;
+  }
+  const cookies = parseCookies(req);
+  if (!timingSafeEqualHex(flow.browserBindId, cookies.enomai_oauth_bind || '')) {
+    return null;
+  }
+  return flow;
+}
+
+async function completeVerifiedOauthLogin({ provider, oauthId, email, req, res }) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail || !cleanEmail.includes('@') || !oauthId) {
+    return res.redirect('/?mode=login&oauth_error=' + encodeURIComponent('Could not verify your email address from the identity provider.'));
+  }
+
+  const blockedDomain = await isEmailDomainBlocked(cleanEmail);
+  if (blockedDomain && cleanEmail !== 'isaac.beeri@gmail.com') {
+    return res.redirect('/?mode=login&oauth_error=' + encodeURIComponent(`Access for domain @${blockedDomain} has been blocked by an administrator.`));
+  }
+
+  let user = await dbGet('SELECT * FROM users WHERE LOWER(email) = LOWER(?)', [cleanEmail]);
+  let isNewUser = false;
+
+  if (user) {
+    if (getEffectiveApprovalStatus(user) === 'blocked') {
+      return res.redirect('/?mode=login&oauth_error=' + encodeURIComponent('Your account has been blocked by an administrator.'));
+    }
+    const isUnclaimedInvite = !user.password && Boolean(user.reset_code_hash);
+    if (isUnclaimedInvite) {
+      const mfaSecret = (user.mfa_secret && user.mfa_secret.length >= 16) ? user.mfa_secret : generateMfaSecret();
+      const username = user.username || await generateUniqueUsername(cleanEmail);
+      const now = new Date();
+      const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      await dbRun(
+        `UPDATE users
+         SET username = ?, oauth_provider = ?, oauth_id = ?, tokens_last_reset = COALESCE(tokens_last_reset, ?),
+             mfa_secret = ?, has_agreed_tc = 1, approval_status = 'approved',
+             reset_code_hash = NULL, reset_code_expires = NULL
+         WHERE id = ?`,
+        [username, provider, String(oauthId), currentMonthStr, mfaSecret, user.id]
+      );
+      user = await dbGet('SELECT * FROM users WHERE id = ?', [user.id]);
+      isNewUser = true;
+    } else if (!user.oauth_id || user.oauth_provider === 'local') {
+      await dbRun(
+        'UPDATE users SET oauth_provider = COALESCE(NULLIF(oauth_provider, \'local\'), ?), oauth_id = COALESCE(oauth_id, ?), has_agreed_tc = 1 WHERE id = ?',
+        [provider, String(oauthId), user.id]
+      );
+      user = await dbGet('SELECT * FROM users WHERE id = ?', [user.id]);
+    } else if (user.has_agreed_tc !== 1) {
+      await dbRun('UPDATE users SET has_agreed_tc = 1 WHERE id = ?', [user.id]);
+      user.has_agreed_tc = 1;
+    }
+  } else {
+    const cleanUsername = await generateUniqueUsername(cleanEmail);
+    const mfaSecret = generateMfaSecret();
+    const now = new Date();
+    const currentMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const result = await dbRun(
+      `INSERT INTO users (username, email, password, oauth_provider, oauth_id, tokens_remaining, is_premium, tokens_last_reset, mfa_secret, mfa_enabled, mfa_enforced, has_agreed_tc, approval_status, token_version)
+       VALUES (?, ?, NULL, ?, ?, 5, 0, ?, ?, 0, 0, 1, 'approved', 0)`,
+      [cleanUsername, cleanEmail, provider, String(oauthId), currentMonthStr, mfaSecret]
+    );
+    user = await dbGet('SELECT * FROM users WHERE id = ?', [result.lastID]);
+    isNewUser = true;
+  }
+
+  await applyMonthlyTokenGrantIfNeeded(user);
+
+  let authPayload;
+  if (user.mfa_enabled === 1) {
+    authPayload = {
+      mfa_required: true,
+      userId: user.id,
+      email: user.email,
+      mfa_token: signMfaChallengeToken(user, 'mfa_challenge'),
+    };
+  } else {
+    const graceExpired = is24HourGraceExpired(user);
+    if (user.mfa_enforced === 1 || graceExpired) {
+      const mfaSecret = (user.mfa_secret && user.mfa_secret.length >= 16) ? user.mfa_secret : generateMfaSecret();
+      if (user.mfa_secret !== mfaSecret || user.mfa_enforced !== 1) {
+        await dbRun('UPDATE users SET mfa_secret = ?, mfa_enabled = 0, mfa_enforced = 1 WHERE id = ?', [mfaSecret, user.id]);
+      }
+      authPayload = {
+        ...buildMfaSetupPayload(user.id, user.email, mfaSecret, user.username, signMfaChallengeToken(user, 'mfa_setup')),
+        mfa_grace_expired: graceExpired,
+      };
+    } else {
+      const token = signUserJwt(user);
+      const isAdmin = checkIsAdmin(user);
+      authPayload = {
+        token,
+        user: {
+          id: user.id,
+          username: user.username,
+          email: user.email,
+          tokens_remaining: isAdmin ? 999999 : (user.tokens_remaining ?? 5),
+          is_premium: isAdmin ? 1 : (user.is_premium ?? 0),
+          is_admin: isAdmin ? 1 : (user.is_admin ?? 0),
+          has_agreed_tc: 1,
+          mfa_enabled: user.mfa_enabled ?? 0,
+          approval_status: 'approved',
+        },
+        ...(isNewUser ? {
+          mfa_recommended: true,
+          mfa_setup: buildMfaSetupPayload(user.id, user.email, user.mfa_secret, user.username, signMfaChallengeToken(user, 'mfa_setup')),
+        } : {}),
+      };
+      await logUserAction(user.id, user.email, isNewUser ? 'REGISTER' : 'LOGIN', { method: provider, oauth_verified: true });
+    }
+  }
+
+  const exchangeCode = crypto.randomBytes(24).toString('hex');
+  const exchangeBind = crypto.randomBytes(16).toString('hex');
+  pruneMapByExpiry(pendingOauthExchanges, 500);
+  pendingOauthExchanges.set(exchangeCode, {
+    payload: authPayload,
+    exchangeBind,
+    expiresAt: Date.now() + OAUTH_EXCHANGE_TTL_MS,
+  });
+
+  setOauthCookie(res, 'enomai_oauth_exch', exchangeBind, '/api/auth/oauth/exchange', 120);
+  return res.redirect(`/?oauth_code=${encodeURIComponent(exchangeCode)}`);
+}
+
+// Discovery endpoint so frontend knows which verified OAuth providers are live
+router.get('/auth/oauth/providers', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    google: getGoogleOauthConfig(req).configured,
+    microsoft: getMicrosoftOauthConfig(req).configured,
+  });
+});
+
+// Single-use exchange of opaque OAuth callback code for session/MFA payload (keeps JWT out of URLs)
+router.post('/auth/oauth/exchange', (req, res) => {
+  if (!enforceAuthRateLimit(req, res, 'oauth-exchange', 15, 15 * 60 * 1000)) return;
+  const code = String(req.body?.code || '').trim();
+  const cookies = parseCookies(req);
+  setOauthCookie(res, 'enomai_oauth_exch', '', '/api/auth/oauth/exchange', 0);
+
+  if (!code) {
+    return res.status(400).json({ error: 'Missing OAuth exchange code.' });
+  }
+  const entry = pendingOauthExchanges.get(code);
+  pendingOauthExchanges.delete(code);
+  if (!entry || entry.expiresAt <= Date.now()) {
+    return res.status(401).json({ error: 'OAuth sign-in session expired. Please try signing in again.' });
+  }
+  if (!timingSafeEqualHex(entry.exchangeBind, cookies.enomai_oauth_exch || '')) {
+    return res.status(401).json({ error: 'Invalid OAuth browser binding. Please try signing in again.' });
+  }
+  return res.json(entry.payload);
+});
+
+// Google OAuth 2.0 + OIDC Authorization Redirect
+router.get('/auth/google', (req, res) => {
+  if (!enforceAuthRateLimit(req, res, 'oauth-google', 20, 15 * 60 * 1000)) return;
+  const cfg = getGoogleOauthConfig(req);
+  if (!cfg.configured) {
+    return res.redirect('/?mode=login&oauth_error=' + encodeURIComponent('Google Sign-In is not configured on this server yet. Please sign in with Email & Password or use "Forgot Password?".'));
+  }
+  const { state, codeChallenge, nonce } = startOauthFlow('google', req, res);
+  const params = new URLSearchParams({
+    client_id: cfg.clientId,
+    redirect_uri: cfg.redirectUri,
+    response_type: 'code',
+    scope: 'openid email profile',
+    state,
+    nonce,
+    code_challenge: codeChallenge,
+    code_challenge_method: 'S256',
+    prompt: 'select_account',
+  });
+  return res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`);
+});
+
+// Google OAuth 2.0 Callback
+router.get('/auth/google/callback', async (req, res) => {
+  const { code, state, error } = req.query;
+  if (error || !code) {
+    return res.redirect('/?mode=login&oauth_error=' + encodeURIComponent(error ? `Google sign-in cancelled (${String(error)})` : 'Missing authorization code from Google.'));
+  }
+  const flow = consumeOauthFlow('google', String(state || ''), req, res);
+  if (!flow) {
+    return res.redirect('/?mode=login&oauth_error=' + encodeURIComponent('Invalid or expired Google OAuth session. Please try again.'));
+  }
+  const cfg = getGoogleOauthConfig(req);
+  if (!cfg.configured) {
+    return res.redirect('/?mode=login&oauth_error=' + encodeURIComponent('Google Sign-In is not configured on this server.'));
+  }
+
+  try {
+    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code: String(code),
+        client_id: cfg.clientId,
+        client_secret: cfg.clientSecret,
+        redirect_uri: cfg.redirectUri,
+        grant_type: 'authorization_code',
+        code_verifier: flow.codeVerifier,
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!tokenRes.ok) {
+      console.error('[GOOGLE OAUTH] Token exchange failed with status:', tokenRes.status);
+      return res.redirect('/?mode=login&oauth_error=' + encodeURIComponent('Google sign-in verification failed. Please try again.'));
+    }
+    const tokenData = await tokenRes.json();
+    const accessToken = tokenData.access_token;
+    if (!accessToken) {
+      return res.redirect('/?mode=login&oauth_error=' + encodeURIComponent('Google did not return a valid access token.'));
+    }
+
+    const userInfoRes = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!userInfoRes.ok) {
+      return res.redirect('/?mode=login&oauth_error=' + encodeURIComponent('Failed to retrieve verified profile from Google.'));
+    }
+    const profile = await userInfoRes.json();
+    if (!profile?.sub || !profile?.email || profile?.email_verified !== true) {
+      return res.redirect('/?mode=login&oauth_error=' + encodeURIComponent('Your Google account must have a verified email address to sign in.'));
+    }
+
+    return await completeVerifiedOauthLogin({
+      provider: 'google',
+      oauthId: profile.sub,
+      email: profile.email,
+      req,
+      res,
+    });
+  } catch (err) {
+    console.error('[GOOGLE OAUTH CALLBACK ERROR]', err?.message || err);
+    return res.redirect('/?mode=login&oauth_error=' + encodeURIComponent('Google sign-in encountered an error. Please try again.'));
+  }
+});
+
+// Microsoft Entra ID (Azure AD) OAuth 2.0 + OIDC Authorization Redirect
+router.get('/auth/microsoft', (req, res) => {
+  if (!enforceAuthRateLimit(req, res, 'oauth-microsoft', 20, 15 * 60 * 1000)) return;
+  const cfg = getMicrosoftOauthConfig(req);
+  if (!cfg.configured) {
+    return res.redirect('/?mode=login&oauth_error=' + encodeURIComponent('Microsoft Sign-In is not configured on this server yet. Please sign in with Email & Password or use "Forgot Password?".'));
+  }
+  const { state, codeChallenge, nonce } = startOauthFlow('microsoft', req, res);
+  const params = new URLSearchParams({
+    client_id: cfg.clientId,
+    redirect_uri: cfg.redirectUri,
+    response_type: 'code',
+    response_mode: 'query',
+    scope: 'openid email profile User.Read',
+    state,
+    nonce,
+    code_challenge: codeChallenge,
+    code_challenge_method: 'S256',
+    prompt: 'select_account',
+  });
+  return res.redirect(`https://login.microsoftonline.com/${encodeURIComponent(cfg.tenantId)}/oauth2/v2.0/authorize?${params.toString()}`);
+});
+
+// Microsoft OAuth 2.0 Callback
+router.get('/auth/microsoft/callback', async (req, res) => {
+  const { code, state, error } = req.query;
+  if (error || !code) {
+    return res.redirect('/?mode=login&oauth_error=' + encodeURIComponent(error ? `Microsoft sign-in cancelled (${String(error)})` : 'Missing authorization code from Microsoft.'));
+  }
+  const flow = consumeOauthFlow('microsoft', String(state || ''), req, res);
+  if (!flow) {
+    return res.redirect('/?mode=login&oauth_error=' + encodeURIComponent('Invalid or expired Microsoft OAuth session. Please try again.'));
+  }
+  const cfg = getMicrosoftOauthConfig(req);
+  if (!cfg.configured) {
+    return res.redirect('/?mode=login&oauth_error=' + encodeURIComponent('Microsoft Sign-In is not configured on this server.'));
+  }
+
+  try {
+    const tokenRes = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(cfg.tenantId)}/oauth2/v2.0/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code: String(code),
+        client_id: cfg.clientId,
+        client_secret: cfg.clientSecret,
+        redirect_uri: cfg.redirectUri,
+        grant_type: 'authorization_code',
+        code_verifier: flow.codeVerifier,
+        scope: 'openid email profile User.Read',
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!tokenRes.ok) {
+      console.error('[MICROSOFT OAUTH] Token exchange failed with status:', tokenRes.status);
+      return res.redirect('/?mode=login&oauth_error=' + encodeURIComponent('Microsoft sign-in verification failed. Please try again.'));
+    }
+    const tokenData = await tokenRes.json();
+    const accessToken = tokenData.access_token;
+    if (!accessToken) {
+      return res.redirect('/?mode=login&oauth_error=' + encodeURIComponent('Microsoft did not return a valid access token.'));
+    }
+
+    if (tokenData.id_token) {
+      const idPayload = jwt.decode(tokenData.id_token);
+      if (idPayload?.nonce && !timingSafeEqualHex(flow.nonce, String(idPayload.nonce))) {
+        return res.redirect('/?mode=login&oauth_error=' + encodeURIComponent('Microsoft OAuth nonce verification failed.'));
+      }
+    }
+
+    const meRes = await fetch('https://graph.microsoft.com/v1.0/me', {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!meRes.ok) {
+      return res.redirect('/?mode=login&oauth_error=' + encodeURIComponent('Failed to retrieve verified profile from Microsoft Graph.'));
+    }
+    const me = await meRes.json();
+    const rawEmail = String(me?.mail || me?.userPrincipalName || '').trim().toLowerCase();
+    if (!me?.id || !rawEmail || !rawEmail.includes('@') || rawEmail.includes('#ext#')) {
+      return res.redirect('/?mode=login&oauth_error=' + encodeURIComponent('Could not read a valid email address from your Microsoft account.'));
+    }
+
+    return await completeVerifiedOauthLogin({
+      provider: 'microsoft',
+      oauthId: me.id,
+      email: rawEmail,
+      req,
+      res,
+    });
+  } catch (err) {
+    console.error('[MICROSOFT OAUTH CALLBACK ERROR]', err?.message || err);
+    return res.redirect('/?mode=login&oauth_error=' + encodeURIComponent('Microsoft sign-in encountered an error. Please try again.'));
+  }
+});
+
+// Legacy unverified POST /auth/oauth remains permanently disabled (use /api/auth/google or /api/auth/microsoft)
+router.post('/auth/oauth', (_req, res) => {
+  return res.status(410).json({
+    error: 'Direct unverified OAuth is disabled. Use /api/auth/google or /api/auth/microsoft.'
   });
 });
 

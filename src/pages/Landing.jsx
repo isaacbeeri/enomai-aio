@@ -97,6 +97,7 @@ export default function Landing() {
   const [mfaCode, setMfaCode] = useState('');
   const [mfaUserId, setMfaUserId] = useState(null);
   const [mfaToken, setMfaToken] = useState('');
+  const [oauthProviders, setOauthProviders] = useState({ google: false, microsoft: false, loaded: false });
 
   // Forgot / Reset Password States
   const [inviteMode, setInviteMode] = useState(false);
@@ -209,7 +210,27 @@ export default function Landing() {
     }
   }, []);
 
-  // Handle deep links such as password reset emails (?mode=reset&email=...&code=...) or ?mode=login / register
+  // Check which verified server-side OAuth providers are configured
+  useEffect(() => {
+    let active = true;
+    fetch('/api/auth/oauth/providers')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data) {
+          setOauthProviders({
+            google: Boolean(data.google),
+            microsoft: Boolean(data.microsoft),
+            loaded: true,
+          });
+        }
+      })
+      .catch(() => {
+        if (active) setOauthProviders((prev) => ({ ...prev, loaded: true }));
+      });
+    return () => { active = false; };
+  }, []);
+
+  // Handle deep links such as OAuth callbacks (?oauth_code=...), password reset emails (?mode=reset), or ?mode=login / register
   useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -217,8 +238,65 @@ export default function Landing() {
       const paramEmail = params.get('email');
       const paramCode = params.get('code');
       const paramToken = params.get('token');
+      const oauthCode = params.get('oauth_code');
+      const oauthError = params.get('oauth_error');
 
-      if (mode === 'invite') {
+      if (oauthCode) {
+        window.history.replaceState({}, '', window.location.pathname);
+        setAuthModalOpen(true);
+        setLoading(true);
+        setError('');
+        fetch('/api/auth/oauth/exchange', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: oauthCode }),
+        })
+          .then(async (res) => {
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || 'OAuth sign-in failed');
+            return data;
+          })
+          .then((data) => {
+            if (data.mfa_required) {
+              setMfaUserId(data.userId);
+              setMfaToken(data.mfa_token || '');
+              if (data.email) setEmail(data.email);
+              if (data.mfa_secret) {
+                setMfaSecret(data.mfa_secret);
+                setMfaOtpAuthUrl(data.otpauth_url || '');
+                setMfaStep('setup');
+              } else {
+                setMfaOtpAuthUrl('');
+                setMfaStep('challenge');
+              }
+            } else if (data.mfa_recommended && data.mfa_setup && data.token) {
+              rememberEmail(data.user?.email || '');
+              setPendingOptionalAuth({ token: data.token, user: data.user });
+              setMfaUserId(data.mfa_setup.userId);
+              setMfaToken(data.mfa_setup.mfa_token || '');
+              if (data.mfa_setup.email) setEmail(data.mfa_setup.email);
+              setMfaSecret(data.mfa_setup.mfa_secret || '');
+              setMfaOtpAuthUrl(data.mfa_setup.otpauth_url || '');
+              setMfaStep('setup');
+            } else if (data.token && data.user) {
+              rememberEmail(data.user.email);
+              login(data.token, data.user);
+            } else {
+              throw new Error('Unexpected OAuth response');
+            }
+          })
+          .catch((err) => {
+            setError(err.message || 'OAuth sign-in failed. Please try again.');
+          })
+          .finally(() => {
+            setLoading(false);
+          });
+      } else if (oauthError) {
+        openAuthModal(mode === 'register' ? 'register' : 'login');
+        setError(oauthError);
+        window.history.replaceState({}, '', window.location.pathname);
+      } else if (mode === 'invite') {
         if (paramEmail) {
           setEmail(paramEmail.trim());
           setUsernameOrEmail(paramEmail.trim());
@@ -259,6 +337,16 @@ export default function Landing() {
       // Ignore malformed query strings
     }
   }, []);
+
+  const handleOauthClick = (provider) => {
+    setError('');
+    const label = provider === 'google' ? 'Google' : 'Microsoft';
+    if (oauthProviders.loaded && !oauthProviders[provider]) {
+      setError(`${label} Sign-In requires ${provider.toUpperCase()}_CLIENT_ID and ${provider.toUpperCase()}_CLIENT_SECRET to be configured in GCP Secret Manager. Meanwhile, sign in with Email & Password or click "Forgot Password?" below.`);
+      return;
+    }
+    window.location.assign(`/api/auth/${provider}`);
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -2269,6 +2357,40 @@ export default function Landing() {
                 )}
 
 
+
+                {!inviteMode && (
+                  <>
+                    <div className="grid grid-cols-2 gap-3 mb-4">
+                      <button
+                        type="button"
+                        disabled={loading}
+                        onClick={() => handleOauthClick('google')}
+                        className="flex items-center justify-center bg-[#FAF8FF] hover:bg-[#F4ECFD] border border-[#E4DBF5] text-[#141026] font-semibold text-xs py-2.5 px-3 rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <GoogleIcon />
+                        <span>Google</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={loading}
+                        onClick={() => handleOauthClick('microsoft')}
+                        className="flex items-center justify-center bg-[#FAF8FF] hover:bg-[#F4ECFD] border border-[#E4DBF5] text-[#141026] font-semibold text-xs py-2.5 px-3 rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <MicrosoftIcon />
+                        <span>Microsoft</span>
+                      </button>
+                    </div>
+
+                    <div className="relative flex items-center justify-center mb-4">
+                      <div className="border-t border-[#EAE2F8] w-full" />
+                      <span className="bg-white px-3 text-[11px] font-semibold text-[#8B7FA8] uppercase tracking-wider shrink-0">
+                        Or with email
+                      </span>
+                      <div className="border-t border-[#EAE2F8] w-full" />
+                    </div>
+                  </>
+                )}
 
                 <form onSubmit={handleSubmit} className="space-y-4">
                   {!isLogin && pendingOauthCompletion && (
