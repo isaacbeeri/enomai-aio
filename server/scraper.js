@@ -68,7 +68,37 @@ function buildCookieHeaderFromJar(cookieJar, regDomain, callerCookie = '') {
   return pairs.join('; ');
 }
 
-async function safeHttpGet(targetUrl, headers = {}, timeoutMs = 7000, redirectsLeft = 8, deadlineAt = Date.now() + timeoutMs, cookieJar = new Map()) {
+function isHttpParserError(err) {
+  const code = String(err?.code || '').toUpperCase();
+  const msg = String(err?.message || '').toUpperCase();
+  return code.startsWith('HPE_') || msg.includes('HPE_');
+}
+
+export function decodeHtmlBuffer(buf, contentTypeHeader = '') {
+  if (!buf || buf.length === 0) return '';
+  let charset = '';
+  const headerMatch = String(contentTypeHeader || '').match(/charset\s*=\s*["']?([^;\s"']+)/i);
+  if (headerMatch?.[1]) {
+    charset = headerMatch[1].trim().toLowerCase();
+  } else {
+    const headLatin1 = buf.subarray(0, 2048).toString('latin1');
+    const metaMatch = headLatin1.match(/<meta[^>]+charset\s*=\s*["']?([^"'\s/>;]+)/i)
+      || headLatin1.match(/content\s*=\s*["'][^"']*charset\s*=\s*([^"'\s;]+)/i);
+    if (metaMatch?.[1]) {
+      charset = metaMatch[1].trim().toLowerCase();
+    }
+  }
+  if (charset && charset !== 'utf-8' && charset !== 'utf8') {
+    try {
+      return new TextDecoder(charset, { fatal: false }).decode(buf);
+    } catch {
+      // Fall back to utf8 if TextDecoder does not recognize the charset label
+    }
+  }
+  return buf.toString('utf8');
+}
+
+async function safeHttpGet(targetUrl, headers = {}, timeoutMs = 7000, redirectsLeft = 8, deadlineAt = Date.now() + timeoutMs, cookieJar = new Map(), allowInsecureHttpParser = false) {
   const remainingCheck = deadlineAt - Date.now();
   if (remainingCheck <= 0) {
     throw new Error('Request timeout');
@@ -111,6 +141,7 @@ async function safeHttpGet(targetUrl, headers = {}, timeoutMs = 7000, redirectsL
       targetUrl,
       {
         lookup: pinnedLookup,
+        insecureHTTPParser: allowInsecureHttpParser,
         headers: {
           ...headers,
           ...(cookieHeader ? { Cookie: cookieHeader } : {}),
@@ -126,7 +157,7 @@ async function safeHttpGet(targetUrl, headers = {}, timeoutMs = 7000, redirectsL
           settled = true;
           try {
             const nextUrl = new URL(res.headers.location, targetUrl).href;
-            return resolve(safeHttpGet(nextUrl, headers, timeoutMs, redirectsLeft - 1, deadlineAt, cookieJar));
+            return resolve(safeHttpGet(nextUrl, headers, timeoutMs, redirectsLeft - 1, deadlineAt, cookieJar, allowInsecureHttpParser));
           } catch (err) {
             return reject(err);
           }
@@ -156,11 +187,12 @@ async function safeHttpGet(targetUrl, headers = {}, timeoutMs = 7000, redirectsL
             // Fall back to raw buffer if decompression fails
           }
           const headerMap = new Map(Object.entries(res.headers || {}).map(([k, v]) => [k.toLowerCase(), Array.isArray(v) ? v.join(', ') : String(v || '')]));
+          const decodedText = decodeHtmlBuffer(buf, headerMap.get('content-type') || '');
           finishResolve({
             status,
             url: targetUrl,
             headers: { get: (k) => headerMap.get(String(k || '').toLowerCase()) || null },
-            text: async () => buf.toString('utf8'),
+            text: async () => decodedText,
           });
         };
         res.on('end', finalizeBody);
@@ -176,7 +208,14 @@ async function safeHttpGet(targetUrl, headers = {}, timeoutMs = 7000, redirectsL
     req.setTimeout(remainingMs, () => {
       try { req.destroy(new Error('Request timeout')); } catch (_) {}
     });
-    req.on('error', finishReject);
+    req.on('error', (err) => {
+      if (!settled && !allowInsecureHttpParser && isHttpParserError(err) && (deadlineAt - Date.now()) > 250) {
+        settled = true;
+        clearTimeout(overallTimer);
+        return resolve(safeHttpGet(targetUrl, headers, timeoutMs, redirectsLeft, deadlineAt, cookieJar, true));
+      }
+      finishReject(err);
+    });
   });
 }
 
