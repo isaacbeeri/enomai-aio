@@ -64,6 +64,7 @@ export default function GenerateQA() {
   const [progressStep, setProgressStep] = useState(0);
   const [liveStage, setLiveStage] = useState('');
   const [liveEngine, setLiveEngine] = useState('');
+  const [liveTickerItems, setLiveTickerItems] = useState([]);
   const [qas, setQas] = useState([]);
   const [editingId, setEditingId] = useState(null);
   const [skippedQuestions, setSkippedQuestions] = useState([]);
@@ -201,7 +202,7 @@ export default function GenerateQA() {
 
 
 
-  const fetchSavedQas = async (targetUrl = url, filterByDomain = domainFilterOnly) => {
+  const fetchSavedQas = async (targetUrl = url, filterByDomain = domainFilterOnly, { allowWhileInFlight = false } = {}) => {
     const token = localStorage.getItem('geo_token');
     try {
       const cleaned = (targetUrl || '').trim();
@@ -219,9 +220,9 @@ export default function GenerateQA() {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) {
-        if (inFlightRef.current) return;
+        if (inFlightRef.current && !allowWhileInFlight) return [];
         const data = await safeParseJson(res);
-        if (inFlightRef.current) return;
+        if (inFlightRef.current && !allowWhileInFlight) return [];
         const items = Array.isArray(data) ? data : (data.qas || []);
         setQas(items);
         if (!Array.isArray(data) && data.site_meta) {
@@ -229,6 +230,7 @@ export default function GenerateQA() {
           if (data.site_meta.company_name && !companyName) setCompanyName(data.site_meta.company_name);
           if (data.site_meta.logo_url && !targetLogo) setTargetLogo(data.site_meta.logo_url);
         }
+        return items;
       }
     } catch (err) {
       console.error('Failed to fetch Q&As', err);
@@ -268,6 +270,7 @@ export default function GenerateQA() {
     setLoading(true);
     setLiveStage('Initializing Q&A workspace...');
     setLiveEngine('');
+    setLiveTickerItems([]);
     setQas([]);
     setError('');
     setShortfallNote('');
@@ -302,6 +305,25 @@ export default function GenerateQA() {
         setCompanyName(previewData.company_name);
         updateBrandTheme(previewData.company_name, resolvedLogo, previewData.primary_color);
       }
+      const seededTicker = [];
+      const previewBrand = previewData.company_name || cleanDomain;
+      if (previewData.description && String(previewData.description).trim().length > 15) {
+        seededTicker.push({
+          type: 'company',
+          label: previewBrand,
+          text: String(previewData.description).trim().slice(0, 180)
+        });
+      }
+      if (previewData.title && String(previewData.title).trim().length > 5) {
+        seededTicker.push({
+          type: 'company',
+          label: 'Brand Snapshot',
+          text: String(previewData.title).trim().slice(0, 140)
+        });
+      }
+      if (seededTicker.length > 0) {
+        setLiveTickerItems(seededTicker);
+      }
 
       const startRes = await fetch('/api/qa/start', {
         method: 'POST',
@@ -334,8 +356,9 @@ export default function GenerateQA() {
         }
         if (startData.stage) setLiveStage(startData.stage);
         if (startData.engine) setLiveEngine(startData.engine);
-        const hardCapDeadline = Date.now() + 360000;
-        let pollDeadline = Date.now() + 240000;
+        const qCount = Math.max(1, Number(numQuestions) || 3);
+        const hardCapDeadline = Date.now() + Math.max(600000, 360000 + qCount * 12000);
+        let pollDeadline = Date.now() + Math.max(300000, 240000 + qCount * 8000);
         let lastSeenStage = startData.stage || '';
         let consecutivePollErrors = 0;
 
@@ -361,7 +384,7 @@ export default function GenerateQA() {
             consecutivePollErrors = 0;
           } catch (pollErr) {
             consecutivePollErrors += 1;
-            if (consecutivePollErrors >= 4) {
+            if (consecutivePollErrors >= 5) {
               throw pollErr;
             }
             continue;
@@ -369,11 +392,16 @@ export default function GenerateQA() {
           if (!pollRes.ok) {
             throw new Error(pollData.error || 'Failed to check Q&A generation status');
           }
+          if (pollData.status === 'running') {
+            pollDeadline = Math.min(hardCapDeadline, Math.max(pollDeadline, Date.now() + 120000));
+          }
+          if (Array.isArray(pollData.ticker_items) && pollData.ticker_items.length > 0) {
+            setLiveTickerItems(pollData.ticker_items);
+          }
           if (pollData.stage) {
             setLiveStage(pollData.stage);
             if (pollData.stage !== lastSeenStage) {
               lastSeenStage = pollData.stage;
-              pollDeadline = Math.min(hardCapDeadline, Math.max(pollDeadline, Date.now() + 90000));
             }
           }
           if (pollData.engine) setLiveEngine(pollData.engine);
@@ -391,6 +419,15 @@ export default function GenerateQA() {
           }
         }
         if (!data) {
+          // Before surfacing a timeout error, check if the backend already persisted the Q&As
+          try {
+            const recovered = await fetchSavedQas(url, domainFilterOnly, { allowWhileInFlight: true });
+            if (Array.isArray(recovered) && recovered.length > 0) {
+              return;
+            }
+          } catch (_) {
+            // Fall through to timeout message
+          }
           throw new Error('Q&A generation timed out while waiting for completion. Please retry.');
         }
       }
@@ -424,6 +461,7 @@ export default function GenerateQA() {
       setLoading(false);
       setLiveStage('');
       setLiveEngine('');
+      setLiveTickerItems([]);
     }
   };
 
@@ -1052,6 +1090,53 @@ export default function GenerateQA() {
                     ></div>
                   </div>
                   
+                  {/* Horizontal Live Ticker — previews verified Q&As & company insights while running/saving */}
+                  {(() => {
+                    const activeBrandLabel = companyName || activeBrand?.name || extractCleanDomain(url) || 'Target Brand';
+                    const isSavingStage = progressStep === 7 || String(liveStage || '').toLowerCase().includes('saving');
+                    const tickerFeed = liveTickerItems.length > 0
+                      ? liveTickerItems
+                      : [
+                          { type: 'company', label: activeBrandLabel, text: `Analyzing ${extractCleanDomain(url)} for verifiable GEO Q&A signals and structured FAQPage schema.` },
+                          { type: 'news', label: 'GEO Tip', text: 'Source-grounded answers with direct citations achieve significantly higher inclusion in AI search engines.' },
+                          { type: 'qa', label: 'Pipeline', text: `Preparing ${numQuestions} fact-checked Q&A pair${numQuestions === 1 ? '' : 's'} across ${languages.length} language${languages.length === 1 ? '' : 's'}.` }
+                        ];
+                    const duplicatedFeed = [...tickerFeed, ...tickerFeed];
+                    return (
+                      <div className={`w-full overflow-hidden rounded-xl border transition-all ${isSavingStage ? 'border-emerald-500/40 bg-emerald-500/5 dark:bg-emerald-950/30 shadow-sm' : 'border-[#EAE2F8] dark:border-white/10 bg-white/80 dark:bg-slate-900/60'}`}>
+                        <div className="flex items-center justify-between px-3 py-1.5 border-b border-slate-200/60 dark:border-white/5 text-[10px] font-bold uppercase tracking-wider">
+                          <span className={`flex items-center gap-1.5 ${isSavingStage ? 'text-emerald-700 dark:text-emerald-400' : 'text-primary'}`}>
+                            <span className={`w-1.5 h-1.5 rounded-full animate-pulse ${isSavingStage ? 'bg-emerald-500' : 'bg-primary'}`} />
+                            {isSavingStage ? 'Live Preview — Saving Verified Q&As & Brand Insights' : `Live Feed — ${activeBrandLabel}`}
+                          </span>
+                          <span className="text-slate-400 dark:text-slate-500 font-medium normal-case">Hover to pause</span>
+                        </div>
+                        <div className="qa-ticker-container relative overflow-hidden py-2.5">
+                          <div className="qa-ticker-track gap-4 px-3">
+                            {duplicatedFeed.map((item, idx) => {
+                              const badgeClass = item.type === 'qa'
+                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                                : item.type === 'news'
+                                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30'
+                                  : 'bg-primary/15 text-primary border-primary/25';
+                              return (
+                                <div
+                                  key={idx}
+                                  className="inline-flex items-center gap-2 shrink-0 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-white/10 shadow-xs text-xs text-slate-700 dark:text-slate-200 max-w-[460px]"
+                                >
+                                  <span className={`px-1.5 py-0.5 rounded-md border text-[10px] font-extrabold uppercase tracking-wider shrink-0 ${badgeClass}`}>
+                                    {item.label || 'Insight'}
+                                  </span>
+                                  <span className="truncate font-medium">{item.text}</span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
                   <div className="w-full text-left border border-[#EAE2F8] dark:border-white/5 bg-[#FAF8FF] dark:bg-slate-900/40 p-5 rounded-2xl shadow-sm">
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                       <h4 className="text-[10px] font-bold text-[#6E6585] dark:text-slate-500 uppercase tracking-widest">Generation Pipeline Status</h4>

@@ -2070,6 +2070,7 @@ router.get('/public/journey-audit/status/:jobId', (req, res) => {
     status: job.status,
     stage: job.stage,
     engine: job.engine,
+    ticker_items: job.tickerItems || [],
   });
 });
 
@@ -3808,7 +3809,23 @@ async function executeQaGenerateJob({
             }
           };
         }
-        reportProgress('Verifying brand context & public evidence...', 'Grounding');
+        const initialTickerItems = [];
+        const brandLabel = String(meta.company_name || domain).trim();
+        if (meta.description && String(meta.description).trim().length > 15) {
+          initialTickerItems.push({
+            type: 'company',
+            label: brandLabel,
+            text: String(meta.description).trim().slice(0, 180)
+          });
+        }
+        if (meta.title && String(meta.title).trim().length > 5 && String(meta.title).trim() !== brandLabel) {
+          initialTickerItems.push({
+            type: 'company',
+            label: 'Site Focus',
+            text: String(meta.title).trim().slice(0, 140)
+          });
+        }
+        reportProgress('Verifying brand context & public evidence...', 'Grounding', initialTickerItems);
 
     // Fetch Serper site snippets & Wikipedia/Wikidata grounding when WAF blocked DOM, OR when custom target_questions need deeper subpage evidence
     let searchSnippets = [];
@@ -4193,7 +4210,43 @@ async function executeQaGenerateJob({
       };
     });
 
-    reportProgress('Saving verified Q&A pairs to database...', 'Database');
+    const savingTickerItems = [];
+    const tickerBrand = String(meta?.company_name || domain || 'Brand').trim();
+    const verifiedPreviewRows = validationResults.filter((r) => r?.validation?.is_valid && r?.pair?.question && r?.pair?.answer);
+    const previewSource = verifiedPreviewRows.length > 0 ? verifiedPreviewRows : validationResults;
+    for (const item of previewSource.slice(0, 12)) {
+      const qText = String(item.pair?.question || '').trim().slice(0, 110);
+      const aText = String(item.pair?.answer || '').trim().slice(0, 150);
+      if (qText && aText) {
+        savingTickerItems.push({
+          type: 'qa',
+          label: item.validation?.is_valid ? 'Verified Q&A' : 'Draft Q&A',
+          text: `Q: ${qText} — A: ${aText}${String(item.pair?.answer || '').length > 150 ? '…' : ''}`
+        });
+      }
+    }
+    if (meta?.description && String(meta.description).trim().length > 15) {
+      savingTickerItems.push({
+        type: 'company',
+        label: tickerBrand,
+        text: String(meta.description).trim().slice(0, 180)
+      });
+    }
+    if (Array.isArray(searchSnippets) && searchSnippets.length > 0) {
+      for (const snip of searchSnippets.slice(0, 4)) {
+        const title = String(snip?.title || '').trim();
+        const body = String(snip?.snippet || '').trim();
+        const combined = [title, body].filter(Boolean).join(' — ').slice(0, 180);
+        if (combined.length > 20) {
+          savingTickerItems.push({
+            type: 'news',
+            label: `${tickerBrand} Insight`,
+            text: combined
+          });
+        }
+      }
+    }
+    reportProgress('Saving verified Q&A pairs to database...', 'Database', savingTickerItems);
     const canonicalFallbackUrl = meta?.canonical_url || (url.startsWith('http') ? url : `https://${url}`);
     const resolvedUrlCache = new Map();
     const preparedRows = await Promise.all(
@@ -4493,6 +4546,7 @@ router.post('/qa/start', authenticateUser, async (req, res) => {
       statusCode: 202,
       payload: null,
       error: null,
+      tickerItems: [],
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };
@@ -4508,9 +4562,12 @@ router.post('/qa/start', authenticateUser, async (req, res) => {
       target_questions,
       effectiveIdempKey,
       normalizedTarget,
-      onProgress: (stage, engine) => {
+      onProgress: (stage, engine, tickerItems) => {
         job.stage = stage;
         job.engine = engine;
+        if (Array.isArray(tickerItems) && tickerItems.length > 0) {
+          job.tickerItems = tickerItems;
+        }
         job.updatedAt = Date.now();
       },
     })

@@ -111,6 +111,25 @@
   animation: logo-spin 6s linear infinite;
 }
 
+@keyframes qa-ticker-scroll {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.qa-ticker-track {
+  display: flex;
+  width: max-content;
+  animation: qa-ticker-scroll 48s linear infinite;
+}
+
+.qa-ticker-container:hover .qa-ticker-track {
+  animation-play-state: paused;
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
