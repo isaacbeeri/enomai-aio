@@ -291,6 +291,7 @@ export async function generateClaudeQA(url, companyName, numQuestions, focusArea
   Rules:
   - Answers must be direct, factual, and 2-3 sentences grounded in the evidence above.
   - NEVER GENERATE UNPROMPTED PRICING OR ABSENCE Q&AS: Do NOT invent questions about pricing, fees, plans, or discounts unless verified pricing passages explicitly appear in VERIFIED WEBSITE EVIDENCE (or the user explicitly requested it in MANDATORY TARGET QUESTIONS). NEVER claim "${companyName} has no pricing", "does not list/publish/disclose pricing", or lacks a service. If a mandatory target question asks about details absent from the sampled excerpts, do NOT claim absence—state neutrally in ${language} that current details should be confirmed directly on ${url}.
+  - BUSINESS RELEVANCE RULE (NO TRIVIA OR WEBSITE STRUCTURE): Focus strictly on substantive topics relevant to "${companyName}"'s business, operations, management/leadership, products/solutions, target markets, customers, and value proposition. NEVER generate trivia or meta-questions about the website's structure, navigation menus, page layout, header/footer links, cookie banners, accessibility widgets, or "what pages/sections exist on the website" (unless explicitly requested in MANDATORY TARGET QUESTIONS).
   - CRITICAL LANGUAGE RULE: Write "question", "answer", and "category" 100% in natural ${language}, while copying "source_quote" verbatim in its original language + matching "source_url".`;
 
   const completion = await createClaudeMessage({

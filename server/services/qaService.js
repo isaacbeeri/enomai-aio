@@ -4,7 +4,7 @@ import { generateClaudeQA } from './claudeService.js';
 import { formatAiError } from './aiClients.js';
 import { detectAbsenceClaim, detectLanguageMatch, resolveLanguageMeta } from '../utils/qaAuditAnalyzer.js';
 
-const SKIP_BOILERPLATE_RE = /(?:skip to (?:main |primary )?content|skip navigation|cookie policy|accept all cookies|דלג לתוכן|מדיניות עוגיות)/i;
+const SKIP_BOILERPLATE_RE = /(?:skip to (?:main |primary )?content|skip navigation|cookie policy|accept all cookies|all rights reserved|terms of use|privacy policy|accessibility statement|דלג לתוכן|מדיניות עוגיות|כל הזכויות שמורות|תנאי שימוש|מדיניות פרטיות)/i;
 
 const GENERIC_SAAS_HALLUCINATION_RES = [
   /\bstripe\.com\b/i,
@@ -47,6 +47,19 @@ function isMenuBoilerplate(text) {
   if (SKIP_BOILERPLATE_RE.test(s)) return true;
   const words = s.split(/\s+/);
   if (words.length <= 4 && !/[.?!]/.test(s)) return true;
+  return false;
+}
+
+const WEBSITE_STRUCTURE_OR_TRIVIA_RE = /(?:website\s+structure|site\s+structure|navigation\s+menu|header\s+menu|footer\s+links?|sidebar\s+links?|links?\s+(?:are\s+)?in\s+the\s+(?:header|footer|sidebar|menu|navigation)|what\s+pages\s+(?:are|exist)\s+on|what\s+sections\s+(?:are|exist)\s+on|how\s+is\s+the\s+(?:web)?site\s+(?:organized|structured|laid\s+out)|page\s+layout|ui\s+elements?|sitemap|cookie\s+(?:banner|policy|settings)|accessibility\s+(?:widget|menu|statement)|copyright\s+notice|fonts?\s+(?:and|or)\s+colors?|מבנה\s+האתר|תפריט\s+הניווט|תפריט\s+האתר|אילו\s+עמודים\s+יש\s+באתר|איך\s+האתר\s+בנוי|מדיניות\s+עוגיות|קישורי\s+(?:כותרת|פוטר|תחתית))/i;
+
+const WEBSITE_TRIVIA_ANSWER_RE = /(?:the\s+(?:website|site)\s+(?:uses|has)\s+(?:a\s+)?(?:top\s+)?navigation\s+(?:bar|menu)|footer\s+(?:links?\s+)?(?:contains?|includes?)\s+(?:links\s+to)?|the\s+homepage\s+(?:is\s+divided\s+into|consists\s+of\s+sections)|מבנה\s+האתר\s+כולל\s+(?:תפריט|עמודים))/i;
+
+export function isWebsiteStructureOrTriviaQA(question, answer = '') {
+  const q = String(question || '').trim();
+  const a = String(answer || '').trim();
+  if (!q) return false;
+  if (WEBSITE_STRUCTURE_OR_TRIVIA_RE.test(q)) return true;
+  if (a && WEBSITE_TRIVIA_ANSWER_RE.test(a)) return true;
   return false;
 }
 
@@ -354,6 +367,7 @@ export async function generateMultiEngineQA({
   const groundedInstruction = evidencePassages.length > 0
     ? `STRICT GROUNDING: Answer ONLY using verified facts from crawled passages and search snippets for ${companyName || url}. Never invent SaaS boilerplate, Stripe references, or unverified pricing.`
     : `STRICT HONESTY: Do not fabricate unverified product claims for ${companyName || url}.`;
+  const businessRelevanceInstruction = `BUSINESS RELEVANCE & ANTI-TRIVIA RULE: Prioritize substantive Q&As about ${companyName || url}'s core business, operations, management/leadership, products/solutions, target markets, customers, methodology, and differentiators. Avoid trivia, generic filler, or meta-questions about website structure, navigation menus, page layout, footer links, cookies, or sitemap organization unless explicitly requested in target questions.`;
 
   const exampleList = Array.isArray(targetQuestions) && targetQuestions.length > 0
     ? targetQuestions
@@ -382,6 +396,7 @@ export async function generateMultiEngineQA({
       .join(' | ');
     const effectiveFocusAreas = [
       ...focusSlice,
+      businessRelevanceInstruction,
       groundedInstruction,
       avoidClause,
       passagesDigest ? `SITE EVIDENCE EXCERPTS: ${passagesDigest.slice(0, 3600)}` : '',
@@ -442,7 +457,7 @@ export async function generateMultiEngineQA({
         ? [...baseFocus.slice(slot % baseFocus.length), ...baseFocus.slice(0, slot % baseFocus.length)]
         : baseFocus;
       const angleHint = slot > 0
-        ? [`BATCH DIVERSITY ANGLE #${bIdx + 1}: Focus on distinct technical capabilities, architecture, deployment, or support details not covered in earlier questions.`]
+        ? [`BATCH DIVERSITY ANGLE #${bIdx + 1}: Focus on distinct business operations, management/leadership, solutions/products, target markets, and customer use cases not covered in earlier questions.`]
         : [];
       waveSpecs.push({
         bIdx,
@@ -475,6 +490,9 @@ export async function generateMultiEngineQA({
           return cleanTq && (qKey === cleanTq || qKey.includes(cleanTq) || cleanTq.includes(qKey));
         });
         if (!isExplicitTargetQ && detectAbsenceClaim(a).isAbsenceClaim) {
+          continue;
+        }
+        if (!isExplicitTargetQ && isWebsiteStructureOrTriviaQA(q, a)) {
           continue;
         }
 
